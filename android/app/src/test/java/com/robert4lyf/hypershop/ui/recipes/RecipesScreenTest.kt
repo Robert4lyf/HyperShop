@@ -454,4 +454,57 @@ class RecipesScreenTest {
         compose.waitForIdle()
         compose.onNodeWithText("No recipes rated 4★ or 5★ yet").assertExists()
     }
+
+    @Test
+    fun pickForMeShowsFromTwoSavedRecipes() {
+        var rolled = 0
+        var ui by mutableStateOf(USES)
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) { RecipesScreen(ui, library = LibraryActions(onRoll = { rolled++ })) }
+        }
+        compose.onNodeWithContentDescription("Pick a recipe for me").performClick()
+        assertEquals(1, rolled)
+        // One recipe: nothing to pick between.
+        ui = USES.copy(library = USES.library.take(1), savedCount = 1)
+        compose.onNodeWithTag("dice").assertDoesNotExist()
+    }
+
+    @Test
+    fun theDiceOffersARecipeWithNoAndYes() {
+        val row = USES.library.first().copy(rating = 4, notes = "Half the chilli")
+        val yes = mutableListOf<LibraryRow>()
+        var no = 0
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) {
+                DiceContent(row, passedAny = false, onYes = { yes += it }, onNo = { no++ }, onStartAgain = {})
+            }
+        }
+        compose.onNodeWithTag("dice-title").assertTextEquals("Red lentil dal")
+        compose.onNodeWithTag("dice-facts").assertTextEquals("Serves 4 · 4★ · never added")
+        compose.onNodeWithTag("dice-facts").assert(hasContentDescription("Serves 4, rated 4 out of 5, never added"))
+        compose.onNodeWithText("Your notes: Half the chilli").assertExists()
+        compose.onRoot().captureRoboImage(Shots.path("recipe-dice-light.png"))
+        compose.onNodeWithTag("dice-no").performClick()
+        compose.onNodeWithTag("dice-yes").performClick()
+        assertEquals(1, no)
+        assertEquals(listOf(row), yes)
+    }
+
+    @Test
+    fun theDiceSaysWhenThereIsNothingLeftToOffer() {
+        var again = 0
+        var passedAny by mutableStateOf(true)
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) {
+                DiceContent(null, passedAny = passedAny, onYes = {}, onNo = {}, onStartAgain = { again++ })
+            }
+        }
+        compose.onNodeWithText("That's every recipe").assertExists()
+        compose.onNodeWithTag("dice-again").performClick()
+        assertEquals(1, again)
+        // Nothing said no to: every recipe shown is on the list already.
+        passedAny = false
+        compose.onNodeWithText("Every recipe shown is already on your list.").assertExists()
+        compose.onNodeWithTag("dice-again").assertDoesNotExist()
+    }
 }

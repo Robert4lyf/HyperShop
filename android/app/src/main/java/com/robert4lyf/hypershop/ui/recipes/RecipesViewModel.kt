@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 data class RecipesUi(
     val uses: List<UseSummary> = emptyList(),
@@ -112,6 +113,8 @@ data class LibraryRow(
 /** The Recipes tab (PLAN §3.5): the uses on the list. */
 class RecipesViewModel(
     private val c: AppContainer,
+    /** What "Pick for me" rolls with (a seeded one in tests). */
+    private val random: Random = Random.Default,
 ) : ViewModel() {
     /** The search box's text: Compose state, read straight back by the field. */
     var searchText by mutableStateOf("")
@@ -327,6 +330,45 @@ class RecipesViewModel(
 
     /** Recipes whose Add to list is under way (main thread). */
     private val addingToList = HashSet<String>()
+
+    private val _dice = MutableStateFlow<DiceRoll?>(null)
+
+    /** "Pick for me": the recipe the dice offers, or null while the dice is put away. */
+    val dice: StateFlow<DiceRoll?> = _dice
+
+    /** Said no to since the tab opened: kept when the dice is put away, so a "No" does not come straight back. */
+    private var passed = emptySet<String>()
+
+    /**
+     * "Pick for me": a recipe at random from those shown (a search or "4★ & up" narrows it), never one on the list now
+     * ([RecipeDice]). Nothing changes until "Yes".
+     */
+    fun rollDice() {
+        val offered = ui.value.library.filter { !it.onList }
+        _dice.value = DiceRoll(RecipeDice.pick(offered.map { it.facts }, passed, c.clock(), random), passed)
+    }
+
+    /** "No": another, and not this one again. */
+    fun passDice() {
+        _dice.value?.key?.let { passed = passed + it }
+        rollDice()
+    }
+
+    /** "Start again", once every recipe has had a "No": they can all come up again. */
+    fun restartDice() {
+        passed = emptySet()
+        rollDice()
+    }
+
+    /** "Yes": on the list as its card's Add to list puts it (planned, with Undo), and the dice is put away. */
+    fun acceptDice(row: LibraryRow) {
+        _dice.value = null
+        addToList(row)
+    }
+
+    fun closeDice() {
+        _dice.value = null
+    }
 
     /**
      * Step AA "Serves N" on a recipe that is on the list: the latest time it went on is rescaled (the meal and its items
