@@ -3,8 +3,8 @@ package com.robert4lyf.hypershop.ui.recipes
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -15,11 +15,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.robert4lyf.hypershop.ui.common.siteName
 import com.robert4lyf.hypershop.ui.common.webLink
@@ -70,27 +72,36 @@ private fun NothingToOffer(
 }
 
 @Composable
-private fun Offer(
+private fun ColumnScope.Offer(
     row: LibraryRow,
     onYes: (LibraryRow) -> Unit,
     onNo: () -> Unit,
     now: Long,
 ) {
     Text("How about…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-    // A new recipe, a new picture: the old one's never shows under the new title while it loads.
+    // A new recipe, a new picture: the old one's never shows under the new title while it loads. The picture gives way
+    // first: on a short screen, or with large text, it is shorter, and the buttons stay on screen.
     key(row.key) {
         RecipeArt(
             row.title,
             row.photo,
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(MaterialTheme.shapes.large).testTag("dice-art"),
+            Modifier.weight(1f, fill = false).wideAsRoomAllows().clip(MaterialTheme.shapes.large).testTag("dice-art"),
         )
     }
-    Text(row.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("dice-title"))
+    Text(
+        row.title,
+        style = MaterialTheme.typography.headlineSmall,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.testTag("dice-title"),
+    )
     val (shown, spoken) = diceFacts(row, now)
     Text(
         shown,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.semantics { contentDescription = spoken }.testTag("dice-facts"),
     )
     row.notes?.let {
@@ -106,6 +117,15 @@ private fun Offer(
         Button(onClick = { onYes(row) }, modifier = Modifier.weight(2f).testTag("dice-yes")) { Text("Yes, add to list") }
     }
 }
+
+/** Full width and 16:9 when there is room for it; shorter when there is not. */
+private fun Modifier.wideAsRoomAllows() =
+    layout { measurable, constraints ->
+        val w = constraints.maxWidth
+        val h = (w * 9 / 16).coerceAtMost(constraints.maxHeight)
+        val placeable = measurable.measure(Constraints.fixed(w, h))
+        layout(w, h) { placeable.place(0, 0) }
+    }
 
 /** "BBC Good Food · Serves 4 · 4★ · last added 3 weeks ago", and the same for TalkBack with the stars in words. */
 internal fun diceFacts(

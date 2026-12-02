@@ -875,3 +875,8 @@ them, most picks would be "no", and each new one would need Claude.
   - Run here: compile (main and tests) and ktlint. Not run here: the tests themselves — Maven Central answered this
     container with HTTP 429 for Robolectric's runtimes for over an hour; CI's `tools/verify.sh` on the PR runs them.
     Nothing here was run on a phone or the emulator.
+- [x] [fix] From the phone: a two-line title and facts line put "No" and "Yes" under the screen's edge. The sheet
+  opened half up, as a sheet does unless told not to (the other sheets are), so it now opens all the way
+  (`skipPartiallyExpanded`); and the picture gives way first (full width, 16:9 when there is room, shorter when not),
+  the title capped at 3 lines and the facts at 2 — check: `RecipesScreenTest.onAShortScreenThePictureGivesWay…`.
+  Compiled and ktlint-clean here; the test runs in CI (Maven Central still answers 429 for Robolectric's runtimes).
