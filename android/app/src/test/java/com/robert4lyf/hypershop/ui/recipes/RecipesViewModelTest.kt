@@ -255,6 +255,59 @@ class RecipesViewModelTest {
     }
 
     @Test
+    fun theDiceOffersEachRecipeNotOnTheListOnceAndYesAddsIt() {
+        // "Pick for me": never one on the list; a "No" is not offered again, even with the dice put away, until Start
+        // again; "Yes" is the card's own Add to list.
+        val c = TestContainer.create()
+        val keys =
+            listOf(
+                c.saved("Chilli", "2 onions"),
+                c.saved("Dal", "200g red lentils"),
+                c.saved("Pesto pasta", "300g penne"),
+            )
+        val vm = RecipesViewModel(c, kotlin.random.Random(3)).shown()
+        val rows = await(vm.ui) { it.library.size == 3 }.library.associateBy { it.key }
+        vm.addToList(rows.getValue(keys[0]))
+        await(vm.ui) { it.library.single { r -> r.key == keys[0] }.onList }
+        vm.rollDice()
+        val first = vm.dice.value!!.key!!
+        vm.passDice()
+        val second = vm.dice.value!!.key!!
+        assertEquals(keys.drop(1).toSet(), setOf(first, second))
+        vm.passDice()
+        assertEquals(null, vm.dice.value!!.key)
+        assertEquals(setOf(first, second), vm.dice.value!!.passed)
+        vm.closeDice()
+        assertEquals(null, vm.dice.value)
+        vm.rollDice()
+        assertEquals(null, vm.dice.value!!.key)
+        vm.restartDice()
+        val again = vm.dice.value!!.key!!
+        assertTrue(again in keys.drop(1))
+        vm.acceptDice(rows.getValue(again))
+        assertEquals(null, vm.dice.value)
+        await(vm.ui) { it.library.single { r -> r.key == again }.onList }
+        assertEquals(2, runBlocking { c.repository.usesOnList() }.size)
+        val week = c.planner.currentWeek()
+        assertTrue(runBlocking { c.planner.week(week) }.any { it.libraryKey == again && it.useId != null })
+    }
+
+    @Test
+    fun theDiceRollsOnlyAmongTheRecipesShown() {
+        val c = TestContainer.create()
+        val dal = c.saved("Dal", "200g red lentils")
+        c.saved("Pesto pasta", "300g penne")
+        runBlocking { c.repository.setRating(dal, 5) }
+        val vm = RecipesViewModel(c, kotlin.random.Random(1)).shown()
+        vm.showHighlyRated(true)
+        await(vm.ui) { it.library.map { r -> r.key } == listOf(dal) }
+        repeat(5) {
+            vm.restartDice()
+            assertEquals(dal, vm.dice.value!!.key)
+        }
+    }
+
+    @Test
     fun removingFromTheListOrTheLibraryCanBeUndone() {
         val c = TestContainer.create()
         c.add(*CHILLI)

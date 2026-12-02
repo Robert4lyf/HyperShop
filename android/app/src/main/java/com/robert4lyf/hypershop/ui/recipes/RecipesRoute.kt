@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
@@ -116,6 +117,7 @@ fun RecipesRoute(
                 onHighlyRated = vm::showHighlyRated,
                 onServings = { row, n -> vm.setServings(row, n) },
                 onRemoveFromList = vm::removeFromList,
+                onRoll = vm::rollDice,
             ),
         search =
             SearchBox(
@@ -172,6 +174,21 @@ fun RecipesRoute(
                 ),
         )
     }
+    val dice by vm.dice.collectOnMain()
+    dice?.let { d ->
+        val row = ui.libraryRow(d.key)
+        // Deleted while it was offered (a restore, an Undo elsewhere): another instead.
+        if (d.key != null && row == null) LaunchedEffect(d.key) { vm.passDice() }
+        ModalBottomSheet(onDismissRequest = vm::closeDice) {
+            DiceContent(
+                row,
+                passedAny = d.passed.isNotEmpty(),
+                onYes = vm::acceptDice,
+                onNo = vm::passDice,
+                onStartAgain = vm::restartDice,
+            )
+        }
+    }
 }
 
 /** The saved recipe a dialog is about, by its key; null for no dialog (or one whose row has gone). */
@@ -221,6 +238,11 @@ fun RecipesScreen(
                                 Text("Recipes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                                 subtitle?.let {
                                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            if (ui.savedCount >= DICE_FROM) {
+                                IconButton(onClick = library.onRoll, modifier = Modifier.testTag("dice")) {
+                                    Icon(Icons.Rounded.Casino, contentDescription = "Pick a recipe for me")
                                 }
                             }
                             com.robert4lyf.hypershop.ui.common.SettingsButton()
@@ -398,6 +420,8 @@ data class LibraryActions(
     /** Step AA: "Serves N" on a recipe that is on the list, and taking it off. */
     val onServings: (LibraryRow, Int) -> Unit = { _, _ -> },
     val onRemoveFromList: (LibraryRow) -> Unit = {},
+    /** "Pick for me": the dice. */
+    val onRoll: () -> Unit = {},
 )
 
 /** What the open recipe's sheet can change about it: stars, cooking notes, its photo. */
@@ -785,6 +809,9 @@ fun UseDetailContent(
         }
     }
 }
+
+/** Saved recipes from which "Pick for me" shows: with one, there is nothing to pick between. */
+internal const val DICE_FROM = 2
 
 /** Saved recipes from which the sort control and the "4★ & up" filter show. */
 internal const val SORT_FROM = 10

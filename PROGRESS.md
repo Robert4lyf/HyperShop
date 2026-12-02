@@ -854,3 +854,24 @@ steps, so a recipe was half gone when its page changed or went.
     numbered steps under its headings (`MethodSteps.kt`), one TalkBack item a step.
   - The text is the page's own: shown as plain text, never sent to Claude.
   - Limits and what was not checked: KNOWN_ISSUES #51.
+
+## Feature — "Pick for me" on saved recipes (`ccr-631a18c2-5jloip`, from bb20578)
+
+The owner's idea, narrowed: a dice on the Recipes tab offers one saved recipe at a time; "No" offers another,
+"Yes" puts it on the list. From the saved recipes only: pulling random ones from recipe sites would mean crawling
+them, most picks would be "no", and each new one would need Claude.
+
+- [x] [dice] The dice in the Recipes header (from 2 saved recipes) opens a sheet with one recipe: its photo or art,
+  title, site, servings, stars, when it was last added, your notes; "No" and "Yes, add to list" — check:
+  `RecipeDiceTest` (four), `RecipesViewModelTest.theDice…` (two), `RecipesScreenTest.pickForMe…`,
+  `RecipesScreenTest.theDice…` (two)
+  - `RecipeDice.pick`: from the recipes shown (a search or "4★ & up" narrows it), never one on the list now. 5★ comes
+    up 8 times as often as 1★, 4★ 5 times, unrated or 3★ 3 times; one put on the list in the last 14 days a third as
+    often. Seeded in tests; the order shown does not change the pick.
+  - "No" is remembered while the tab's view model lives, also with the sheet closed; once every recipe shown has had
+    one, "That's every recipe" and "Start again".
+  - "Yes" is the card's own Add to list (`putRecipeOnList` → `Planner.addToList`): planned for this week, one
+    message with Undo, which takes back only what is unbought. Nothing is stored for the dice itself.
+  - Run here: compile (main and tests) and ktlint. Not run here: the tests themselves — Maven Central answered this
+    container with HTTP 429 for Robolectric's runtimes for over an hour; CI's `tools/verify.sh` on the PR runs them.
+    Nothing here was run on a phone or the emulator.
