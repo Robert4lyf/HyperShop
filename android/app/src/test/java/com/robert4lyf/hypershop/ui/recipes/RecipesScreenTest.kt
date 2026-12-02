@@ -1,8 +1,12 @@
 package com.robert4lyf.hypershop.ui.recipes
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -26,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.robert4lyf.hypershop.core.merge.UseProgress
@@ -491,6 +496,34 @@ class RecipesScreenTest {
     }
 
     @Test
+    fun onAShortScreenThePictureGivesWayAndTheButtonsStayInView() {
+        // From the phone: a title and a facts line of two lines each pushed "No" and "Yes" under the screen's edge.
+        val row =
+            USES.library.first().copy(
+                title = "Sriracha tofu with shaved broccoli and edamame",
+                url = "https://www.nourishmagazine.co.uk/recipes/sriracha-tofu",
+                rating = 4,
+                lastAddedToList = 1_763_510_400_000,
+                notes = "Double the sauce",
+            )
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) {
+                Box(Modifier.height(SHORT).testTag("short")) {
+                    DiceContent(row, passedAny = false, onYes = {}, onNo = {}, onStartAgain = {})
+                }
+            }
+        }
+        val bottom = compose.onNodeWithTag("short").getUnclippedBoundsInRoot().bottom
+        for (tag in listOf("dice-yes", "dice-no")) {
+            val b = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            assertTrue("$tag ends at ${b.bottom}, the space at $bottom", b.bottom <= bottom)
+        }
+        val art = compose.onNodeWithTag("dice-art").getUnclippedBoundsInRoot()
+        assertTrue("the picture kept 16:9", art.bottom - art.top < (art.right - art.left) * 9 / 16)
+        compose.onRoot().captureRoboImage(Shots.path("recipe-dice-short-light.png"))
+    }
+
+    @Test
     fun theDiceSaysWhenThereIsNothingLeftToOffer() {
         var again = 0
         var passedAny by mutableStateOf(true)
@@ -508,3 +541,6 @@ class RecipesScreenTest {
         compose.onNodeWithTag("dice-again").assertDoesNotExist()
     }
 }
+
+/** A short phone's sheet with large text: less height than the dice's picture, title, facts and buttons want. */
+private val SHORT = 420.dp

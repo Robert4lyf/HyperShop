@@ -55,6 +55,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -179,7 +180,8 @@ fun RecipesRoute(
         val row = ui.libraryRow(d.key)
         // Deleted while it was offered (a restore, an Undo elsewhere): another instead.
         if (d.key != null && row == null) LaunchedEffect(d.key) { vm.passDice() }
-        ModalBottomSheet(onDismissRequest = vm::closeDice) {
+        // All of it at once, buttons included: half open, a two-line title put them under the screen's edge.
+        ModalBottomSheet(onDismissRequest = vm::closeDice, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             DiceContent(
                 row,
                 passedAny = d.passed.isNotEmpty(),
