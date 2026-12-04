@@ -880,3 +880,19 @@ them, most picks would be "no", and each new one would need Claude.
   (`skipPartiallyExpanded`); and the picture gives way first (full width, 16:9 when there is room, shorter when not),
   the title capped at 3 lines and the facts at 2 — check: `RecipesScreenTest.onAShortScreenThePictureGivesWay…`.
   Compiled and ktlint-clean here; the test runs in CI (Maven Central still answers 429 for Robolectric's runtimes).
+
+## Fix — a cookbook photo said "No ingredient list found on that page" (`ccr-631a18c2-5jloip`, from 2e8a7d2)
+
+- [x] [fix] From the phone: a photo of a recipe came back as "No ingredient list found on that page", every time, with
+  nothing to say why and no way to try again — check: `ReviewViewModelTest.aPhotoOpenedJustBeforeItsReviewIsInFront…`,
+  `…aPhotoClaudeCouldNotReadSaysWhyAndTryAgainAsksAgain`, `…aPhotoWithNoIngredientListSaysPhotoNotPage`
+  - Claude is asked only while the review is in front ([ReviewGate]); the screen can open a moment before it counts
+    as in front, and a photo, with nothing to show until Claude reads it, failed at once without asking. It now waits
+    for the screen, as a page's review already did.
+  - When Claude is asked and fails (busy, offline, the key, the monthly cap), the screen says so — "Couldn't read the
+    photo: Claude is busy." — and "Try again" asks again with the same photo (kept until read). A page hid the same
+    failures behind the offline reading; a photo has none.
+  - A photo with no list says "in that photo", not "on that page".
+  - Not known: which of these the phone hit. The real cause is on the screen from now on.
+  - Compiled and ktlint-clean here; the tests run in CI (Maven Central answers 429 for Robolectric's runtimes).
+    Nothing here was run on a phone.

@@ -206,6 +206,10 @@ sealed interface ReviewState {
         val error: ImportError,
         /** Lines to pick from on "Select lines manually": the recipe's, else the page's text. */
         val candidates: List<String>,
+        /** A photo of a recipe: the words say "photo", not "page". */
+        val photo: Boolean = false,
+        /** Why Claude could not read it ("Claude is busy"), when it was asked and failed: then "Try again" asks again. */
+        val reason: String? = null,
     ) : ReviewState
 
     data class Added(
@@ -374,6 +378,12 @@ class ReviewViewModel(
             return fail(ImportError.NO_RECIPE, emptyList())
         }
         failedFrom = r
+        if (r.photo != null && r.lines.isEmpty() && r.claudePending && !r.claudeTried && !c.reviewGate.visible.value) {
+            // A photo has nothing to show until Claude reads it, and Claude waits for this screen to be in front: it
+            // can open a moment before it counts as in front, and failed at once as "No ingredient list found".
+            _state.value = ReviewState.Loading(STAGE_CLAUDE)
+            c.reviewGate.visible.first { it }
+        }
         // Once per import: a failure or refusal in the worker isn't retried on open ("Retry with Claude" is).
         val pending = r.claudePending && !r.claudeTried && c.reviewGate.visible.value
         if (pending && r.lines.isEmpty()) {
@@ -383,7 +393,7 @@ class ReviewViewModel(
             _state.value = ReviewState.Loading(STAGE_CLAUDE)
             r = parseWithClaude(r.copy(askClaude = true))
         }
-        if (r.lines.isEmpty()) return fail(r.error ?: ImportError.NO_RECIPE, candidates(r))
+        if (r.lines.isEmpty()) return failRead(r)
         result = r
         val url = r.url
         if (r.preTick && url != null && c.repository.alreadyOnList(url)) {
@@ -544,6 +554,32 @@ class ReviewViewModel(
         raw: List<String>,
     ) {
         _state.value = ReviewState.Failed(e, raw)
+    }
+
+    /** Nothing read: why, and for a photo whether Claude failed to read it (then [retryPhoto] can ask again). */
+    private fun failRead(r: ImportResult) {
+        val photo = r.photo != null
+        _state.value =
+            ReviewState.Failed(
+                r.error ?: ImportError.NO_RECIPE,
+                candidates(r),
+                photo = photo,
+                reason = if (photo) Importer.claudeNoteText(r.claudeNote) else null,
+            )
+    }
+
+    /** "Try again" on a photo Claude could not read: the same photo (kept until it is read), asked again. */
+    fun retryPhoto() {
+        act {
+            val r = failedFrom?.takeIf { it.photo != null && it.lines.isEmpty() } ?: return@act
+            _state.value = ReviewState.Loading(STAGE_CLAUDE)
+            val asked = r.copy(askClaude = true, claudePending = true, claudeTried = false, claudeNote = null, error = null)
+            val again = parseWithClaude(asked)
+            failedFrom = again
+            if (again.lines.isEmpty()) return@act failRead(again)
+            result = again
+            begin(again)
+        }
     }
 
     private suspend fun recompute(notice: String? = null) {
