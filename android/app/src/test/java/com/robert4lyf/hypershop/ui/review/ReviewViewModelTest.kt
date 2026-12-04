@@ -248,6 +248,63 @@ class ReviewViewModelTest {
     }
 
     @Test
+    fun aPhotoOpenedJustBeforeItsReviewIsInFrontWaitsForIt() {
+        // From the phone: a cookbook photo said "No ingredient list found on that page". The screen can open a moment
+        // before it counts as in front, and a photo, with nothing to show until Claude reads it, failed at once.
+        val claude = MockWebServer().apply { start() }
+        try {
+            claude.enqueue(MockResponse().setBody(File("../../testdata/claude/synthetic-ok-cake.json").readText()))
+            val c = TestContainer.create(claude = claude, key = "sk-ant-test")
+            val photo = PhotoStore.saveBytes(c.context, byteArrayOf(1, 2, 3))
+            val result = ImportResult(null, null, null, UnitLocale.METRIC, "PHOTO", claudePending = true, photo = photo.path)
+            val job = runBlocking { c.importJobs.enqueueReady(ImportInput("", "Photo of a recipe"), result) }
+            val vm = ReviewViewModel(c, job)
+            val waiting = await(vm.state) { it is ReviewState.Failed || it == ReviewState.Loading(ReviewViewModel.STAGE_CLAUDE) }
+            assertFalse(waiting.toString(), waiting is ReviewState.Failed)
+            assertEquals(0, claude.requestCount)
+            c.reviewGate.acquire()
+            assertEquals(Badge.CLAUDE, ready(vm).badge)
+            assertEquals(1, claude.requestCount)
+        } finally {
+            claude.shutdown()
+        }
+    }
+
+    @Test
+    fun aPhotoClaudeCouldNotReadSaysWhyAndTryAgainAsksAgain() {
+        val claude = MockWebServer().apply { start() }
+        try {
+            val refusal = """{"type":"error","error":{"type":"invalid_request_error","message":"x"}}"""
+            claude.enqueue(MockResponse().setResponseCode(400).setBody(refusal))
+            claude.enqueue(MockResponse().setBody(File("../../testdata/claude/synthetic-ok-cake.json").readText()))
+            val c = TestContainer.create(claude = claude, key = "sk-ant-test")
+            c.reviewGate.acquire()
+            val photo = PhotoStore.saveBytes(c.context, byteArrayOf(1, 2, 3))
+            val result = ImportResult(null, null, null, UnitLocale.METRIC, "PHOTO", claudePending = true, photo = photo.path)
+            val job = runBlocking { c.importJobs.enqueueReady(ImportInput("", "Photo of a recipe"), result) }
+            val vm = ReviewViewModel(c, job)
+            val failed = await(vm.state) { it is ReviewState.Failed } as ReviewState.Failed
+            assertTrue(failed.photo)
+            assertEquals("Couldn't read the photo: Claude turned the request down.", failedText(failed))
+            // Kept for Try again, which asks Claude again with the same photo.
+            assertTrue(photo.exists())
+            vm.retryPhoto()
+            assertEquals(Badge.CLAUDE, ready(vm).badge)
+            assertEquals(2, claude.requestCount)
+            assertFalse(photo.exists())
+        } finally {
+            claude.shutdown()
+        }
+    }
+
+    @Test
+    fun aPhotoWithNoIngredientListSaysPhotoNotPage() =
+        assertEquals(
+            "No ingredient list found in that photo.",
+            failedText(ReviewState.Failed(ImportError.NO_RECIPE, emptyList(), photo = true)),
+        )
+
+    @Test
     fun aPhotoWithoutAKeyAsksForOne() {
         val c = TestContainer.create()
         c.reviewGate.acquire()

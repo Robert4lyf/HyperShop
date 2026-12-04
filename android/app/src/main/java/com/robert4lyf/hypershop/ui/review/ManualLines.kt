@@ -68,6 +68,8 @@ fun ManualLinesView(
     onUse: (List<String>) -> Unit,
     onBack: () -> Unit,
     onRetry: (() -> Unit)? = null,
+    /** What the banner says: [errorText] unless the screen knows better (a photo, and why Claude could not read it). */
+    message: String = errorText(error),
 ) {
     // Both survive rotation: a long paste, or a dozen ticks, is not lost to it.
     val picked = rememberSaveable(candidates, saver = PICKED) { mutableStateListOf<Int>() }
@@ -85,7 +87,7 @@ fun ManualLinesView(
                         Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        InfoBanner(errorText(error), Icons.Rounded.ErrorOutline, Modifier.testTag("error"), Tone.WARNING)
+                        InfoBanner(message, Icons.Rounded.ErrorOutline, Modifier.testTag("error"), Tone.WARNING)
                         if (onRetry != null) {
                             FilledTonalButton(onClick = onRetry, modifier = Modifier.testTag("retry-fetch")) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
