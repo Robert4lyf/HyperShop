@@ -76,6 +76,20 @@ class ReviewRowSheetViewModelTest {
     }
 
     @Test
+    fun spoonsStaySpoonsBesideWhatIsOnTheList() {
+        // A spoon of garlic read "15ml · 4 cloves + 15ml": the amounts with the list's dropped the recipe's units.
+        val (c, vm0) = vm("4 cloves garlic", "1 tbsp grated ginger")
+        vm0.confirm()
+        await(vm0.state) { it is ReviewState.Added }
+        val vm = ReviewViewModel(c, runBlocking { c.readyJob("1 tbsp minced garlic", "2 tsp grated ginger") })
+        await(vm.state) { it is ReviewState.Ready }
+        val ui = (vm.state.value as ReviewState.Ready).ui
+        assertEquals("1tbsp · 4 cloves + 1tbsp with what's on your list", ui.row("cat:garlic").withList)
+        assertEquals("2tsp · 1tbsp + 2tsp with what's on your list", ui.row("cat:ginger").withList)
+        assertEquals("garlic: 1tbsp · 4 cloves + 1tbsp with what's on your list", vm.sheet("cat:garlic")!!.effect)
+    }
+
+    @Test
     fun anAOrBLineIsTwoOptionsNotACheck() {
         // Step AA: the row shows "Lemon" and "Lime" as buttons; no "Check: …" line, here or on the sheet.
         val (_, vm) = vm("1 lemon or lime")

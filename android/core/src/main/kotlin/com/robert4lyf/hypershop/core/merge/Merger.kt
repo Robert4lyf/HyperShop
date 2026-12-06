@@ -59,6 +59,8 @@ data class PreviewRow(
     val adding: QtyBase,
     val onListAfter: QtyBase,
     val decision: RowDecision,
+    /** The units the list's own contributions to [existing] were written in: with this recipe's, what its row will show. */
+    val listHints: List<QtyUnit?> = emptyList(),
 )
 
 data class Preview(
@@ -230,7 +232,8 @@ class Merger(
                 adding += q
             }
             val onList = (existing?.let { list.total(it.id) } ?: QtyBase.PRESENCE) + adding
-            rows += PreviewRow(lines.first().target, existing, lines.map { it.recipeLineId }, adding, onList, d)
+            val listHints = existing?.let { e -> list.contributionsOf(e.id).map { it.unitHint } }.orEmpty()
+            rows += PreviewRow(lines.first().target, existing, lines.map { it.recipeLineId }, adding, onList, d, listHints)
         }
         val shown = rows.associate { it.target.mergeKey to it.existing?.let { e -> e.id to e.rev } }
         return Preview(incoming, rows, contributions, status, shown)

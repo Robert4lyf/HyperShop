@@ -567,6 +567,10 @@ class ListRepository(
         }
     }
 
+    /** Each line in [ids] as its recipe wrote it ("300g mushrooms, sliced"), for the item sheet: one query per 500. */
+    suspend fun rawLines(ids: Collection<Long>): Map<Long, String> =
+        ids.distinct().chunked(MAX_ARGS).flatMap { dao.linesById(it) }.associate { it.id to it.raw }
+
     /** What "Added by hand" is called. */
     suspend fun manualTitle(): String = dao.meta()?.manualTitle ?: MANUAL_TITLE
 

@@ -510,12 +510,22 @@ private fun Sources(sources: List<ItemSource>) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            s.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (url != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                s.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (url != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                            // What the recipe said, word for word: the amount above is the app's reading of it.
+                            s.lines.forEach {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("source-line"),
+                                )
+                            }
+                        }
                         if (url != null) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.OpenInNew,

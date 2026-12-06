@@ -106,6 +106,19 @@ class DisplayTest {
     }
 
     @Test
+    fun aCountInAnUnnamedUnitIsCountedWithPlainOnes() {
+        // One recipe's egg read as "1 other" (a unit word with no name here) beside another's "1 egg": "1 + 1 egg".
+        val target = recipe(listOf("1 egg")).lines.single().target
+        var l = add(ShoppingList(), listOf("1 egg")).first
+        l = l.manualAdd(target, QtyBase.of(Rational.ONE, QtyUnit.OTHER, UnitLocale.METRIC), QtyUnit.OTHER, 2000).first
+        val egg = l.itemByKey("cat:egg")!!
+        assertEquals(RowText("2 eggs", "box of 6"), Display.row(l, egg, cat.byId["egg"]))
+        assertEquals("2", Display.amount(l.total(egg.id)))
+        // Only the display: the list keeps each amount as it was read.
+        assertEquals(2, l.total(egg.id).parts.size)
+    }
+
+    @Test
     fun threeTeaspoonsCarryIntoATablespoon() {
         // "1 tbsp" scaled by 1.95 servings: 29.25 ml is two tablespoons, not "1tbsp + 3tsp".
         assertEquals("2tbsp", Display.volume(Rational.of(117, 4), UnitsSetting.METRIC, QtyUnit.TBSP))

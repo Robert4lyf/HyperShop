@@ -327,6 +327,28 @@ class ListViewModelTest {
     }
 
     @Test
+    fun theSheetShowsEachRecipesOwnLineAndABreakdownOnlyOnceSomethingIsBought() {
+        val c = TestContainer.create()
+        c.add("2 onions, finely chopped")
+        val vm = tracked(ListViewModel(c))
+        var ui = await(vm.ui) { it.loaded && it.aisles.isNotEmpty() }
+        vm.openItem(ui.row("onion").id)
+        var sheet = await(vm.sheet) { it != null }!!
+        assertEquals(listOf(listOf("2 onions, finely chopped")), sheet.sources.map { it.lines })
+        // Nothing bought, nothing at home: "Buy 2" says it all ("Bought 0 · Buy 0 / see requirement" said nothing).
+        assertEquals("", sheet.explanation)
+        vm.closeItem()
+        vm.toggle(ui.row("onion"))
+        await(vm.ui) { it.row("onion").state == TickState.DONE }
+        c.add("1 onion")
+        ui = await(vm.ui) { it.row("onion").state == TickState.PARTIAL }
+        vm.openItem(ui.row("onion").id)
+        sheet = await(vm.sheet) { it != null && it.sources.size == 2 }!!
+        assertEquals(listOf(listOf("2 onions, finely chopped"), listOf("1 onion")), sheet.sources.map { it.lines })
+        assertEquals("Needed 3 · Bought 2", sheet.explanation)
+    }
+
+    @Test
     fun itemSheetTotalsSourcesEditAndMove() {
         val c = TestContainer.create()
         c.add("2 onions", "200g onions")
