@@ -649,6 +649,7 @@ class ReviewViewModel(
         val needed = if (d.inStock) lines.fold(QtyBase.PRESENCE) { acc, l -> acc + lineQty(l, inc) } else r.adding
         val produce = r.target.aisle == AisleCode.PRODUCE
         val hint = Display.hintOf(lines.map { it.parsed.shopUnit })
+        val afterHint = Display.hintOf(r.listHints + lines.map { it.parsed.shopUnit })
         val entry = c.catalog.byId[r.target.catalogId ?: ""]
         // Step AA: an "A or B" line is shown as its two options, not flagged to check.
         val check = lines.firstOrNull { it.parsed.check && !isChoice(it.parsed) }
@@ -682,19 +683,24 @@ class ReviewViewModel(
             optional = lines.isNotEmpty() && lines.all { it.parsed.optional || it.parsed.garnish },
             choice = choice,
             range = range,
-            withList = r.existing?.let { withList(r.adding, r.onListAfter, entry, produce) },
+            withList = r.existing?.let { withList(r, entry, produce, hint, afterHint) },
         )
     }
 
-    /** "200ml · 700ml with what's on your list": exact amounts, as the sheet says, since a pack count may not change. */
+    /**
+     * "200ml · 700ml with what's on your list": exact amounts, as the sheet says, since a pack count may not change.
+     * In the units the rows use: [hint] this recipe's, [afterHint] the list's with it, so spoons stay spoons ("1tbsp",
+     * not "15ml", of garlic).
+     */
     private fun withList(
-        adding: QtyBase,
-        after: QtyBase,
+        r: PreviewRow,
         entry: CatalogEntry?,
         produce: Boolean,
+        hint: QtyUnit?,
+        afterHint: QtyUnit?,
     ): String? {
-        val a = Display.amount(adding, units, produce, null, entry?.gramsPerCup, entry?.displayPolicy) ?: return null
-        val b = Display.amount(after, units, produce, null, entry?.gramsPerCup, entry?.displayPolicy) ?: return null
+        val a = Display.amount(r.adding, units, produce, hint, entry?.gramsPerCup, entry?.displayPolicy) ?: return null
+        val b = Display.amount(r.onListAfter, units, produce, afterHint, entry?.gramsPerCup, entry?.displayPolicy) ?: return null
         return "$a · $b with what's on your list"
     }
 
@@ -979,19 +985,29 @@ class ReviewViewModel(
         val entry = c.catalog.byId[row.target.catalogId ?: ""]
         val name = entry?.name ?: row.target.displayName
         val produce = row.target.aisle == AisleCode.PRODUCE
+        // Each amount in the units its rows use: spoons stay spoons.
+        val written = p.incoming.lines.filter { it.target.mergeKey == key }.map { it.parsed.shopUnit }
         val before =
             row.existing?.let {
                 Display.amount(
                     row.onListAfter.minusClamped(row.adding),
                     units,
                     produce,
-                    null,
+                    Display.hintOf(row.listHints),
                     entry?.gramsPerCup,
                     entry?.displayPolicy,
                 )
             }
-        val adding = Display.amount(row.adding, units, produce, null, entry?.gramsPerCup, entry?.displayPolicy)
-        val after = Display.amount(row.onListAfter, units, produce, null, entry?.gramsPerCup, entry?.displayPolicy)
+        val adding = Display.amount(row.adding, units, produce, Display.hintOf(written), entry?.gramsPerCup, entry?.displayPolicy)
+        val after =
+            Display.amount(
+                row.onListAfter,
+                units,
+                produce,
+                Display.hintOf(row.listHints + written),
+                entry?.gramsPerCup,
+                entry?.displayPolicy,
+            )
         val effect =
             when {
                 row.decision.inStock -> "$name: at home, nothing added"

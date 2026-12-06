@@ -37,7 +37,7 @@ object Display {
         policy: DisplayPolicy? = null,
     ): String? {
         if (q.isPresence) return null
-        var parts = q.parts.mapKeys { BaseKey.decode(it.key) }.filterValues { it > Rational.ZERO }
+        var parts = shown(q).parts.mapKeys { BaseKey.decode(it.key) }.filterValues { it > Rational.ZERO }
         // A cup of cheese or chicken is bought by weight, where the catalogue
         // knows the density. Spoons stay spoons.
         val solid = policy != null && policy != DisplayPolicy.VOLUME
@@ -93,7 +93,7 @@ object Display {
     ): Buy? {
         if (entry == null || units == UnitsSetting.AS_WRITTEN) return null
         val unit = entry.shoppingUnit.trim().lowercase()
-        val parts = q.parts.mapKeys { BaseKey.decode(it.key) }.filterValues { it > Rational.ZERO }
+        val parts = shown(q).parts.mapKeys { BaseKey.decode(it.key) }.filterValues { it > Rational.ZERO }
         val asWritten = amount(q, units, entry.aisle == AisleCode.PRODUCE, hint, entry.gramsPerCup, entry.displayPolicy)
         if (unit == "bulb") {
             val cloves = parts.entries.filter { it.key.countUnit == QtyUnit.CLOVE }.fold(Rational.ZERO) { a, e -> a + e.value }
@@ -225,13 +225,25 @@ object Display {
         if (entry?.displayPolicy == DisplayPolicy.PRESENCE && units != UnitsSetting.AS_WRITTEN) {
             // Counted things ("10 basil leaves", "2 bay leaves") are not that many packs, and an amount [buy] could not
             // fit into a pack of known size is not one: the list row says the name alone, so does this (review C.24).
-            val parts = q.parts.mapKeys { BaseKey.decode(it.key) }.filterValues { it > Rational.ZERO }
+            val parts = shown(q).parts.mapKeys { BaseKey.decode(it.key) }.filterValues { it > Rational.ZERO }
             val counted = parts.keys.any { it.dimension == Dimension.COUNT }
             val unsure = parts.isNotEmpty() && entry.packNote?.let(::packSize) != null && countIn(parts, entry) == null
             return (if (counted || unsure) null else packs(q, entry.shoppingUnit)) to name
         }
         return amount(q, units, produce, hint, entry?.gramsPerCup, entry?.displayPolicy) to name
     }
+
+    /**
+     * [q] as it is shown: a count in a unit word the app has no name for ("other": "1 yolk", "a knob") reads as a
+     * bare number, like a plain count, so it is counted with one. Two recipes' eggs are "2 eggs", not "1 + 1 egg".
+     * Only the display: what is stored keeps its own slot.
+     */
+    fun shown(q: QtyBase): QtyBase {
+        val other = q.parts[OTHER] ?: return q
+        return QtyBase(q.parts - OTHER) + QtyBase(mapOf(BaseKey.ITEMS.encode() to other))
+    }
+
+    private val OTHER = BaseKey(Dimension.COUNT, QtyUnit.OTHER).encode()
 
     private fun Rational.coerceAtLeastOne() = if (this < Rational.ONE) Rational.ONE else this
 
@@ -264,7 +276,7 @@ object Display {
         units: UnitsSetting = UnitsSetting.METRIC,
     ): RowText {
         val done = list.isDone(item.id)
-        val shownQty = if (done) list.purchased(item.id) else list.toBuy(item.id)
+        val shownQty = shown(if (done) list.purchased(item.id) else list.toBuy(item.id))
         val produce = item.aisle == AisleCode.PRODUCE
         val hint = hintOf(list.contributionsOf(item.id).map { it.unitHint })
         val bought = buy(shownQty, entry, units, hint)
@@ -343,7 +355,8 @@ object Display {
         q: QtyBase,
         shoppingUnit: String?,
     ): String {
-        val n = q.parts[BaseKey.ITEMS.encode()]?.takeIf { q.parts.size == 1 }?.let { roundUp(it, Rational.ONE) } ?: Rational.ONE
+        val p = shown(q).parts
+        val n = p[BaseKey.ITEMS.encode()]?.takeIf { p.size == 1 }?.let { roundUp(it, Rational.ONE) } ?: Rational.ONE
         val word = shoppingUnit?.trim()?.takeIf { it.isNotEmpty() && it != "each" } ?: return fraction(n)
         val plural = if (word.endsWith("ch") || word.endsWith("sh") || word.endsWith("x") || word.endsWith("s")) word + "es" else word + "s"
         return "${fraction(n)} ${if (n > Rational.ONE) plural else word}"

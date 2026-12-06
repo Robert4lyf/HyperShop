@@ -896,3 +896,17 @@ them, most picks would be "no", and each new one would need Claude.
   - Not known: which of these the phone hit. The real cause is on the screen from now on.
   - Compiled and ktlint-clean here; the tests run in CI (Maven Central answers 429 for Robolectric's runtimes).
     Nothing here was run on a phone.
+
+## Fix — amounts from the phone: spoons read as ml, eggs as "1 + 1" (`ccr-631a18c2-5jloip`, from 7c52c99)
+
+- [x] [fix] From the phone: a review row read "Garlic 15ml · 4 cloves + 15ml with what's on your list" for "1 tbsp"
+  of garlic (and ginger in ml); the list itself said "1tbsp". The "with what's on your list" amounts, on the row and
+  its sheet, were shown with no unit hint, so spoons became ml. `PreviewRow.listHints` now carries the units of the
+  list's own contributions, and the review shows each amount as its list row will — check:
+  `PreviewTest.aRowCarriesTheUnitsOfWhatIsOnTheListAlready`, `ReviewRowSheetViewModelTest.spoonsStaySpoonsBeside…`
+- [x] [fix] From the phone: "1 + 1 egg" for two recipes' eggs. One was read with unit "other" (a unit word the app has
+  no name for), which is shown as a bare number and was kept apart from a plain count. `Display.shown` counts it with
+  plain ones, on the list row, the review and the item sheet's totals: "2 eggs". Only the display; what is stored
+  keeps its slot — check: `DisplayTest.aCountInAnUnnamedUnitIsCountedWithPlainOnes`
+  - Run here: ktlint, all `:core` tests, the app compile (main and tests). Not run here: the Robolectric test (Maven
+    Central still answers 429); CI runs it. Nothing here was run on a phone.

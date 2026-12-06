@@ -699,7 +699,7 @@ class ListViewModel(
             val produce = item.aisle == AisleCode.PRODUCE
             val hint = Display.hintOf(list.contributionsOf(id).map { it.unitHint })
             val totals =
-                list.total(id).parts.filterValues { it > Rational.ZERO }.mapNotNull { (k, v) ->
+                Display.shown(list.total(id)).parts.filterValues { it > Rational.ZERO }.mapNotNull { (k, v) ->
                     Display.amount(QtyBase(mapOf(k to v)), units, produce, hint, entry?.gramsPerCup, entry?.displayPolicy)
                 }
             val byUse = list.contributionsOf(id).groupBy { it.useId }
@@ -721,7 +721,7 @@ class ListViewModel(
             val packSize = c.repository.packPreference(storeId, item.mergeKey)
             val suggestion = packSize?.let { com.robert4lyf.hypershop.core.merge.PackSuggestion.forNeed(list.toBuy(id), it) }
             val toBuy =
-                list.toBuy(id).parts.filterValues { it > Rational.ZERO }.mapNotNull { (k, v) ->
+                Display.shown(list.toBuy(id)).parts.filterValues { it > Rational.ZERO }.mapNotNull { (k, v) ->
                     Display.amount(QtyBase(mapOf(k to v)), units, produce, hint, entry?.gramsPerCup, entry?.displayPolicy)
                 }
             // Cancelling an earlier load only takes effect at a suspension point; past its last one, it would still
