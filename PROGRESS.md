@@ -910,3 +910,10 @@ them, most picks would be "no", and each new one would need Claude.
   keeps its slot — check: `DisplayTest.aCountInAnUnnamedUnitIsCountedWithPlainOnes`
   - Run here: ktlint, all `:core` tests, the app compile (main and tests). Not run here: the Robolectric test (Maven
     Central still answers 429); CI runs it. Nothing here was run on a phone.
+- [x] [fix] From the phone: the item sheet should show the recipe's own line, and "Required as shown above · Bought 0
+  · Buy 0 / see requirement" meant nothing. Each "From" row now shows the recipe's lines for the item word for word
+  ("300g mushrooms, sliced"), read by id from `RecipeLine.raw` (`ListRepository.rawLines`); none for one added by
+  hand. The breakdown shows only once something is bought or at home, as "Needed 3 · Bought 2"; the heading's
+  "Buy …" says the rest — check: `ListViewModelTest.theSheetShowsEachRecipesOwnLineAndABreakdownOnly…`,
+  `ItemSheetTest.theSheetOpensOnWhatToBuy…`
+  - Run here: ktlint, the app compile (main and tests). The tests run in CI (Maven Central 429s here).

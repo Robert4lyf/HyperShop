@@ -38,7 +38,7 @@ private val SHEET =
         1,
         "onion",
         listOf("2", "200g"),
-        listOf(ItemSource("Weeknight chilli", "2"), ItemSource("Added by hand", "200g")),
+        listOf(ItemSource("Weeknight chilli", "2", lines = listOf("2 onions, finely chopped")), ItemSource("Added by hand", "200g")),
         "1 × 1kg bag",
         AisleCode.PRODUCE,
         swaps = listOf("shallot", "red onion"),
@@ -82,7 +82,7 @@ class ItemSheetTest {
         compose.setContent {
             HyperShopTheme(dynamicColor = false) {
                 ItemSheetContent(
-                    SHEET.copy(toBuy = listOf("1"), explanation = "Required 2 · At home 0 · Bought 1 · Buy 1"),
+                    SHEET.copy(toBuy = listOf("1"), explanation = "Needed 2 · Bought 1"),
                     ItemSheetActions(onSave = { true }, onToggle = { events += "toggle" }),
                 )
             }
@@ -95,7 +95,9 @@ class ItemSheetTest {
         compose.onNodeWithTag("delete-item").assertDoesNotExist()
         compose.onRoot().captureRoboImage(Shots.path("item-summary-light.png"))
         compose.onNodeWithTag("item-more").performClick()
-        compose.onNodeWithTag("item-breakdown").assertTextEquals("Required 2 · At home 0 · Bought 1 · Buy 1")
+        compose.onNodeWithTag("item-breakdown").assertTextEquals("Needed 2 · Bought 1")
+        // The recipe's own line, word for word, under its title.
+        compose.onNodeWithTag("source-line").assertTextEquals("2 onions, finely chopped")
         compose.onNodeWithTag("delete-item").performScrollTo().assertExists()
         compose.onNodeWithTag("toggle-item").performScrollTo().performClick()
         compose.onNodeWithTag("item-change").performScrollTo().performClick()

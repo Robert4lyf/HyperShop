@@ -122,6 +122,8 @@ data class ItemSource(
     val title: String,
     val amount: String? = null,
     val url: String? = null,
+    /** The recipe's own lines for it, as written ("300g mushrooms, sliced"); none for one added by hand. */
+    val lines: List<String> = emptyList(),
 )
 
 data class ListUi(
@@ -704,13 +706,14 @@ class ListViewModel(
                 }
             val byUse = list.contributionsOf(id).groupBy { it.useId }
             val links = c.repository.useLinks(list, byUse.keys)
+            val raws = c.repository.rawLines(list.contributionsOf(id).mapNotNull { it.recipeLineId })
             val sources =
                 byUse.mapNotNull { (u, cs) ->
                     val link = links[u] ?: return@mapNotNull null
                     val useHint = Display.hintOf(cs.map { it.unitHint })
                     val qty = cs.fold(QtyBase.PRESENCE) { acc, x -> acc + x.qty }
                     val amount = Display.amount(qty, units, produce, useHint, entry?.gramsPerCup, entry?.displayPolicy)
-                    ItemSource(link.title, amount, webLink(link.url))
+                    ItemSource(link.title, amount, webLink(link.url), cs.mapNotNull { x -> x.recipeLineId?.let(raws::get) }.distinct())
                 }
             // Main thread from here on: a cancel (newer open, close) can't slip in after this check.
             ensureActive()
@@ -758,14 +761,7 @@ class ListViewModel(
                         ItemEdit.buyBy(list.total(id)).second.parts.mapNotNull { (k, v) ->
                             Display.amount(QtyBase(mapOf(k to v)), units, produce, hint, entry?.gramsPerCup, entry?.displayPolicy)
                         }.joinToString(" + ").ifEmpty { null },
-                    explanation =
-                        listOfNotNull(
-                            "Required ${ItemEdit.text(list.total(id)).ifBlank { "as shown above" }}",
-                            // Step Z: only an amount said to be at home before (the food-at-home check went).
-                            item.onHand?.let { "At home ${ItemEdit.text(it)}" },
-                            "Bought ${ItemEdit.text(list.purchased(id)).ifBlank { "0" }}",
-                            "Buy ${ItemEdit.text(list.toBuy(id)).ifBlank { "0 / see requirement" }}",
-                        ).joinToString(" · "),
+                    explanation = itemExplanation(list, id, item.onHand),
                     toBuy = toBuy,
                     unavailable = list.isUnavailable(id),
                 )
@@ -1134,3 +1130,23 @@ internal fun watchWord(state: WatchLinkState): String? =
         WatchLinkState.NO_SDK, WatchLinkState.NOT_INSTALLED, WatchLinkState.APP_READY -> null
         WatchLinkState.DISCONNECTED, WatchLinkState.CONNECTED -> "Watch not connected"
     }
+
+/**
+ * The item sheet's breakdown, only when it says more than its "Buy …" heading: what the recipes need, what is at
+ * home and what is bought. Blank when nothing is either: "Required as shown above · Bought 0 · Buy 0 / see
+ * requirement" said nothing the heading didn't.
+ */
+internal fun itemExplanation(
+    list: ShoppingList,
+    id: Long,
+    onHand: QtyBase?,
+): String {
+    val bought = ItemEdit.text(list.purchased(id))
+    val home = onHand?.let(ItemEdit::text).orEmpty()
+    if (bought.isBlank() && home.isBlank()) return ""
+    return listOf(
+        "Needed" to ItemEdit.text(list.total(id)),
+        "At home" to home,
+        "Bought" to bought,
+    ).filter { it.second.isNotBlank() }.joinToString(" · ") { "${it.first} ${it.second}" }
+}
