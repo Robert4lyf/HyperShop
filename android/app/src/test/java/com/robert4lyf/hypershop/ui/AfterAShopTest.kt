@@ -3,6 +3,7 @@ package com.robert4lyf.hypershop.ui
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
@@ -38,7 +39,8 @@ class AfterAShopTest {
             HyperShopTheme(dynamicColor = false) { HyperShopApp(c, nav) }
         }
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("empty-recipes")).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("empty-last-shop").assertExists()
+        // "Last shop's N items" went: nothing to say about the last trip here.
+        compose.onNodeWithText("Last shop", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("empty-recipes").performClick()
         compose.waitForIdle()
         assertEquals(Routes.RECIPES, nav.currentBackStackEntry?.destination?.route)

@@ -119,6 +119,22 @@ class DisplayTest {
     }
 
     @Test
+    fun aRenamedRowSaysItsOwnNameNotTheCataloguePlural() {
+        // "chicken stock cubes" is filed as the catalogue's "stock cubes"; renamed on its sheet, the row says it so.
+        var l = add(ShoppingList(), listOf("2 chicken stock cubes")).first
+        val cubes = l.itemByKey("cat:stock_cube")!!
+        val entry = cat.byId["stock_cube"]
+        assertEquals("stock cubes", Display.row(l, cubes, entry).main)
+        l = l.renamed(cubes.id, " Chicken stock cubes ")!!
+        val renamed = l.items.getValue(cubes.id)
+        assertEquals("chicken stock cubes" to "cat:stock_cube", renamed.displayName to renamed.mergeKey)
+        // The watch and the sheet see the change: its rev moves.
+        assertEquals(cubes.rev + 1, renamed.rev)
+        assertEquals("chicken stock cubes", Display.row(l, renamed, entry).main)
+        assertEquals(null, l.renamed(cubes.id, "Chicken stock cubes"))
+    }
+
+    @Test
     fun threeTeaspoonsCarryIntoATablespoon() {
         // "1 tbsp" scaled by 1.95 servings: 29.25 ml is two tablespoons, not "1tbsp + 3tsp".
         assertEquals("2tbsp", Display.volume(Rational.of(117, 4), UnitsSetting.METRIC, QtyUnit.TBSP))

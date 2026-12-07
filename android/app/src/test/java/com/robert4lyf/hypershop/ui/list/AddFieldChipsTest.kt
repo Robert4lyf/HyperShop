@@ -38,7 +38,6 @@ class AddFieldChipsTest {
     private val usual =
         UsualItems(
             listOf("toothpaste", "kitchen roll", "bin bags", "shampoo", "batteries", "foil", "cat food", "tea", "coffee").map(::regular),
-            lastShop = 5,
         )
 
     private fun show(
@@ -52,7 +51,6 @@ class AddFieldChipsTest {
                 suggestions = { q -> if (q.startsWith("to")) listOf("toothpaste") else emptyList() },
                 usual = u,
                 onUsual = { events += "usual ${it.name}" },
-                onLastShop = { events += "last shop" },
                 onDontSuggest = { events += "hide ${it.name}" },
                 oneLine = oneLine,
             )
@@ -65,19 +63,18 @@ class AddFieldChipsTest {
         compose.onNodeWithTag("usual-chips").assertDoesNotExist()
         compose.onNodeWithTag("add-item").performClick()
         compose.onNodeWithTag("usual-chips").assertExists()
-        // Seven regulars and last shop's chip, last: eight.
-        compose.onNodeWithTag("usual-name:tea").assertDoesNotExist()
-        compose.onNodeWithTag("usual-last-shop").assertExists()
+        // Eight regulars at most.
+        compose.onNodeWithTag("usual-name:tea").assertExists()
+        compose.onNodeWithTag("usual-name:coffee").assertDoesNotExist()
         compose.onNodeWithTag("usual-name:toothpaste").performClick()
         compose.onNodeWithTag("add-item").assertIsFocused()
-        compose.onNodeWithTag("usual-last-shop").performClick()
         // Typing: the typed suggestions, not the chips.
         compose.onNodeWithTag("add-item").performTextInput("to")
         compose.onNodeWithTag("usual-chips").assertDoesNotExist()
         compose.onNodeWithTag("suggestion-toothpaste").assertExists()
         compose.onNodeWithTag("add-item").performTextClearance()
         compose.onNodeWithTag("usual-chips").assertExists()
-        assertEquals(listOf("usual toothpaste", "last shop"), events)
+        assertEquals(listOf("usual toothpaste"), events)
     }
 
     @Test
@@ -95,13 +92,13 @@ class AddFieldChipsTest {
 
     @Test
     fun withTheKeyboardUpTheChipsAreOneRowThatScrolls() {
-        // Step AB.3: room for the list and a message below them; every chip still there, last shop's last.
+        // Step AB.3: room for the list and a message below them; every chip still there.
         show(usual.copy(), oneLine = true)
         compose.onNodeWithTag("add-item").performClick()
         val h = compose.onNodeWithTag("usual-chips").fetchSemanticsNode().size.height
         val max = with(compose.density) { 64.dp.roundToPx() }
         org.junit.Assert.assertTrue("one row: $h px, at most $max", h <= max)
-        compose.onNodeWithTag("usual-last-shop").assertExists()
+        compose.onNodeWithTag("usual-name:tea").assertExists()
         compose.onNodeWithTag("usual-name:cat food").assertExists()
     }
 

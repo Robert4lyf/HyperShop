@@ -410,6 +410,27 @@ class ListViewModelTest {
     }
 
     @Test
+    fun aRenameKeepsTheNameTypedWhereTheCatalogueFilesItUnderTheSameEntry() {
+        // From the phone: "chicken stock cubes" is the catalogue's "stock cubes", so renaming to it changed nothing.
+        val c = TestContainer.create()
+        c.add("2 chicken stock cubes", "1 carrot")
+        val vm = tracked(ListViewModel(c))
+        val ui = await(vm.ui) { it.loaded && it.aisles.flatMap { a -> a.second }.size == 2 }
+        val cubes = ui.row("stock cubes")
+        // Only a rename onto another row is asked about.
+        assertEquals(null, vm.mergesWith(cubes.id, "chicken stock cubes"))
+        assertEquals("carrot", vm.mergesWith(cubes.id, "carrots"))
+        vm.saveItem(cubes.id, ItemChanges(name = "Chicken stock cubes"))
+        assertEquals("Saved", nextMessage(vm).text)
+        val after = await(vm.ui) { u -> u.aisles.flatMap { it.second }.any { it.name == "chicken stock cubes" } }
+        // The row says the name as typed, not the catalogue's plural; it is still the same item.
+        assertEquals(cubes.id, after.row("chicken stock cubes").id)
+        assertTrue(after.row("chicken stock cubes").main.endsWith("chicken stock cubes"))
+        vm.openItem(cubes.id)
+        assertEquals("chicken stock cubes", await(vm.sheet) { it != null }!!.name)
+    }
+
+    @Test
     fun aRenameKeepsTheAisleTheFormShowed() {
         val c = TestContainer.create()
         c.add("2 onions")

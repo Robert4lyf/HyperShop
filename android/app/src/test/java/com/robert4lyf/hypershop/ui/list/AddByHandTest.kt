@@ -87,20 +87,18 @@ class AddByHandTest {
         }
 
     @Test
-    fun theChipsAreTheRegularsNotOnTheListEightAtMostWithLastShopLast() {
+    fun theChipsAreTheRegularsNotOnTheListEightAtMost() {
         val c = TestContainer.create()
-        val names = listOf("toothpaste", "kitchen roll", "bin bags", "shampoo", "batteries", "foil", "cat food", "tea", "coffee")
+        val names = listOf("toothpaste", "kitchen roll", "bin bags", "shampoo", "batteries", "foil", "cat food", "tea", "coffee", "soap")
         c.regulars(names)
         runBlocking { c.repository.manualAdd("tea", one, null) }
         val vm = list(c)
-        val usual = await(vm.prep) { it.loaded && it.usual.regulars.size == 8 }.usual
+        val usual = await(vm.prep) { it.loaded && it.usual.regulars.size == 9 }.usual
         assertFalse("tea is on the list", usual.regulars.any { it.name == "tea" })
-        // Last shop's items not on the list: every one but the tea.
-        assertEquals(8, usual.lastShop)
-        assertEquals(UsualItems.MAX_CHIPS - 1, usual.shown.size)
+        assertEquals(UsualItems.MAX_CHIPS, usual.shown.size)
         // One chip: on at its usual amount; the next candidate moves up into the shown eight.
         val first = usual.shown.first()
-        val next = usual.regulars[UsualItems.MAX_CHIPS - 1]
+        val next = usual.regulars[UsualItems.MAX_CHIPS]
         vm.addUsual(first)
         val after = await(vm.prep) { p -> p.usual.regulars.none { it.mergeKey == first.mergeKey } }.usual
         assertTrue(after.shown.any { it.mergeKey == next.mergeKey })
@@ -137,31 +135,6 @@ class AddByHandTest {
         await(vm.prep) { it.usual.regulars.isEmpty() }
         runBlocking { m.undo!!.invoke() }
         await(vm.prep) { it.usual.regulars.size == 1 }
-    }
-
-    @Test
-    fun lastShopsChipAddsTheRestInOneGoNeverDoublingAndOneUndoKeepsWhatWasBought() {
-        // Moved from Buy again's sheet (Add all, Repeat last shop): one write, one Undo; what is there is not doubled.
-        val c = TestContainer.create()
-        c.regulars(listOf("milk", "bread", "eggs"))
-        runBlocking { c.repository.manualAdd("bread", one, null) }
-        val vm = list(c)
-        val usual = await(vm.prep) { it.usual.lastShop == 2 }.usual
-        assertEquals(2, usual.regulars.size)
-        vm.addLastShop()
-        val m = nextMessage(vm)
-        assertEquals("Added 2 items", m.text)
-        await(vm.prep) { it.usual.isEmpty }
-        val l = runBlocking { c.repository.snapshot() }
-        assertEquals(Rational.ONE, l.total(l.itemByKey("cat:bread")!!.id)[BaseKey.ITEMS])
-        val milk = l.itemByKey("cat:milk")!!.id
-        assertTrue(l.itemByKey("cat:egg") != null)
-        runBlocking { c.repository.tick(milk) }
-        runBlocking { m.undo!!.invoke() }
-        val after = runBlocking { c.repository.snapshot() }
-        assertTrue("the milk was bought", after.isDone(milk))
-        assertEquals(null, after.itemByKey("cat:egg"))
-        assertTrue("bread was there before", after.itemByKey("cat:bread") != null)
     }
 
     @Test

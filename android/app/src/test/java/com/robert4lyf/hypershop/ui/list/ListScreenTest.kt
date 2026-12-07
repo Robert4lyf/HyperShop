@@ -464,38 +464,21 @@ class ListScreenTest {
     }
 
     @Test
-    fun aReturningShopperIsOfferedLastShopAndRecipes() {
-        // Step Z: no "Plan this week" (Meals went). Step AD.11: after a shop, the next step: last shop's items back on,
-        // or "Add recipes" (the Recipes tab).
-        val prep = PlanPrep(loaded = true, lastShop = 4, returning = true)
-        compose.setContent {
-            HyperShopTheme(dynamicColor = false) {
-                ListScreen(
-                    ListUi(loaded = true),
-                    actions,
-                    empty = { EmptyState({}, {}, prep, onLastShop = { events += "last" }, onRecipes = { events += "recipes" }) },
-                )
-            }
-        }
-        compose.onNodeWithText("Nothing on the list").assertExists()
-        compose.onNodeWithTag("empty-plan").assertDoesNotExist()
-        compose.onNodeWithText("Last shop's 4 items").performClick()
-        compose.onNodeWithText("Add recipes").performClick()
-        assertEquals(listOf("last", "recipes"), events)
-        compose.onNodeWithTag("paste-link").assertDoesNotExist()
-    }
-
-    @Test
-    fun aReturningShopperWithNoLastShopStillGetsAddRecipes() {
-        val prep = PlanPrep(loaded = true, lastShop = 0, returning = true)
+    fun aReturningShopperIsOfferedRecipes() {
+        // Step Z: no "Plan this week" (Meals went). Step AD.11: after a shop, the next step: "Add recipes" (the Recipes
+        // tab). "Last shop's N items" went: it was not used.
+        val prep = PlanPrep(loaded = true, returning = true)
         compose.setContent {
             HyperShopTheme(dynamicColor = false) {
                 ListScreen(ListUi(loaded = true), actions, empty = { EmptyState({}, {}, prep, onRecipes = { events += "recipes" }) })
             }
         }
-        compose.onNodeWithTag("empty-last-shop").assertDoesNotExist()
-        compose.onNodeWithTag("empty-recipes").performClick()
+        compose.onNodeWithText("Nothing on the list").assertExists()
+        compose.onNodeWithTag("empty-plan").assertDoesNotExist()
+        compose.onNodeWithText("Last shop", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Add recipes").performClick()
         assertEquals(listOf("recipes"), events)
+        compose.onNodeWithTag("paste-link").assertDoesNotExist()
     }
 
     @Test

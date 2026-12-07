@@ -153,14 +153,12 @@ data class ListUi(
     val doneCount: Int get() = aisles.sumOf { (_, r) -> r.count { it.state == TickState.DONE } }
 }
 
-/** What the list offers around its items: the Add field's usual items and last shop. */
+/** What the list offers around its items: the Add field's usual items. */
 data class PlanPrep(
     val loaded: Boolean = false,
-    /** Last trip's hand-added items not on the list. */
-    val lastShop: Int = 0,
     /** Has saved recipes or a finished trip: someone who has shopped here before. */
     val returning: Boolean = false,
-    /** Step AB: the Add field's chips: regulars not on the list, and the count of last shop's not on it. */
+    /** Step AB: the Add field's chips: regulars not on the list. */
     val usual: UsualItems = UsualItems(),
 )
 
@@ -327,9 +325,8 @@ class ListViewModel(
         ) { buy, saved ->
             PlanPrep(
                 loaded = true,
-                lastShop = buy.lastShop.size,
                 returning = saved || buy.hasHistory,
-                usual = UsualItems(buy.regulars.filter { !it.onList }, buy.lastShop.size),
+                usual = UsualItems(buy.regulars.filter { !it.onList }),
             )
         }
 
@@ -371,18 +368,6 @@ class ListViewModel(
         viewModelScope.launch {
             c.buyAgain.hide(r)
             messages.send(UiMessage("Won't suggest ${r.name}", undo = { if (r.pinned) c.buyAgain.pin(r) else c.buyAgain.reset(r) }))
-        }
-
-    /** "Add the rest of last shop" from the empty list: the last trip's hand-added items, never doubled. */
-    fun addLastShop() =
-        viewModelScope.launch {
-            val items = c.buyAgain.view().lastShop
-            val added = adding.withLock { c.buyAgain.add(items) }
-            if (added.isNotEmpty()) {
-                val l = c.repository.snapshot()
-                flash(l.contributions.filter { it.id in added }.map { it.itemId }.toSet())
-                messages.send(UiMessage(addedItems(added.size), undo = { c.buyAgain.undo(added) }))
-            }
         }
 
     /** Which uses put each live item on the list, and every use's title: one query. */
@@ -734,7 +719,7 @@ class ListViewModel(
             _sheet.value =
                 ItemSheet(
                     id,
-                    entry?.name ?: item.displayName,
+                    item.displayName,
                     totals,
                     sources,
                     pack,
@@ -819,6 +804,12 @@ class ListViewModel(
         if (_sheet.value?.id == id) savedState["openItem"] = null
         _sheet.update { if (it?.id == id) null else it }
     }
+
+    /** The name of the row on the list that renaming item [id] to [name] would merge it into, or null. */
+    fun mergesWith(
+        id: Long,
+        name: String,
+    ): String? = lastList.itemByKey(c.repository.target(name).mergeKey)?.takeIf { it.id != id }?.displayName
 
     /**
      * The sheet's Save: every change at once, then the sheet closes. False, and nothing

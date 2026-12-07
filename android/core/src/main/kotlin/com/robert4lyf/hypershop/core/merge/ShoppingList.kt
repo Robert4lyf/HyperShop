@@ -919,6 +919,20 @@ data class ShoppingList(
         return copy(items = items + (itemId to i.copy(aisle = aisle, position = nextPosition(aisle)))).bumped(setOf(itemId))
     }
 
+    /**
+     * The item's own name, as typed on its sheet ("chicken stock cubes" where the catalogue says "stock cubes"): only
+     * what the row says, never its key, aisle or amounts. Null when nothing would change.
+     */
+    fun renamed(
+        itemId: Long,
+        displayName: String,
+    ): ShoppingList? {
+        val item = items[itemId]?.takeIf { it.deletedAt == null } ?: return null
+        val name = displayName.trim().lowercase()
+        if (name.isEmpty() || name == item.displayName) return null
+        return copy(items = items + (itemId to item.copy(displayName = name))).bumped(setOf(itemId))
+    }
+
     /** The units setting changed: every live item's shown amount did, so every live rev bumps. */
     fun unitsChanged(): ShoppingList = bumped(liveItems.map { it.id }.toSet())
 

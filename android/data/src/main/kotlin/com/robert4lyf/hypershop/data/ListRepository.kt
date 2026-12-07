@@ -1373,18 +1373,22 @@ class ListRepository(
         }
 
     /**
-     * Renames the item from its sheet: [swapItem], answering the id it is known by
-     * afterwards (the item it merged into, when that name was on the list already),
-     * or null when nothing changed.
+     * Renames the item from its sheet: [swapItem] when the catalogue files the name elsewhere, and then the name as
+     * typed, which the row keeps ("chicken stock cubes" stays that, not the catalogue's "stock cubes"; a name the
+     * catalogue files under the same entry used to change nothing). Merged into a row already on the list, that row
+     * keeps its own name. Answers the id the item is known by afterwards, or null when nothing changed.
      */
     suspend fun renameItem(
         itemId: Long,
         name: String,
     ): Long? =
         db.withTransaction {
-            swapItem(itemId, name) ?: return@withTransaction null
+            val swapped = swapItem(itemId, name) != null
             val l = load()
-            l.items[itemId]?.takeIf { it.deletedAt == null }?.id ?: l.aliases[itemId]
+            val id = l.items[itemId]?.takeIf { it.deletedAt == null }?.id ?: l.aliases[itemId] ?: return@withTransaction null
+            if (id != itemId) return@withTransaction id
+            val named = write { it.renamed(id, name)?.let { r -> r to Unit } } != null
+            id.takeIf { swapped || named }
         }
 
     /** [swapItem] for the item with this key, if one is on the list ("always use instead" set in the library). */

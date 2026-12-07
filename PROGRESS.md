@@ -917,3 +917,20 @@ them, most picks would be "no", and each new one would need Claude.
   "Buy …" says the rest — check: `ListViewModelTest.theSheetShowsEachRecipesOwnLineAndABreakdownOnly…`,
   `ItemSheetTest.theSheetOpensOnWhatToBuy…`
   - Run here: ktlint, the app compile (main and tests). The tests run in CI (Maven Central 429s here).
+
+## Fix — editing an item's name and amount; "Last shop's N items" goes (`ccr-631a18c2-5jloip`, from 9850a9d)
+
+- [x] [fix] From the phone: an item filed as "stock cubes" could not be called what it was. Renaming went through the
+  catalogue: a name filed under the same entry ("chicken stock cubes") changed nothing, and any other showed the
+  catalogue's name, not the one typed. A rename now keeps the name as typed (`ShoppingList.renamed`, rev bumped);
+  the catalogue still files it (key, aisle, what it merges with). Its row and sheet say that name, not the
+  catalogue's plural. The sheet's button is "Edit name or amount" (it was "Change amount"), and a rename is asked
+  about only when it would merge two rows ("Merge with carrot?"), not every time — check:
+  `DisplayTest.aRenamedRowSaysItsOwnNameNotTheCataloguePlural`, `ListViewModelTest.aRenameKeepsTheNameTypedWhere…`,
+  `ItemSheetTest.aRenameThatWouldMergeTwoRowsIsAskedFirst`, `…theSummaryOffersToEditTheNameOrAmount`
+  - Typing "chicken stock" in the Add field already gives "chicken stock"; "chicken stock cubes" or "chicken stock
+    pot" are filed as stock cubes, which is likely what the phone saw.
+- [x] [fix] "Last shop's N items" (the Add field's chip and the empty list's button) is gone, as not useful, with
+  `BuyAgainView.lastShop`. The usual-item chips stay, eight at most.
+  - Run here: ktlint, all `:core` tests, the app compile (main, unit tests, device tests). Not run here: the
+    Robolectric and data tests (Maven Central 429s); CI runs them. Nothing here was run on a phone.

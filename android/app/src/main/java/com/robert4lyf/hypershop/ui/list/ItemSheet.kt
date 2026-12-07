@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalMall
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Undo
@@ -86,6 +87,8 @@ data class ItemSheetActions(
     /** Step Z (from the old shop screen): "Can't find it" sets the item aside for this trip; "Found it" takes that back. */
     val onCantFind: () -> Unit = {},
     val onFound: () -> Unit = {},
+    /** The row a rename to this name would merge into ("chicken stock", already on the list), or null: asked first. */
+    val mergesWith: (String) -> String? = { null },
 )
 
 /**
@@ -314,7 +317,16 @@ fun ItemSheetContent(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (editing) {
-                ItemEditor(sheet, actions.onSave, Modifier.weight(1f), onDirty, draft, focusAmount = amountFirst, extras = extras)
+                ItemEditor(
+                    sheet,
+                    actions.onSave,
+                    Modifier.weight(1f),
+                    onDirty,
+                    draft,
+                    focusAmount = amountFirst,
+                    extras = extras,
+                    mergesWith = actions.mergesWith,
+                )
             } else {
                 Column(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).testTag("item-summary"),
@@ -335,7 +347,11 @@ fun ItemSheetContent(
                                 editing = true
                             },
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("item-change"),
-                        ) { Text("Change amount") }
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, Modifier.size(18.dp))
+                            Spacer(Modifier.size(8.dp))
+                            Text("Edit name or amount")
+                        }
                         TextButton(
                             onClick = { more = !more },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("item-more"),

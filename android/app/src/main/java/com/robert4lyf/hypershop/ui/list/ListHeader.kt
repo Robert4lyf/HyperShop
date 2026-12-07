@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -82,8 +81,6 @@ data class HeaderActions(
     val onPick: (String, String) -> Unit = { _, s -> onAdd(s) },
     /** "Paste a link" on the empty state: imports the link on the clipboard. */
     val onPasteLink: () -> Unit = {},
-    /** The empty list's "Add last shop's items", and the Add field's "Last shop's N items" chip. */
-    val onLastShop: () -> Unit = {},
     /** Step AB: a usual item's chip under the focused, empty Add field: on the list at its usual amount. */
     val onUsual: (Regular) -> Unit = {},
     /** Step AB: "Don't suggest" on a usual item's chip (Buy again's rule: never suggested again). */
@@ -108,7 +105,6 @@ fun AddItemField(
     /** Step AB: chips while the field is focused and empty. */
     usual: UsualItems = UsualItems(),
     onUsual: (Regular) -> Unit = {},
-    onLastShop: () -> Unit = {},
     onDontSuggest: (Regular) -> Unit = {},
     /** One scrolling row of chips rather than lines of them; null: while the keyboard is up (room for a message). */
     oneLine: Boolean? = null,
@@ -172,7 +168,6 @@ fun AddItemField(
                 usual,
                 oneLine = oneLine ?: keyboardUp,
                 onUsual = onUsual,
-                onLastShop = onLastShop,
                 onDontSuggest = onDontSuggest,
                 onMenu = { open ->
                     menuOpen = open
@@ -218,17 +213,15 @@ fun AddItemField(
 
 /**
  * Step AB: what the focused, empty Add field offers: the items added by hand most often that are not on the list (Buy
- * again's regulars), and last shop's hand-added items not on the list. Eight chips at most, the last shop's last.
+ * again's regulars). Eight chips at most.
  */
 data class UsualItems(
     val regulars: List<Regular> = emptyList(),
-    /** Last shop's hand-added items not on the list. */
-    val lastShop: Int = 0,
 ) {
-    val isEmpty: Boolean get() = regulars.isEmpty() && lastShop == 0
+    val isEmpty: Boolean get() = regulars.isEmpty()
 
-    /** The regulars shown: room is kept for the last shop's chip. */
-    val shown: List<Regular> get() = regulars.take(if (lastShop > 0) MAX_CHIPS - 1 else MAX_CHIPS)
+    /** The regulars shown. */
+    val shown: List<Regular> get() = regulars.take(MAX_CHIPS)
 
     companion object {
         const val MAX_CHIPS = 8
@@ -246,20 +239,11 @@ private fun UsualChips(
     usual: UsualItems,
     oneLine: Boolean,
     onUsual: (Regular) -> Unit,
-    onLastShop: () -> Unit,
     onDontSuggest: (Regular) -> Unit,
     onMenu: (Boolean) -> Unit,
 ) {
     val chips: @Composable () -> Unit = {
         for (r in usual.shown) key(r.mergeKey) { UsualChip(r, onUsual, onDontSuggest, onMenu) }
-        if (usual.lastShop > 0) {
-            ChipShape(
-                label = "Last shop's ${usual.lastShop} items",
-                icon = Icons.Rounded.Replay,
-                onClick = onLastShop,
-                modifier = Modifier.testTag("usual-last-shop"),
-            )
-        }
     }
     if (oneLine) {
         // With the keyboard up, one row that scrolls sideways: the list and a message keep room below it.
@@ -399,32 +383,24 @@ fun ReadyCard(
 
 /**
  * An empty list. The first time: a sample to try, and a paste of a copied link.
- * Someone who has shopped before can put last shop's household items straight back on.
+ * Someone who has shopped before is pointed at their recipes.
  */
 @Composable
 fun EmptyState(
     onSample: () -> Unit,
     onPasteLink: () -> Unit = {},
     prep: PlanPrep = PlanPrep(),
-    onLastShop: () -> Unit = {},
     /** Step AD.11: the Recipes tab, to add this week's recipes. */
     onRecipes: () -> Unit = {},
 ) {
     if (prep.returning) {
-        // Step AD.11: after a shop, the next step: last shop's regulars back on, or recipes for the week.
+        // Step AD.11: after a shop, the next step: recipes for the week.
         EmptyHero(
             title = "Nothing on the list",
             body = "Type an item above or share a recipe link.",
             modifier = Modifier.padding(top = 8.dp).testTag("empty"),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (prep.lastShop > 0) {
-                    OutlinedButton(onClick = onLastShop, modifier = Modifier.testTag("empty-last-shop")) {
-                        Text("Last shop's ${prep.lastShop} items")
-                    }
-                }
-                OutlinedButton(onClick = onRecipes, modifier = Modifier.testTag("empty-recipes")) { Text("Add recipes") }
-            }
+            OutlinedButton(onClick = onRecipes, modifier = Modifier.testTag("empty-recipes")) { Text("Add recipes") }
         }
         return
     }
@@ -468,6 +444,5 @@ fun ListAddField(
     onFocused = onAddFocused,
     usual = usual,
     onUsual = actions.onUsual,
-    onLastShop = actions.onLastShop,
     onDontSuggest = actions.onDontSuggest,
 )
