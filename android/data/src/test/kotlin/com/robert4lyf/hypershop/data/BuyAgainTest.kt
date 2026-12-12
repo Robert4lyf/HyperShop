@@ -122,22 +122,6 @@ class BuyAgainTest {
         }
 
     @Test
-    fun repeatLastShopOffersItsHandAddedItemsNotOnTheList() =
-        runBlocking {
-            typed("milk", 2)
-            typed("toilet roll", 9)
-            r.import("2 onions")
-            shop()
-            typed("milk")
-            val v = buy.view()
-            assertEquals(listOf("toilet roll"), v.lastShop.map { it.name })
-            buy.add(v.lastShop)
-            val l = r.repo.snapshot()
-            assertEquals(Rational.of(9), l.total(l.itemByKey(v.lastShop.single().mergeKey)!!.id)[BaseKey.ITEMS])
-            assertTrue(l.itemByKey("cat:onion") == null)
-        }
-
-    @Test
     fun pinnedHiddenAndClearedHistory() =
         runBlocking {
             repeat(2) {

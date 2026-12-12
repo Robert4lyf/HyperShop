@@ -72,7 +72,6 @@ fun ListRoute(
                     val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
                     container.applicationScope.launch { container.importShared(text, null) }
                 },
-                onLastShop = vm::addLastShop,
                 onUsual = vm::addUsual,
                 onDontSuggest = vm::dontSuggest,
             )
@@ -112,7 +111,7 @@ fun ListRoute(
         ),
         header = { listHeader(ui, header) },
         addField = { ListAddField(header, focusAdd, onAddFocused, prep.usual) },
-        empty = { EmptyState(header.onSample, header.onPasteLink, prep, header.onLastShop, onRecipes) },
+        empty = { EmptyState(header.onSample, header.onPasteLink, prep, onRecipes) },
         focusAdd = focusAdd,
         flash = flash,
     )
@@ -158,6 +157,7 @@ fun ListRoute(
                 },
                 onCantFind = { vm.cantFind(s.id, s.name) },
                 onFound = { vm.found(s.id) },
+                mergesWith = { name -> vm.mergesWith(s.id, name) },
                 onWrong = { expected, share ->
                     scope.launch {
                         val text = vm.wrongNote(s, expected)

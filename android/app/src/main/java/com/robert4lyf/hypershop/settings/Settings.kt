@@ -89,6 +89,11 @@ class Settings(
 
     suspend fun setLastTab(route: String) = store.edit { it[LAST_TAB] = route }
 
+    /** The Recipes tab's sort, by name; null until one is picked. Kept so "Recently added to list" stays chosen. */
+    val librarySort: Flow<String?> = store.data.map { it[LIBRARY_SORT] }.distinctUntilChanged()
+
+    suspend fun setLibrarySort(name: String) = store.edit { it[LIBRARY_SORT] = name }
+
     suspend fun setKeyLostNotice(on: Boolean) = store.edit { it[KEY_LOST] = on }
 
     /**
@@ -123,6 +128,7 @@ class Settings(
         val DEBUG_LOG = booleanPreferencesKey("debug_log")
         val LIST_VIEW = stringPreferencesKey("list_view")
         val LAST_TAB = stringPreferencesKey("last_tab")
+        val LIBRARY_SORT = stringPreferencesKey("library_sort")
         val KEY_LOST = booleanPreferencesKey("claude_key_lost_notice")
         val KEY_SET = booleanPreferencesKey("claude_key_was_set")
         val ACTIVE_STORE = intPreferencesKey("active_store")

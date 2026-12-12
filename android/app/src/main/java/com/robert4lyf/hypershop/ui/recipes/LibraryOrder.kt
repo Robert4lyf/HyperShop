@@ -6,6 +6,9 @@ enum class LibrarySort(
 ) {
     /** Added to the list most often, then most lately, then saved most recently. */
     MOST_USED("Most used"),
+
+    /** Put on the list most lately first (this week's recipes at the top); never put on it, last. */
+    LAST_ADDED("Recently added to list"),
     RECENT("Recently saved"),
     RATING("Highest rated"),
     NAME("A–Z"),
@@ -48,6 +51,11 @@ object LibraryOrder {
             .thenByDescending { it.lastAddedToList ?: Long.MIN_VALUE }
             .then(newestFirst)
 
+    /** Put on the list most lately first; never put on it, last (newest saved first among those). */
+    private val lastAdded =
+        compareByDescending<RecipeFacts> { it.lastAddedToList ?: Long.MIN_VALUE }
+            .then(newestFirst)
+
     fun <T> sort(
         rows: List<T>,
         sort: LibrarySort,
@@ -56,6 +64,7 @@ object LibraryOrder {
         val c =
             when (sort) {
                 LibrarySort.MOST_USED -> mostUsed
+                LibrarySort.LAST_ADDED -> lastAdded
                 LibrarySort.RECENT -> newestFirst
                 LibrarySort.RATING -> byRating
                 LibrarySort.NAME -> byName

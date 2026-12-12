@@ -75,6 +75,8 @@ internal fun ItemEditor(
     focusAmount: Boolean = false,
     /** Step AC: the second small form (More details › Category and usual pack) instead of name, amount and aisle. */
     extras: Boolean = false,
+    /** The row on the list a rename would merge into, or null: only then is the rename asked about first. */
+    mergesWith: (String) -> String? = { null },
 ) {
     // Keyed on the item: another row's sheet starts from that row. Survives a rotation.
     var name by rememberSaveable(sheet.id, draft) { mutableStateOf(sheet.name) }
@@ -92,7 +94,7 @@ internal fun ItemEditor(
     var pack by rememberSaveable(sheet.id, draft) { mutableStateOf(sheet.preferredPack) }
     var newUnit by rememberSaveable(sheet.id, draft) { mutableStateOf<String?>(null) }
     var unitAmount by rememberSaveable(sheet.id, draft) { mutableStateOf("") }
-    var confirmRename by rememberSaveable(sheet.id, draft) { mutableStateOf(false) }
+    var mergeInto by rememberSaveable(sheet.id, draft) { mutableStateOf<String?>(null) }
     var allUnits by rememberSaveable(sheet.id, draft) { mutableStateOf(false) }
 
     val changes =
@@ -112,7 +114,9 @@ internal fun ItemEditor(
             aisle != sheet.aisle || group != sheet.group || newGroup.isNotBlank()
     SideEffect { onDirty(dirty) }
     val save = {
-        if (changes.name != null) confirmRename = true else bad = !onSave(changes)
+        // A plain rename just saves; one that would make two rows one is asked about first.
+        val other = changes.name?.let(mergesWith)
+        if (other != null) mergeInto = other else bad = !onSave(changes)
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -310,22 +314,18 @@ internal fun ItemEditor(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("save-item"),
         ) { Text(if (sheet.saving) "Saving…" else "Save changes") }
     }
-    if (confirmRename) {
+    mergeInto?.let { other ->
         AlertDialog(
-            onDismissRequest = { confirmRename = false },
-            title = { Text("Rename ${sheet.name}?") },
-            text = {
-                Text(
-                    "If it is already on the list, the two become one row.",
-                )
-            },
+            onDismissRequest = { mergeInto = null },
+            title = { Text("Merge with $other?") },
+            text = { Text("$other is already on the list: ${sheet.name} and it become one row.") },
             confirmButton = {
                 TextButton(onClick = {
-                    confirmRename = false
+                    mergeInto = null
                     bad = !onSave(changes)
-                }) { Text("Rename and save") }
+                }, modifier = Modifier.testTag("merge-confirm")) { Text("Merge and save") }
             },
-            dismissButton = { TextButton(onClick = { confirmRename = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { mergeInto = null }) { Text("Cancel") } },
         )
     }
     newUnit?.let { unit ->

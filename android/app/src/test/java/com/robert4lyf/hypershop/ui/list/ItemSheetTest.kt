@@ -59,6 +59,7 @@ class ItemSheetTest {
     private fun show(
         dark: Boolean = false,
         editing: Boolean = true,
+        mergesWith: (String) -> String? = { null },
     ) = compose.setContent {
         HyperShopTheme(dark = dark, dynamicColor = false) {
             ItemSheetContent(
@@ -71,6 +72,7 @@ class ItemSheetTest {
                     onDelete = { events += "delete" },
                     onSwap = { to, always -> events += "swap $to $always" },
                     onToggle = { events += "toggle" },
+                    mergesWith = mergesWith,
                 ),
                 initiallyEditing = editing,
             )
@@ -217,10 +219,30 @@ class ItemSheetTest {
         compose.onNodeWithTag("edit-aisle").performScrollTo().performClick()
         compose.onNodeWithTag("aisle-${AisleCode.DAIRY_EGGS.name}").performClick()
         compose.onNodeWithTag("always-aisle").performScrollTo().performClick()
+        // A rename that merges nothing saves at once: no "Rename?" to answer first.
         compose.onNodeWithTag("save-item").performClick()
-        compose.onNodeWithText("Rename and save").performClick()
+        compose.onNodeWithTag("merge-confirm").assertDoesNotExist()
         val expected = ItemChanges("red onion", "3 kg", AisleCode.DAIRY_EGGS, alwaysAisle = false)
         assertEquals(listOf("save $expected"), events)
+    }
+
+    @Test
+    fun aRenameThatWouldMergeTwoRowsIsAskedFirst() {
+        show(mergesWith = { if (it == "shallot") "shallot" else null })
+        compose.onNodeWithTag("edit-name").performScrollTo().performTextReplacement("shallot")
+        compose.onNodeWithTag("save-item").performClick()
+        compose.onNodeWithText("Merge with shallot?").assertExists()
+        assertEquals(emptyList<String>(), events)
+        compose.onNodeWithTag("merge-confirm").performClick()
+        assertEquals(listOf("save ${ItemChanges(name = "shallot")}"), events)
+    }
+
+    @Test
+    fun theSummaryOffersToEditTheNameOrAmount() {
+        show(editing = false)
+        compose.onNodeWithText("Edit name or amount").performScrollTo().performClick()
+        compose.onNodeWithTag("edit-name").assertExists()
+        compose.onNodeWithTag("edit-qty").assertExists()
     }
 
     @Test

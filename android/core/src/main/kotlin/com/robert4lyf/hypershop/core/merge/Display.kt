@@ -283,8 +283,11 @@ object Display {
         val presence = entry?.displayPolicy == DisplayPolicy.PRESENCE && units != UnitsSetting.AS_WRITTEN
         val amount = if (presence) null else amount(shownQty, units, produce, hint, entry?.gramsPerCup, entry?.displayPolicy)
         val itemsOnly = shownQty.keys.singleOrNull() == BaseKey.ITEMS
+        // A name of its own (renamed on its sheet): the row says it as given, not the catalogue's plural.
+        val ownName = entry != null && !item.displayName.equals(entry.name, ignoreCase = true)
         val name =
             when {
+                ownName -> item.displayName
                 bought != null && entry != null && (bought.pluralName || bought.each && bought.count > Rational.ONE) -> entry.plural
                 bought != null -> item.displayName
                 itemsOnly && entry != null && (shownQty[BaseKey.ITEMS] > Rational.ONE) -> entry.plural

@@ -258,16 +258,17 @@ class WeeklyShopScenariosTest {
         // Step Z: Add to list on each recipe puts it on the list at once; there is no week to prepare.
         for (k in keys) addFromRecipes(c, k)
         tap("tab-list")
-        // Step AB: the usual things are chips under the focused Add field; last shop's are one chip.
+        // Step AB: the usual things are chips under the focused Add field, one tap each ("Last shop's N items", one
+        // chip for them all, went: it was not used).
         tap("add-item")
-        tap("usual-last-shop")
+        for (r in runBlocking { c.buyAgain.view() }.regulars) tap("usual-${r.mergeKey}")
         waitFor { runBlocking { c.buyAgain.view() }.regulars.all { it.onList } }
         effort("weekly shop, quick way", t0)
         // One onion row for chilli and dal; every regular on once.
         assertEquals(Rational.of(3), c.total("cat:onion"))
         assertEquals(1, c.items().count { it.displayName.contains("milk") })
-        // Recipes, four recipes, the list, the Add field and last shop's chip: eight taps (Step Q budgeted 10; AA had 9).
-        assertTrue("taps $taps", taps <= 8)
+        // Recipes, four recipes, the list, the Add field and a chip for each of the seven regulars: 14 taps.
+        assertTrue("taps $taps", taps <= 7 + regulars.size)
         assertEquals(0, typed)
     }
 

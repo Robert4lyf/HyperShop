@@ -5,6 +5,7 @@ import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.testutil.Photos.saved
 import com.robert4lyf.hypershop.testutil.TestContainer
 import com.robert4lyf.hypershop.testutil.await
+import com.robert4lyf.hypershop.testutil.awaitTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -60,6 +61,18 @@ class DiscoveryTest {
         }
 
     @Test
+    fun theSortPickedIsKeptForNextTime() {
+        val vm = recipes()
+        await(vm.ui) { it.library.size == 3 }
+        vm.sortBy(LibrarySort.LAST_ADDED)
+        await(vm.ui) { it.sort == LibrarySort.LAST_ADDED }
+        awaitTrue { runBlocking { c.settings.librarySort.first() } == LibrarySort.LAST_ADDED.name }
+        // The tab opened again (a new view model): still "Recently added to list".
+        val again = recipes()
+        await(again.ui) { it.library.size == 3 && it.sort == LibrarySort.LAST_ADDED }
+    }
+
+    @Test
     fun savedSortsAndFiltersAndChangesNothingElse() {
         val vm = recipes()
         await(vm.ui) { it.library.size == 3 }
@@ -69,6 +82,9 @@ class DiscoveryTest {
         assertEquals(listOf(pie, dal, chilli), order(vm))
         assertEquals(3, vm.ui.value.library.first().timesAdded)
         assertEquals(null, vm.ui.value.library.last().lastAddedToList)
+        vm.sortBy(LibrarySort.LAST_ADDED)
+        await(vm.ui) { it.sort == LibrarySort.LAST_ADDED }
+        assertEquals("never put on the list, last", chilli, order(vm).last())
         vm.sortBy(LibrarySort.RECENT)
         await(vm.ui) { it.sort == LibrarySort.RECENT }
         assertEquals("newest saved first", listOf(pie, chilli, dal), order(vm))

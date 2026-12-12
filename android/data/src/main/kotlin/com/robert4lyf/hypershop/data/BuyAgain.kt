@@ -21,11 +21,9 @@ data class Regular(
     val onList: Boolean,
 )
 
-/** Buy again's view: the suggestions, and what "Repeat last shop" would add. */
+/** Buy again's view: the suggestions. */
 data class BuyAgainView(
     val regulars: List<Regular> = emptyList(),
-    /** The last trip's hand-added items not on the list now. */
-    val lastShop: List<Regular> = emptyList(),
     /** When the last trip finished; null with no history. */
     val lastShopAt: Long? = null,
     val hasHistory: Boolean = false,
@@ -86,12 +84,7 @@ class BuyAgain(
                     .distinct()
                     .map { k -> regular(k, latest[k]?.displayName ?: prefs.getValue(k).displayName, latest[k]) }
                     .sortedWith(compareByDescending<Regular> { it.pinned }.thenByDescending { it.trips }.thenBy { it.name })
-            val last = trips.firstOrNull()
-            val lastShop =
-                last?.let { t ->
-                    items.filter { it.tripId == t.id && it.byHand && it.mergeKey !in live }.map { regular(it.mergeKey, it.displayName, it) }
-                }.orEmpty()
-            BuyAgainView(suggested, lastShop, last?.finishedAt, trips.isNotEmpty())
+            BuyAgainView(suggested, trips.firstOrNull()?.finishedAt, trips.isNotEmpty())
         }
 
     private fun decode(qty: String): QtyBase? = runCatching { repo.json.decodeFromString(QtyBase.serializer(), qty) }.getOrNull()
