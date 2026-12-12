@@ -142,8 +142,23 @@ class RecipesViewModel(
 
     private val order = MutableStateFlow(LibrarySort.MOST_USED to false)
 
-    /** "Sort": the order of "Saved". Only the screen's: nothing stored or planned changes. */
-    fun sortBy(sort: LibrarySort) = order.update { it.copy(first = sort) }
+    /** A sort picked on this screen: the stored one, read once, no longer applies. */
+    @Volatile private var picked = false
+
+    init {
+        // The sort last picked, kept between visits: "Recently added to list" is for this week's recipes, every time.
+        viewModelScope.launch {
+            val stored = c.settings.librarySort.first()?.let { n -> LibrarySort.entries.firstOrNull { it.name == n } }
+            if (stored != null && !picked) order.update { it.copy(first = stored) }
+        }
+    }
+
+    /** "Sort": the order of "Saved", remembered for next time. Nothing planned or bought changes. */
+    fun sortBy(sort: LibrarySort) {
+        picked = true
+        order.update { it.copy(first = sort) }
+        viewModelScope.launch { c.settings.setLibrarySort(sort.name) }
+    }
 
     /** "4★ & up" on or off. */
     fun showHighlyRated(on: Boolean) = order.update { it.copy(second = on) }

@@ -34,6 +34,12 @@ class LibraryOrderTest {
     fun recentlySavedIsNewestFirst() = assertEquals(listOf("soup", "chilli", "pie", "dal", "stew"), keys(rows, LibrarySort.RECENT))
 
     @Test
+    fun recentlyAddedToListIsLatestFirstAndNeverAddedLast() =
+        // This week's recipes at the top: the chilli last put on the list, then the dal, then the pie; never put on
+        // it, newest saved first.
+        assertEquals(listOf("chilli", "dal", "pie", "soup", "stew"), keys(rows, LibrarySort.LAST_ADDED))
+
+    @Test
     fun highestRatedPutsUnratedLast() = assertEquals(listOf("chilli", "stew", "dal", "soup", "pie"), keys(rows, LibrarySort.RATING))
 
     @Test

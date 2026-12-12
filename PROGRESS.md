@@ -934,3 +934,9 @@ them, most picks would be "no", and each new one would need Claude.
   `BuyAgainView.lastShop`. The usual-item chips stay, eight at most.
   - Run here: ktlint, all `:core` tests, the app compile (main, unit tests, device tests). Not run here: the
     Robolectric and data tests (Maven Central 429s); CI runs them. Nothing here was run on a phone.
+- [x] [feature] From the phone: Recipes can be sorted "Recently added to list" — last put on the list first (this
+  week's recipes at the top), never put on it last — by the latest planned meal's time (`MAX(PlannedMeal.addedAt)`,
+  what Add to list writes). The sort picked is now kept between visits (`Settings.librarySort`), so it stays chosen;
+  "Most used" is still the default — check: `LibraryOrderTest.recentlyAddedToListIsLatestFirstAndNeverAddedLast`,
+  `DiscoveryTest.theSortPickedIsKeptForNextTime`
+  - Run here: ktlint and the app compile. The tests run in CI (Maven Central 429s here).
