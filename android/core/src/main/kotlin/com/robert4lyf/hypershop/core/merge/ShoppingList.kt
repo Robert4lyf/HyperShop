@@ -933,6 +933,23 @@ data class ShoppingList(
         return copy(items = items + (itemId to item.copy(displayName = name))).bumped(setOf(itemId))
     }
 
+    /**
+     * The aisle the row an edit from the item's sheet ended on is filed in, once the rename has been done: [picked] when
+     * the form's aisle was changed, else the aisle the form showed ([sourceAisle], so "grelots" stays among the
+     * vegetables). A rename that merged the item into a row already on the list ([resultId] is not [sourceId]) leaves
+     * that row where it was: the aisle of the item that went into it must not move a row the shopper did not open.
+     * Null when the row is gone.
+     */
+    fun aisleAfterEdit(
+        sourceId: Long,
+        resultId: Long,
+        sourceAisle: AisleCode,
+        picked: AisleCode?,
+    ): AisleCode? {
+        val result = items[resultId]?.takeIf { it.deletedAt == null } ?: return null
+        return picked ?: if (resultId != sourceId) result.aisle else sourceAisle
+    }
+
     /** The units setting changed: every live item's shown amount did, so every live rev bumps. */
     fun unitsChanged(): ShoppingList = bumped(liveItems.map { it.id }.toSet())
 
