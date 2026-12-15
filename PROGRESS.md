@@ -953,3 +953,20 @@ them, most picks would be "no", and each new one would need Claude.
     `RenameMergeTest` and the other Robolectric tests (Maven Central answers 429 for Robolectric's runtime jar). Nothing
     here was run on a phone, an emulator or a watch.
 
+## Fix — a typed add that failed to save lost what was typed (review branch `claude/charming-dijkstra-ap3xc1`, from 98c2edb)
+
+- [x] [fix] The Add field empties as soon as Enter is pressed, and `ListViewModel.addTyped` ran its writes in a bare
+  `viewModelScope.launch`: a write that threw (the database refused it) was uncaught, so the screen crashed, and what
+  was typed was gone. A paste of several lines wrote one line at a time, so a failure part-way left some on the list and
+  a retry of the whole paste would have added those again. Now a failed write is caught (cancellation is not), logged,
+  and said in a message naming the line — "Couldn't add “2 lemons”", or "Added 1. Couldn't add “milk” and 1 more" — whose
+  "Try again" adds the lines still left, once (`addEach`/`AddRun`: the failed line and the rest; each hand add is one
+  transaction, so a failed line wrote nothing). Lines already added stay and are lit. The "already on your list" check
+  is guarded the same way — check: `AddEachTest` (`:core`, mutation-checked), `ListViewModelTest.aFailedAddKeepsWhat…`,
+  `…aPasteThatFailsPartwayKeepsTheRest…` (Robolectric; a SQLite trigger refuses the share's insert once)
+  - Not changed: ticking, removing, deleting and Finish are still bare launches (a failed write there still crashes);
+    the sheet's Save already keeps its draft and says so.
+  - Run here: ktlint, all `:core` tests, the app/data compiles, assembleDebug, manifest and parity checks. Not run: the
+    two ListViewModel tests (Maven Central 429 for Robolectric's runtime jar). Nothing was run on an emulator, a phone
+    or a watch.
+

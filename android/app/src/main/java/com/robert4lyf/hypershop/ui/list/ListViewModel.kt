@@ -10,6 +10,7 @@ import com.robert4lyf.hypershop.core.merge.ShelfOrder
 import com.robert4lyf.hypershop.core.merge.ShoppingList
 import com.robert4lyf.hypershop.core.merge.UnitsSetting
 import com.robert4lyf.hypershop.core.merge.UseKind
+import com.robert4lyf.hypershop.core.merge.addEach
 import com.robert4lyf.hypershop.core.model.AisleCode
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyBase
@@ -51,6 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
+import timber.log.Timber
 
 enum class TickState { OPEN, PARTIAL, DONE }
 
@@ -974,7 +976,16 @@ class ListViewModel(
             if (lines.isEmpty()) return@run
             if (lines.size == 1) {
                 val p = typed(lines.single())
-                val existing = c.repository.snapshot().itemByKey(c.repository.target(p.name).mergeKey)
+                val existing =
+                    try {
+                        c.repository.snapshot().itemByKey(c.repository.target(p.name).mergeKey)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Nothing was written: the line is offered again, not lost with the emptied field.
+                        addFailed(lines, 0, e)
+                        return@run
+                    }
                 if (existing != null) {
                     val amount = amountOf(p)
                     val line = lines.single()
@@ -990,7 +1001,14 @@ class ListViewModel(
                 }
             }
             // Step AB: one message per add (one for a whole paste), naming where it went, with Undo.
-            val added = lines.mapNotNull { addLine(it) }
+            val result = addEach(lines) { addLine(it) }
+            val added = result.added
+            result.failure?.let { e ->
+                // Lines before the failed one are on the list, lit like any add; the failed one and the rest wait.
+                flash(added.map { it.itemId }.toSet())
+                addFailed(result.left, added.size, e)
+                return@run
+            }
             if (added.isEmpty()) {
                 // Nothing in it could be read as an item: said, not dropped (the field is already empty).
                 val what = if (lines.size == 1) "“${lines.single().take(40)}”" else "those lines"
@@ -1001,6 +1019,28 @@ class ListViewModel(
             val undo: suspend () -> Unit = { c.repository.takeBackHandAdds(added.map { it.contributionId }.toSet()) }
             messages.send(UiMessage(if (lines.size == 1) addedTo(added.single().aisle) else addedItems(added.size), undo = undo))
         }
+    }
+
+    /**
+     * A write for the Add field failed (the database, not the line): the lines [left] are named in a message whose
+     * "Try again" adds them, once, as typed. [added] lines went on before the failure and stay on the list.
+     */
+    private suspend fun addFailed(
+        left: List<String>,
+        added: Int,
+        e: Exception,
+    ) {
+        Timber.e(e, "Adding typed items failed")
+        val what = "“${left.first().take(40)}”" + if (left.size > 1) " and ${left.size - 1} more" else ""
+        val text = if (added > 0) "Added $added. Couldn't add $what" else "Couldn't add $what"
+        messages.send(
+            UiMessage(
+                text,
+                undo = { adding.withLock { addTypedNow(left.joinToString("\n")) } },
+                seconds = 10,
+                action = "Try again",
+            ),
+        )
     }
 
     /**
