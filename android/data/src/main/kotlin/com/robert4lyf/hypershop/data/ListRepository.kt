@@ -1219,8 +1219,10 @@ class ListRepository(
             }
             val resultId = name?.let { renameItem(itemId, it) } ?: itemId
             total?.let { editQuantity(resultId, it) }
-            val chosenAisle = aisle ?: item.aisle
-            if (load().items[resultId]?.aisle != chosenAisle || (aisle != null && alwaysAisle)) {
+            // A rename into a row already on the list leaves that row in its aisle (ShoppingList.aisleAfterEdit).
+            val renamed = load()
+            val chosenAisle = renamed.aisleAfterEdit(itemId, resultId, item.aisle, aisle)
+            if (chosenAisle != null && (renamed.items[resultId]?.aisle != chosenAisle || (aisle != null && alwaysAisle))) {
                 moveAisle(resultId, chosenAisle, aisle != null && alwaysAisle)
             }
             libraryEdit?.let { dao.putPendingLibraryEdit(it) }

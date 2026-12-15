@@ -4,6 +4,7 @@ import android.os.Looper
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.robert4lyf.hypershop.core.model.AisleCode
+import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.settings.ListView
 import com.robert4lyf.hypershop.testutil.TestContainer
@@ -428,6 +429,65 @@ class ListViewModelTest {
         assertTrue(after.row("chicken stock cubes").main.endsWith("chicken stock cubes"))
         vm.openItem(cubes.id)
         assertEquals("chicken stock cubes", await(vm.sheet) { it != null }!!.name)
+    }
+
+    /**
+     * A routine write failure: a share of [item] (any item when null) is refused until this is called with `on` false,
+     * and the whole write with it (one transaction).
+     */
+    private fun failWrites(
+        c: AppContainer,
+        on: Boolean,
+        item: String? = null,
+    ) {
+        val only = item?.let { " WHEN NEW.itemId IN (SELECT id FROM Item WHERE displayName = '$it')" }.orEmpty()
+        val sql =
+            if (on) {
+                "CREATE TRIGGER fail_add BEFORE INSERT ON Contribution$only BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END"
+            } else {
+                "DROP TRIGGER IF EXISTS fail_add"
+            }
+        c.db.openHelper.writableDatabase.execSQL(sql)
+    }
+
+    @Test
+    fun aFailedAddKeepsWhatWasTypedAndTryAgainAddsItOnce() {
+        val c = TestContainer.create()
+        val vm = tracked(ListViewModel(c))
+        await(vm.ui) { it.loaded }
+        failWrites(c, true)
+        vm.addTyped("2 lemons")
+        // Said, with what was typed and a way to add it again; not a crash, not "added".
+        val failed = nextMessage(vm)
+        assertTrue(failed.text, failed.text.startsWith("Couldn't add “2 lemons”"))
+        assertEquals("Try again", failed.action)
+        assertTrue(runBlocking { c.repository.snapshot() }.liveItems.isEmpty())
+
+        failWrites(c, false)
+        runBlocking { failed.undo!!() }
+        val l = runBlocking { c.repository.snapshot() }
+        assertEquals(listOf("lemon"), l.liveItems.map { it.displayName })
+        assertEquals(Rational.of(2), l.total(l.liveItems.single().id).parts.values.single())
+    }
+
+    @Test
+    fun aPasteThatFailsPartwayKeepsTheRestAndNeverRepeatsALine() {
+        val c = TestContainer.create()
+        val vm = tracked(ListViewModel(c))
+        await(vm.ui) { it.loaded }
+        // The second line's write is refused: the first is on the list, the other two wait.
+        failWrites(c, true, item = "milk")
+        vm.addTyped("2 onions\nmilk\n3 eggs")
+        val failed = nextMessage(vm)
+        assertTrue(failed.text, failed.text.startsWith("Added 1. Couldn't add “milk” and 1 more"))
+        assertEquals(listOf("onion"), runBlocking { c.repository.snapshot() }.liveItems.map { it.displayName })
+
+        failWrites(c, false)
+        runBlocking { failed.undo!!() }
+        val l = runBlocking { c.repository.snapshot() }
+        assertEquals(setOf("onion", "milk", "egg"), l.liveItems.map { it.displayName }.toSet())
+        // The onions that went on before the failure are not added again.
+        assertEquals(Rational.of(2), l.total(l.itemByKey("cat:onion")!!.id).parts.values.single())
     }
 
     @Test
