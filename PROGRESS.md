@@ -999,3 +999,26 @@ them, most picks would be "no", and each new one would need Claude.
   - Check: `AlternativesTest` (`:core`), `ReviewRowSheetTest.aSwapTakes…` (`:app`)
   - Run here: ktlint, all `:core` tests (296), the app's main and unit-test compiles, assembleDebug. The `:app` tests run
     in CI (429 here, as above).
+
+## Feature — collections of saved recipes (`claude/dreamy-fermat-li4g2o`, from 0985d4b)
+
+The owner's idea: group saved recipes by ingredient, season, how well they batch cook, and so on.
+
+- [x] [collections] A collection has a name, a tick per saved recipe, and optionally the ingredients that fill it — check:
+  `CollectionRuleTest` (`:core`), `CollectionsTest` (`:data`), `CollectionsViewModelTest`, `CollectionsScreenTest`,
+  `CollectionsRouteTest` (`:app`)
+  - Recipes: a chip per collection under Search narrows Saved (and search, "4★ & up" and Pick for me with it); a pencil
+    in the title row edits the one shown. A recipe's page has every collection as a chip, in or out, and "New
+    collection", which starts with that recipe. With none yet, nothing is added to the tab until ten recipes are saved.
+  - "Add every recipe with: chicken, tofu" matches ingredients as the recipe search does (whole words, plurals, the
+    catalogue's other names), any one being enough, never titles. A stock, broth or gravy made of the thing doesn't
+    count. It is worked out when read, so a recipe saved or corrected later moves by itself; a tick changed by hand
+    stands over it.
+  - Seasons and batch cooking are names offered, not worked out: nothing in a recipe says so reliably.
+  - `:data`: schema v18, `RecipeCollection` and `CollectionRecipe` (`MIGRATION_17_18`, two new tables). Not the list: no
+    rev moves. A deleted recipe keeps its place for Undo; the start-up tidy drops rows nothing names. In backups, and
+    checked on the way in; a file from before restores with none. An older app version reading a new file leaves them out.
+  - Run here: ktlint, every unit test of every module (1,051; the 3 live Claude checks skipped), the debug and release
+    builds and manifests, and the catalogue, parity, golden, sync-model and Monkey C limit checks. Robolectric's runtimes
+    came from Google's mirror of Maven Central (an init script outside the repo; Central itself still answers 429). Not
+    run here: the emulator scenarios and the watch compile (CI), and anything on a phone.

@@ -57,6 +57,15 @@ data class LibraryRecipe(
     val servings: Int? = null,
 )
 
+/** A named group of saved recipes: what fills it ([ingredients]: "chicken, tofu"), and what was put in or kept out by hand. */
+data class RecipeCollection(
+    val id: Long,
+    val name: String,
+    val ingredients: String? = null,
+    /** By library key: true put in, false kept out, absent left to [ingredients]. */
+    val chosen: Map<String, Boolean> = emptyMap(),
+)
+
 /** How many times a saved recipe has gone on the list, and when it last did. */
 data class AddedToList(
     val times: Int,
@@ -674,6 +683,7 @@ class ListRepository(
                     }
                 }
             }
+            dao.dropGoneFromCollections()
             deleted
         }
 
@@ -710,6 +720,67 @@ class ListRepository(
             if (now != was) dao.putRecipeNote(now.copy(updatedAt = clock(), orphanedAt = null))
         }
     }
+
+    // ---- collections of saved recipes ---------------------------------------------------
+
+    /** Every collection, A–Z. Like the notes, they are not the list: no rev moves. */
+    fun observeCollections(): Flow<List<RecipeCollection>> =
+        dao.observeCollections().map { rows ->
+            rows.map { (c, rs) -> RecipeCollection(c.id, c.name, c.ingredients, rs.associate { it.libraryKey to it.included }) }
+                .sortedWith(compareBy({ it.name.lowercase() }, { it.id }))
+        }
+
+    /**
+     * A collection made ([id] null) or changed, with every hand-made choice in it replaced by [chosen]. Null, and
+     * nothing written, for a blank name, one another collection has, or a collection deleted meanwhile.
+     */
+    suspend fun saveCollection(
+        id: Long?,
+        name: String,
+        ingredients: String?,
+        chosen: Map<String, Boolean>,
+    ): Long? =
+        db.withTransaction {
+            val called = name.trim().take(MAX_COLLECTION_NAME).trim()
+            val all = dao.collections()
+            if (called.isEmpty() || all.any { it.id != id && it.name.equals(called, ignoreCase = true) }) return@withTransaction null
+            if (id != null && all.none { it.id == id }) return@withTransaction null
+            val rule = ingredients?.trim()?.take(MAX_COLLECTION_RULE)?.ifEmpty { null }
+            val new = dao.putCollection(RecipeCollectionEntity(id ?: 0, called, rule))
+            // An upsert that updated answers -1.
+            val saved = id ?: new
+            dao.clearCollectionRecipes(saved)
+            dao.putCollectionRecipes(
+                chosen.filterKeys { it.length in 1..MAX_URL }.map { (key, included) -> CollectionRecipeEntity(saved, key, included) },
+            )
+            saved
+        }
+
+    /** One recipe put in a collection, kept out of it, or (null) left to the collection's ingredients. */
+    suspend fun setInCollection(
+        id: Long,
+        key: String,
+        included: Boolean?,
+    ) = db.withTransaction {
+        if (key.length !in 1..MAX_URL || dao.collections().none { it.id == id }) return@withTransaction
+        if (included == null) {
+            dao.deleteCollectionRecipe(id, key)
+        } else {
+            dao.putCollectionRecipes(listOf(CollectionRecipeEntity(id, key, included)))
+        }
+    }
+
+    /** The collection goes; its recipes stay saved. */
+    suspend fun deleteCollection(id: Long) = dao.deleteCollection(id)
+
+    /** Undo of [deleteCollection]: false when its name has been given to another since. */
+    suspend fun restoreCollection(c: RecipeCollection): Boolean =
+        db.withTransaction {
+            if (dao.collections().any { it.id == c.id || it.name.equals(c.name, ignoreCase = true) }) return@withTransaction false
+            dao.insertCollections(listOf(RecipeCollectionEntity(c.id, c.name, c.ingredients)))
+            dao.putCollectionRecipes(c.chosen.map { (key, included) -> CollectionRecipeEntity(c.id, key, included) })
+            true
+        }
 
     /** Step AA: per saved recipe, how many times it has gone on the list and when it last did (see [ListDao.observeMealUse]). */
     fun observeAddedToList(): Flow<Map<String, AddedToList>> =
@@ -1689,6 +1760,8 @@ class ListRepository(
                 recipeNotes = dao.recipeNotes(),
                 shelfRanks = dao.shelfRanks(),
                 storePacks = dao.storePacks(),
+                collections = dao.collections(),
+                collectionRecipes = dao.collectionRecipes(),
                 arrangementVersion = 1,
             )
         }
@@ -1714,6 +1787,7 @@ class ListRepository(
             dao.clearTrips()
             dao.clearRegulars()
             dao.clearRecipeNotes()
+            dao.clearCollections()
             dao.clearStorePacks()
             dao.clearShelfRanks()
             shelfCache = null
@@ -1764,6 +1838,8 @@ class ListRepository(
             dao.pruneTrips(MAX_TRIPS)
             dao.insertRegulars(b.regulars)
             dao.insertRecipeNotes(b.recipeNotes)
+            dao.insertCollections(b.collections)
+            dao.putCollectionRecipes(b.collectionRecipes)
             val ranks =
                 if (b.arrangementVersion == 0) {
                     b.stores.flatMap { store -> b.shelfRanks.map { it.copy(storeId = store.id) } }
@@ -1816,6 +1892,11 @@ class ListRepository(
 
         /** Cooking notes: a few paragraphs of tweaks, not a recipe book. */
         const val MAX_COOKING_NOTES = 4_000
+
+        const val MAX_COLLECTION_NAME = 40
+
+        /** "chicken, tofu, …": the ingredients that fill a collection. */
+        const val MAX_COLLECTION_RULE = 300
 
         /** A photo's web address (and a library key, which can be a page's). */
         const val MAX_URL = 2_000

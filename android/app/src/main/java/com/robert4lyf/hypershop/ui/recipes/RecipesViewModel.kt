@@ -10,7 +10,10 @@ import androidx.lifecycle.viewModelScope
 import com.robert4lyf.hypershop.core.merge.UseState
 import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.UnitLocale
+import com.robert4lyf.hypershop.core.search.CollectionRule
 import com.robert4lyf.hypershop.core.search.RecipeSearch
+import com.robert4lyf.hypershop.data.LibraryRecipe
+import com.robert4lyf.hypershop.data.RecipeCollection
 import com.robert4lyf.hypershop.data.UseSummary
 import com.robert4lyf.hypershop.data.bookRef
 import com.robert4lyf.hypershop.di.AppContainer
@@ -33,6 +36,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 data class RecipesUi(
@@ -56,6 +60,11 @@ data class RecipesUi(
     val sort: LibrarySort = LibrarySort.MOST_USED,
     /** Only 4★ and 5★ recipes. */
     val highlyRated: Boolean = false,
+    /** Every saved recipe, whatever is searched for or filtered: what an open recipe's page follows. */
+    val all: List<LibraryRow> = library,
+    val collections: List<CollectionRow> = emptyList(),
+    /** The collection [library] is narrowed to, or null. */
+    val collection: CollectionRow? = null,
 )
 
 /** A saved recipe opened from "Your recipes": its ingredients, under their headings. */
@@ -163,8 +172,15 @@ class RecipesViewModel(
     /** "4★ & up" on or off. */
     fun showHighlyRated(on: Boolean) = order.update { it.copy(second = on) }
 
+    private val shownCollection = MutableStateFlow<Long?>(null)
+
+    /** Only the recipes of the collection [id]; null shows them all. */
+    fun showCollection(id: Long?) {
+        shownCollection.value = id
+    }
+
     /** The search index, rebuilt when the library's recipes or the catalogue change. */
-    private var index: Pair<IndexKey, List<RecipeSearch.Recipe>>? = null
+    @Volatile private var index: Pair<IndexKey, List<RecipeSearch.Recipe>>? = null
 
     init {
         // Photos known but not on this phone (after a restore onto another one, or an offer made offline):
@@ -180,11 +196,11 @@ class RecipesViewModel(
     val ui: StateFlow<RecipesUi> =
         combine(
             c.repository.list.map { c.repository.usesOnList(it) },
-            combine(c.repository.observeLibrary(), c.repository.observeAddedToList()) { l, t -> l to t },
+            combine(c.repository.observeLibrary(), c.repository.observeAddedToList(), c.repository.observeCollections(), ::Triple),
             c.repository.observeRecipeNotes(),
             c.recipePhotos.paths(),
-            combine(terms, order) { t, o -> t to o },
-        ) { uses, (lib, added), notes, photos, (search, view) ->
+            combine(terms, order, shownCollection, ::Triple),
+        ) { uses, (lib, added, groups), notes, photos, (search, view, chosenId) ->
             val (q, typing) = search
             val (sort, highly) = view
             // "On the shopping list" only while something of it is still to buy: a recipe bought (or removed with
@@ -214,6 +230,8 @@ class RecipesViewModel(
                         listCount = live[it.key]?.size ?: 0,
                     )
                 }
+            val collections = groups.map { collectionRow(it, lib) }
+            val collection = collections.firstOrNull { it.id == chosenId }
             val shown =
                 if (q.isEmpty()) {
                     LibraryOrder.sort(rows, sort) { it.facts }
@@ -223,7 +241,7 @@ class RecipesViewModel(
                     RecipeSearch.search(indexFor(lib), q, typing).mapNotNull { h ->
                         byId[h.id]?.copy(uses = h.uses.takeIf { it.isNotEmpty() }?.joinToString(", "))
                     }
-                }.filter { !highly || LibraryOrder.highlyRated(it.rating) }
+                }.filter { (!highly || LibraryOrder.highlyRated(it.rating)) && (collection == null || it.key in collection.recipes) }
             val lastBook = lib.filter { it.book != null }.maxByOrNull { it.lastAddedAt }?.book
             RecipesUi(
                 uses,
@@ -237,11 +255,31 @@ class RecipesViewModel(
                 notes = notes.mapNotNull { (k, n) -> n.notes?.let { k to it } }.toMap(),
                 sort = sort,
                 highlyRated = highly,
+                all = rows,
+                collections = collections,
+                collection = collection,
             )
         }.flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecipesUi())
 
-    private suspend fun indexFor(lib: List<com.robert4lyf.hypershop.data.LibraryRecipe>): List<RecipeSearch.Recipe> {
+    /** Which saved recipes are in [g]: what its ingredients take in, then what was put in or kept out by hand. */
+    private suspend fun collectionRow(
+        g: RecipeCollection,
+        lib: List<LibraryRecipe>,
+    ): CollectionRow {
+        val terms = CollectionRule.terms(g.ingredients)
+        val byRule =
+            if (terms.isEmpty()) {
+                emptySet()
+            } else {
+                val lines = indexFor(lib).associate { it.id to it.ingredients }
+                lib.filter { CollectionRule.match(lines[it.recipeId].orEmpty(), terms) != null }.map { it.key }.toSet()
+            }
+        val recipes = lib.map { it.key }.filter { g.chosen[it] ?: (it in byRule) }.toSet()
+        return CollectionRow(g.id, g.name, recipes, byRule)
+    }
+
+    private suspend fun indexFor(lib: List<LibraryRecipe>): List<RecipeSearch.Recipe> {
         val key = IndexKey(lib.map { it.recipeId }, c.catalog.version)
         index?.takeIf { it.first == key }?.let { return it.second }
         val lines = c.repository.ingredientsOf(key.recipeIds)
@@ -516,6 +554,87 @@ class RecipesViewModel(
     fun edit(use: UseSummary) = useActions.edit(use)
 
     fun closeUse() = useActions.closeDetail()
+
+    private val _collectionEditor = MutableStateFlow<CollectionEditor?>(null)
+
+    /** The collection being made or changed, or null. */
+    val collectionEditor: StateFlow<CollectionEditor?> = _collectionEditor
+
+    /** Main thread only. */
+    private var savingCollection = false
+
+    /** "New collection", with [first] in it when made from a recipe's page. */
+    fun newCollection(first: LibraryRow? = null) =
+        viewModelScope.launch {
+            openEditor(CollectionEditor(null, chosen = first?.let { mapOf(it.key to true) }.orEmpty()))
+        }
+
+    fun editCollection(id: Long) =
+        viewModelScope.launch {
+            val g = c.repository.observeCollections().first().firstOrNull { it.id == id } ?: return@launch
+            openEditor(CollectionEditor(id, g.name, g.ingredients.orEmpty(), g.chosen))
+        }
+
+    private suspend fun openEditor(e: CollectionEditor) {
+        val lib = c.repository.observeLibrary().first()
+        val lines = withContext(Dispatchers.Default) { indexFor(lib) }.associate { it.id to it.ingredients }
+        val terms = CollectionRule.terms(e.ingredients)
+        val recipes =
+            lib.map { EditorRecipe(it.key, it.title, lines[it.recipeId].orEmpty()) }
+                .sortedWith(
+                    compareByDescending<EditorRecipe> { e.chosen[it.key] ?: (CollectionRule.match(it.ingredients, terms) != null) }
+                        .thenBy { it.title.lowercase() }.thenBy { it.key },
+                )
+        val taken = c.repository.observeCollections().first().filter { it.id != e.id }.map { it.name }
+        _collectionEditor.value = e.copy(recipes = recipes, taken = taken)
+    }
+
+    fun closeCollectionEditor() {
+        _collectionEditor.value = null
+    }
+
+    fun saveCollection(
+        name: String,
+        ingredients: String,
+        chosen: Map<String, Boolean>,
+    ) = viewModelScope.launch {
+        val e = _collectionEditor.value ?: return@launch
+        // A second tap on Save while the first is written: its name would then be taken, by itself.
+        if (savingCollection) return@launch
+        savingCollection = true
+        try {
+            if (c.repository.saveCollection(e.id, name, ingredients, chosen) == null) {
+                messages.send(UiMessage("Couldn't save $name"))
+            } else {
+                closeCollectionEditor()
+            }
+        } finally {
+            savingCollection = false
+        }
+    }
+
+    /** The collection open in the form goes; its recipes stay saved. */
+    fun deleteCollection() =
+        viewModelScope.launch {
+            val id = _collectionEditor.value?.id ?: return@launch
+            closeCollectionEditor()
+            val was = c.repository.observeCollections().first().firstOrNull { it.id == id } ?: return@launch
+            c.repository.deleteCollection(id)
+            messages.send(
+                UiMessage("Deleted ${was.name}. Its recipes are still saved", undo = {
+                    if (!c.repository.restoreCollection(was)) messages.send(UiMessage("Can't undo: ${was.name} is the name of another now"))
+                }),
+            )
+        }
+
+    /** On a recipe's page: into a collection or out of it. As its ingredients would have it anyway, nothing is remembered. */
+    fun putInCollection(
+        row: LibraryRow,
+        collection: CollectionRow,
+        isIn: Boolean,
+    ) = viewModelScope.launch {
+        c.repository.setInCollection(collection.id, row.key, isIn.takeIf { it != row.key in collection.byRule })
+    }
 
     /** "Delete recipe" (what's on the list stays); Undo brings it back. */
     fun removeFromLibrary(row: LibraryRow) =

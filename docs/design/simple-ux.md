@@ -27,6 +27,7 @@ fewer modes and one word per idea. The data model is unchanged; every action cal
 | Delete a saved recipe | **Delete recipe** | Remove from your recipes |
 | The order of saved recipes | **Most used** (the default: added to the list most often, then most lately, then newest saved); **Recently saved**, **Highest rated**, **A–Z**. The sort control shows from 10 recipes | Your usual, Recently added |
 | A saved recipe's card (Step AD) | one compact card: a square thumbnail (its photo cropped, or its art), the title, one status line that never wraps (the site, else "Serves 4"), then **Add to list**, or **✓ On your list** ("twice" when it is there twice) with "− Serves 4 +". "last added 3 days ago" and the stars are on the recipe's page | added today, 12 ingredients, planned 3 times, cooked once, a photo band |
+| A named group of saved recipes | **Collection** ("Batch cooking", "Summer", "Chicken") | Folder, tag, category, cookbook |
 | Something is already at home | **At home** (an unticked review row; staples in Settings start unticked) | Have it, Have some, I have some |
 | Can't get it on this trip | **Can't find it** → *Set aside for this trip*; **Found it** takes it back | Unavailable, Not available today |
 | End the trip | **Finish shopping** | Done |
@@ -52,6 +53,10 @@ On the review, lines still to go on the list are counted as **N to add** ("4 to 
 | **✓ On your list** | A recipe on the list: its Recipes card (beside the servings) and sheet | says it is on the list (one TalkBack node); a recipe not on it shows **Add to list** and its servings as plain text instead |
 | **− Serves N +** | A recipe on the list: its Recipes card and sheet (in place of Add to list), and its card on the list (Group by recipe, ⋮) | `Planner.setUseServings` on each press (the meal and the use rescaled together; what was bought stays bought). On the list twice, the latest is changed and the card says "on the list twice" |
 | **Remove from list** | A recipe on the list: its Recipes card's ⋮, its card on the list (⋮), its ingredients sheet | `ListRepository.removeFromList` for each time it is on the list (the use goes only when nothing of it is bought; otherwise unbought shares are withdrawn); one Undo |
+| A **collection's chip** (tap it again for every recipe) | Recipes, under Search, once there is a collection | nothing stored: narrows Saved, and with it search, "4★ & up" and Pick for me. The title row says "3 in Batch cooking" |
+| **New collection** | The end of the collections' row (before the first, beside the sort, from 10 recipes); any recipe's page, which starts it with that recipe | `ListRepository.saveCollection`: its name (Batch cooking and the seasons offered), **Add every recipe with** (ingredients that fill it, recipes saved later too) and a tick per recipe. A tick changed by hand stands over the ingredients |
+| **Edit** (pencil in the title row) › **Delete collection** | Recipes, while one is shown | `saveCollection`; `deleteCollection` (its recipes stay saved; Undo `restoreCollection`) |
+| A chip under **Collections** | A recipe's page, under its rating | `setInCollection`: in or out |
 | **Can't find it** / **Found it** | The item's sheet | `markUnavailable` / `markAvailable` |
 | Swipe a row away (either way; "Remove" shows under it as it moves), or TalkBack's **Remove** | The list, a row still to buy | `removeUnbought`: only its unbought share comes off; "Removed Carrot", or for a partly bought row "Onion: the rest taken off, what's bought stays"; Undo puts the share back. The way to say "I have this already" after Add to list (Step AD) |
 | **Change store** | List ⋮, only with two or more stores | `ShopStart.change` → active store |

@@ -76,6 +76,9 @@ and retry; `verify.sh` already does.
   make new copies. The method is the page's own text as imported (a step a
   line), shown as plain text only and never sent to Claude. A photo is a bare file name in `RecipePhotos`' folder,
   re-encoded by the app, never a path and never the bytes as fetched.
+- **A collection's hand-made ticks stand over its ingredients.** `RecipeCollection.ingredients` fills it when read
+  (`CollectionRule`; nothing is stored for a match); `CollectionRecipe` holds only what was put in or kept out by hand,
+  by `LibraryRecipe.key`. Never write the matches down, or a recipe corrected later stays where it no longer belongs.
 - **Room enums are stored by name**, never ordinal.
 - **An item's amount is the sum of its contributions.** Never store a total.
   A row marked in stock on review adds nothing.

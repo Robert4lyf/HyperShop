@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -105,6 +107,13 @@ fun RecipesRoute(
     LaunchedEffect(vm) { onMain { vm.openReview.collect(onReview) } }
     val chips by vm.searchChips.collectOnMain()
     val hasKey by container.apiKeyStore.hasKey.collectOnMain()
+    val collections =
+        CollectionActions(
+            onChoose = vm::showCollection,
+            onEdit = { vm.editCollection(it) },
+            onNew = { vm.newCollection(it) },
+            onPut = { row, g, on -> vm.putInCollection(row, g, on) },
+        )
     RecipesScreen(
         ui,
         library =
@@ -136,6 +145,7 @@ fun RecipesRoute(
                 onPhoto = { uri, book, page -> vm.addPhoto(uri, book, page) },
             ),
         hasKey = hasKey,
+        collections = collections,
     )
     val detail by vm.detail.collectOnMain()
     // The photo picker: the system's, so no permission; the recipe it is for is kept across the trip there.
@@ -173,6 +183,17 @@ fun RecipesRoute(
                     onPagePhoto = vm::pagePhoto,
                     onRemovePhoto = vm::removePhoto,
                 ),
+            collections = ui.collections,
+            onCollections = collections,
+        )
+    }
+    val editor by vm.collectionEditor.collectOnMain()
+    editor?.let {
+        CollectionDialog(
+            it,
+            onSave = { name, ingredients, chosen -> vm.saveCollection(name, ingredients, chosen) },
+            onDelete = { vm.deleteCollection() },
+            onClose = vm::closeCollectionEditor,
         )
     }
     val dice by vm.dice.collectOnMain()
@@ -194,7 +215,7 @@ fun RecipesRoute(
 }
 
 /** The saved recipe a dialog is about, by its key; null for no dialog (or one whose row has gone). */
-private fun RecipesUi.libraryRow(key: String?): LibraryRow? = key?.let { k -> library.firstOrNull { it.key == k } }
+private fun RecipesUi.libraryRow(key: String?): LibraryRow? = key?.let { k -> all.firstOrNull { it.key == k } }
 
 /** The Recipes tab, stateless. */
 @Composable
@@ -205,6 +226,7 @@ fun RecipesScreen(
     search: SearchBox = SearchBox(),
     /** A Claude key is saved: the photo option needs one. */
     hasKey: Boolean = true,
+    collections: CollectionActions = CollectionActions(),
 ) {
     // Which saved recipe a dialog is about, by key, so it survives a rotation.
     var renamingSaved by rememberSaveable { mutableStateOf<String?>(null) }
@@ -225,6 +247,7 @@ fun RecipesScreen(
                     val subtitle =
                         when {
                             !ui.loaded || n == 0 || ui.terms.isNotEmpty() || ui.highlyRated -> null
+                            ui.collection != null -> "$n in ${ui.collection.name}"
                             n == 1 -> "1 saved recipe"
                             else -> "$n saved recipes"
                         }
@@ -239,7 +262,18 @@ fun RecipesScreen(
                             Column(Modifier.weight(1f).testTag("recipes-title")) {
                                 Text("Recipes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                                 subtitle?.let {
-                                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        it,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            ui.collection?.let { g ->
+                                IconButton(onClick = { collections.onEdit(g.id) }, modifier = Modifier.testTag("collection-edit")) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit ${g.name}")
                                 }
                             }
                             if (ui.savedCount >= DICE_FROM) {
@@ -271,10 +305,13 @@ fun RecipesScreen(
                             RecipeSearchBox(search)
                             // Step Z: sorting and the "4★ & up" filter only once there are enough recipes to need them
                             // (or while the filter is on, so it can be turned off).
-                            if (ui.savedCount >= SORT_FROM || ui.highlyRated) LibraryView(ui, library)
-                            if (ui.library.isEmpty() && (ui.terms.isNotEmpty() || ui.highlyRated)) {
+                            if (ui.collections.isNotEmpty()) CollectionChips(ui.collections, ui.collection, collections)
+                            if (ui.savedCount >= SORT_FROM || ui.highlyRated) {
+                                LibraryView(ui, library, onNewCollection = { collections.onNew(null) }.takeIf { ui.collections.isEmpty() })
+                            }
+                            if (ui.library.isEmpty() && (ui.terms.isNotEmpty() || ui.highlyRated || ui.collection != null)) {
                                 Text(
-                                    if (ui.terms.isEmpty()) "No recipes rated 4★ or 5★ yet" else "No matches",
+                                    nothingShown(ui),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -309,6 +346,15 @@ fun RecipesScreen(
         TitleDialog(row.title, onDismiss = { renamingSaved = null }) { library.onRename(row, it) }
     }
 }
+
+/** Why no recipe shows, when some are saved. */
+private fun nothingShown(ui: RecipesUi): String =
+    when {
+        ui.terms.isNotEmpty() -> "No matches"
+        ui.highlyRated && ui.collection != null -> "No recipes rated 4★ or 5★ in ${ui.collection.name}"
+        ui.highlyRated -> "No recipes rated 4★ or 5★ yet"
+        else -> "No recipes in ${ui.collection?.name} yet"
+    }
 
 private const val DAY = DateUtils.DAY_IN_MILLIS
 
@@ -372,8 +418,14 @@ private fun RecipeSearchBox(s: SearchBox) {
 private fun LibraryView(
     ui: RecipesUi,
     library: LibraryActions,
+    /** Until there is a collection, the way to the first one is here rather than on a row of its own. */
+    onNewCollection: (() -> Unit)? = null,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         var open by remember { mutableStateOf(false) }
         Box {
             AssistChip(
@@ -405,6 +457,7 @@ private fun LibraryView(
             leadingIcon = { if (ui.highlyRated) Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp)) },
             modifier = Modifier.testTag("filter-highly-rated"),
         )
+        onNewCollection?.let { NewCollectionChip(it) }
     }
 }
 
@@ -544,8 +597,12 @@ private fun RecipeDetailSheet(
     onDismiss: () -> Unit,
     notes: RecipeNoteActions,
     onServings: (Int) -> Unit = {},
+    collections: List<CollectionRow> = emptyList(),
+    onCollections: CollectionActions = CollectionActions(),
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) { RecipeDetailContent(detail, onAdd, onRemove, notes, onServings) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        RecipeDetailContent(detail, onAdd, onRemove, notes, onServings, collections, onCollections)
+    }
 }
 
 /** A saved recipe's ingredients, as written, with "Add to list", its page and "Delete recipe". */
@@ -557,6 +614,8 @@ fun RecipeDetailContent(
     notes: RecipeNoteActions = RecipeNoteActions(),
     /** Step AA: "Serves N" while it is on the list, in place of Add to list. */
     onServings: (Int) -> Unit = {},
+    collections: List<CollectionRow> = emptyList(),
+    onCollections: CollectionActions = CollectionActions(),
 ) {
     var cooking by rememberSaveable(detail.row.key) { mutableStateOf(false) }
     if (cooking) CookingView(detail) { cooking = false }
@@ -616,6 +675,7 @@ fun RecipeDetailContent(
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Your rating", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
                 StarRating(row.rating, onRate = { notes.onRate(row, it) })
+                RecipeCollections(row, collections, onCollections)
                 CookingNotes(row.notes, onSave = { notes.onNotes(row, it) }, modifier = Modifier.padding(top = 4.dp))
                 row.photo?.let { path ->
                     RecipePhoto(

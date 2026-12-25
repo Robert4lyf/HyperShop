@@ -35,13 +35,14 @@ class MigrationTest {
         val db =
             helper.runMigrationsAndValidate(
                 name,
-                17,
+                18,
                 true,
                 HyperShopDatabase.MIGRATION_12_13,
                 HyperShopDatabase.MIGRATION_13_14,
                 HyperShopDatabase.MIGRATION_14_15,
                 HyperShopDatabase.MIGRATION_15_16,
                 HyperShopDatabase.MIGRATION_16_17,
+                HyperShopDatabase.MIGRATION_17_18,
             )
         val rows = db.query("SELECT storeId,rank FROM ShelfRank ORDER BY storeId")
         assertTrue(rows.moveToFirst())
@@ -97,6 +98,7 @@ class MigrationTest {
                     HyperShopDatabase.MIGRATION_14_15,
                     HyperShopDatabase.MIGRATION_15_16,
                     HyperShopDatabase.MIGRATION_16_17,
+                    HyperShopDatabase.MIGRATION_17_18,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -138,6 +140,7 @@ class MigrationTest {
                     HyperShopDatabase.MIGRATION_14_15,
                     HyperShopDatabase.MIGRATION_15_16,
                     HyperShopDatabase.MIGRATION_16_17,
+                    HyperShopDatabase.MIGRATION_17_18,
                 )
                 .allowMainThreadQueries()
                 .build()

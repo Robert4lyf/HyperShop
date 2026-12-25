@@ -71,7 +71,7 @@ object RecipeSearch {
     fun words(s: String): List<String> = CatalogKey.of(s).split(' ', '-', '\'').filter { it.isNotEmpty() }.map(::stem)
 
     /** [q] as consecutive words of [text]; with [prefix], its last word may be the start of one. */
-    private fun contains(
+    internal fun contains(
         text: List<String>,
         q: List<String>,
         prefix: Boolean = false,
