@@ -470,6 +470,20 @@ data class CollectionRecipeEntity(
     val included: Boolean,
 )
 
+/**
+ * Portions of one thing in the freezer, frozen on one day ([frozenOn], an epoch day): a saved recipe's ([libraryKey]), or
+ * something typed. [name] is what it was called when it went in; a saved recipe's own title is shown while it is saved.
+ */
+@Serializable
+@Entity(tableName = "FreezerEntry")
+data class FreezerEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val libraryKey: String? = null,
+    val name: String,
+    val portions: Int,
+    val frozenOn: Long,
+)
+
 /** A collection and its rows, read together so neither is seen without the other. */
 data class CollectionWithRecipes(
     @Embedded val collection: RecipeCollectionEntity,

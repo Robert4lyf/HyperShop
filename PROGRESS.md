@@ -1040,3 +1040,20 @@ written by Claude, and guesses at what freezes well or when to use it by.)
   - Tried on the lines of the page fixtures, golden and evaluation data (830): of those with an amount, about 96% are
     rewritten and the rest say they are as written. Every rewrite of a line with a second number in it was read by hand;
     the mistakes found ("4 (6-oz.) fillets" doubling the 6, "250g/8oz each" half changed) are tests now.
+- [x] [freezer] The freezer: portions of a saved recipe, or of anything typed, and the day they were frozen — check:
+  `FreezerTest` (`:data`), `FreezerScreenTest`, `FreezerRouteTest`,
+  `RecipesScreenTest.aRecipePutsItsPortionsInTheFreezerFromItsPageAndAfterCooking` (`:app`)
+  - Its own screen, from a snowflake in the Recipes title row: oldest first, "Frozen 4 Dec · 3 weeks ago", "− 4 portions +".
+    The last one out takes the line with it, with Undo. + adds something typed; a saved recipe's title is that recipe.
+  - "Put in the freezer" on a recipe's page and at the end of its cooking view. It offers what was cooked beyond the
+    recipe's own servings (8 of a recipe for 4: 4). The page and the card say what is in there.
+  - It says when a thing was frozen, never when to use it by or what freezes well: the app doesn't know.
+  - It is not the list and not stock: nothing in it counts as "in stock" on a review.
+  - `:data`: schema v19, `FreezerEntry` (`MIGRATION_18_19`, one new table). No rev moves. A recipe's portions follow its
+    title and stay when it is deleted, under its last one. In backups, and checked on the way in; a file from before
+    restores with none.
+  - A message now stays clear of this screen's + (`Modifier.liftsMessages`, taken out of `BottomActionBar`).
+  - Run here, for both: ktlint, every unit test of every module (1,078; the 3 live Claude checks skipped), the debug and
+    release builds and manifests, and the catalogue, parity, golden, sync-model and Monkey C limit checks (Robolectric's
+    runtimes from Google's mirror, as above). Not run here: the emulator scenarios and the watch compile (CI), and
+    anything on a phone.

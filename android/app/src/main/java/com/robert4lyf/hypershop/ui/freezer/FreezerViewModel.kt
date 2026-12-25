@@ -1,0 +1,111 @@
+package com.robert4lyf.hypershop.ui.freezer
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.robert4lyf.hypershop.di.AppContainer
+import com.robert4lyf.hypershop.ui.common.UiMessage
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+/** One line of the freezer: portions of one thing, frozen on one day. */
+data class FrozenRow(
+    val id: Long,
+    val name: String,
+    val portions: Int,
+    val frozenOn: LocalDate,
+    /** A saved recipe's: it has the recipe's name and photo. */
+    val fromRecipe: Boolean = false,
+    val photo: String? = null,
+)
+
+data class FreezerUi(
+    val loaded: Boolean = false,
+    /** Frozen longest ago first. */
+    val food: List<FrozenRow> = emptyList(),
+    /** Saved recipes' titles, offered as a name is typed. */
+    val saved: List<String> = emptyList(),
+)
+
+/** What is in the freezer. Its own list: nothing here is on the shopping list, or counts as in stock for it. */
+class FreezerViewModel(
+    private val c: AppContainer,
+) : ViewModel() {
+    val today: LocalDate get() = c.today()
+
+    val ui: StateFlow<FreezerUi> =
+        combine(c.repository.observeFreezer(), c.repository.observeLibrary(), c.recipePhotos.paths()) { food, lib, photos ->
+            FreezerUi(
+                loaded = true,
+                food =
+                    food.map {
+                        val photo = it.libraryKey?.let { key -> photos[key] }
+                        FrozenRow(it.id, it.name, it.portions, it.frozenOn, it.libraryKey != null, photo)
+                    },
+                saved = lib.map { it.title }.distinct().sortedBy { it.lowercase() },
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FreezerUi())
+
+    /** Into the freezer. A saved recipe's title, typed or picked, is that recipe. */
+    fun put(
+        name: String,
+        portions: Int,
+        frozenOn: LocalDate,
+    ) = viewModelScope.launch {
+        c.awaitReady()
+        val saved = c.repository.observeLibrary().first()
+        // Two saved under one title: the one saved last.
+        val recipe = saved.filter { it.title.equals(name, ignoreCase = true) }.maxByOrNull { it.lastAddedAt }
+        messages.send(c.putInFreezer(recipe?.title ?: name, portions, frozenOn, recipe?.key))
+    }
+
+    /** "− N portions +"; the last one out takes the line with it, with Undo. */
+    fun setPortions(
+        row: FrozenRow,
+        portions: Int,
+    ) = take(row, portions, "Took out the last of ${row.name}")
+
+    fun remove(row: FrozenRow) = take(row, 0, "Removed ${row.name} from the freezer")
+
+    private fun take(
+        row: FrozenRow,
+        left: Int,
+        said: String,
+    ) = viewModelScope.launch {
+        c.awaitReady()
+        val was = c.repository.setPortions(row.id, left) ?: return@launch
+        if (left < 1) messages.send(UiMessage(said, undo = { c.repository.restoreFrozen(was) }))
+    }
+
+    fun edit(
+        row: FrozenRow,
+        name: String,
+        portions: Int,
+        frozenOn: LocalDate,
+    ) = viewModelScope.launch {
+        c.awaitReady()
+        if (!c.repository.editFrozen(row.id, name, portions, frozenOn)) messages.send(UiMessage("Couldn't change ${row.name}"))
+    }
+
+    private val messages = Channel<UiMessage>(Channel.BUFFERED)
+    val events: Flow<UiMessage> = messages.receiveAsFlow()
+}
+
+/** Portions into the freezer from any screen, and what to say about it, with Undo. */
+internal suspend fun AppContainer.putInFreezer(
+    name: String,
+    portions: Int,
+    frozenOn: LocalDate,
+    libraryKey: String?,
+): UiMessage {
+    awaitReady()
+    val id = repository.putInFreezer(name, portions, frozenOn, libraryKey) ?: return UiMessage("Couldn't put $name in the freezer")
+    return UiMessage("${portions(portions)} of $name in the freezer", undo = { repository.takeBackFrozen(id, portions) })
+}

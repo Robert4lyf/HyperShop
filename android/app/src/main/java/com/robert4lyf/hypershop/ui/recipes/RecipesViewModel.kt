@@ -12,6 +12,8 @@ import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.search.CollectionRule
 import com.robert4lyf.hypershop.core.search.RecipeSearch
+import com.robert4lyf.hypershop.data.AddedToList
+import com.robert4lyf.hypershop.data.FrozenFood
 import com.robert4lyf.hypershop.data.LibraryRecipe
 import com.robert4lyf.hypershop.data.RecipeCollection
 import com.robert4lyf.hypershop.data.UseSummary
@@ -21,6 +23,7 @@ import com.robert4lyf.hypershop.importing.ImportInput
 import com.robert4lyf.hypershop.importing.ImportResult
 import com.robert4lyf.hypershop.importing.LineIdentity
 import com.robert4lyf.hypershop.ui.common.UiMessage
+import com.robert4lyf.hypershop.ui.freezer.putInFreezer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -37,6 +40,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import kotlin.random.Random
 
 data class RecipesUi(
@@ -117,6 +121,10 @@ data class LibraryRow(
     val listCount: Int = 0,
     /** What it was last shopped for, while that is likely what is being cooked; null: the recipe's own servings. */
     val cookingFor: Int? = null,
+    /** Portions of it in the freezer, and when the oldest of them was frozen (null: none); [frozenSince]: others later. */
+    val frozen: Int = 0,
+    val frozenOn: LocalDate? = null,
+    val frozenSince: Boolean = false,
 ) {
     val facts get() = RecipeFacts(key, title, lastAddedAt, rating, timesAdded, lastAddedToList)
 }
@@ -144,6 +152,14 @@ class RecipesViewModel(
             val typed = t.trim().takeIf { it.isNotEmpty() }
             (cs + listOfNotNull(typed)) to (typed != null)
         }
+
+    /** What is kept about the saved recipes, besides their notes. */
+    private data class Kept(
+        val library: List<LibraryRecipe>,
+        val added: Map<String, AddedToList>,
+        val collections: List<RecipeCollection>,
+        val freezer: List<FrozenFood>,
+    )
 
     /** What the search index was built from: the library's recipes, and the catalogue (its synonyms are in it). */
     private data class IndexKey(
@@ -198,17 +214,24 @@ class RecipesViewModel(
     val ui: StateFlow<RecipesUi> =
         combine(
             c.repository.list.map { c.repository.usesOnList(it) },
-            combine(c.repository.observeLibrary(), c.repository.observeAddedToList(), c.repository.observeCollections(), ::Triple),
+            combine(
+                c.repository.observeLibrary(),
+                c.repository.observeAddedToList(),
+                c.repository.observeCollections(),
+                c.repository.observeFreezer(),
+                ::Kept,
+            ),
             c.repository.observeRecipeNotes(),
             c.recipePhotos.paths(),
             combine(terms, order, shownCollection, ::Triple),
-        ) { uses, (lib, added, groups), notes, photos, (search, view, chosenId) ->
+        ) { uses, (lib, added, groups, freezer), notes, photos, (search, view, chosenId) ->
             val (q, typing) = search
             val (sort, highly) = view
             // "On the shopping list" only while something of it is still to buy: a recipe bought (or removed with
             // only bought shares left) stays a use for a week, and the badge said so long after the shop.
             val live = uses.filter { it.progress.state == UseState.STILL_NEEDED && it.libraryKey != null }.groupBy { it.libraryKey!! }
             val onList = live.keys
+            val frozen = freezer.filter { it.libraryKey != null }.groupBy { it.libraryKey!! }
             val rows =
                 lib.map {
                     LibraryRow(
@@ -231,6 +254,9 @@ class RecipesViewModel(
                         servings = live[it.key]?.maxByOrNull { u -> u.useId }?.servings,
                         listCount = live[it.key]?.size ?: 0,
                         cookingFor = added[it.key]?.takeIf { a -> c.clock() - a.lastAt < COOKED_WITHIN_MS }?.servings,
+                        frozen = frozen[it.key]?.sumOf { f -> f.portions } ?: 0,
+                        frozenOn = frozen[it.key]?.minOf { f -> f.frozenOn },
+                        frozenSince = frozen[it.key].orEmpty().distinctBy { f -> f.frozenOn }.size > 1,
                     )
                 }
             val collections = groups.map { collectionRow(it, lib) }
@@ -638,6 +664,13 @@ class RecipesViewModel(
     ) = viewModelScope.launch {
         c.repository.setInCollection(collection.id, row.key, isIn.takeIf { it != row.key in collection.byRule })
     }
+
+    /** "Put in the freezer" on a recipe's page or its cooking view. */
+    fun putInFreezer(
+        row: LibraryRow,
+        portions: Int,
+        frozenOn: LocalDate,
+    ) = viewModelScope.launch { messages.send(c.putInFreezer(row.title, portions, frozenOn, row.key)) }
 
     /** "Delete recipe" (what's on the list stays); Undo brings it back. */
     fun removeFromLibrary(row: LibraryRow) =

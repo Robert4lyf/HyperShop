@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,8 @@ import com.robert4lyf.hypershop.core.parse.LineScaler
 import com.robert4lyf.hypershop.ui.common.ServingsStepper
 import com.robert4lyf.hypershop.ui.common.rememberOpenLink
 import com.robert4lyf.hypershop.ui.common.webLink
+import com.robert4lyf.hypershop.ui.freezer.portionsToOffer
+import java.time.LocalDate
 
 /**
  * Saved text only: the ingredients, the method and your notes, with the original recipe a tap away; nothing is generated.
@@ -52,6 +55,8 @@ import com.robert4lyf.hypershop.ui.common.webLink
 @Composable
 internal fun CookingView(
     detail: RecipeDetail,
+    today: LocalDate,
+    onFreeze: (Int, LocalDate) -> Unit,
     onClose: () -> Unit,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -72,6 +77,10 @@ internal fun CookingView(
         var people by rememberSaveable(detail.row.key) { mutableStateOf(detail.row.cookingFor ?: written ?: 0) }
         val by = if (written == null) Rational.ONE else Rational.of(people.toLong(), written.toLong())
         val scaled = by != Rational.ONE
+        var freezing by rememberSaveable(detail.row.key) { mutableStateOf(false) }
+        if (freezing) {
+            FreezeRecipeDialog(detail.row, portionsToOffer(people.takeIf { it > 0 }, written), today, onFreeze) { freezing = false }
+        }
         val scaler = remember { LineScaler() }
         val sections = remember(detail.sections, by) { detail.sections.map { (h, lines) -> h to lines.map { scaler.scale(it, by) } } }
         Surface(Modifier.fillMaxSize().testTag("cooking-view"), color = MaterialTheme.colorScheme.background) {
@@ -139,6 +148,20 @@ internal fun CookingView(
                             detail.row.notes ?: "No cooking notes saved yet.",
                             style = MaterialTheme.typography.bodyLarge,
                         )
+                    }
+                    // Last, for when it is cooked: what isn't eaten today.
+                    item(key = "freeze") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            InTheFreezer(detail.row, today)
+                            FilledTonalButton(
+                                onClick = { freezing = true },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("cooking-freeze"),
+                            ) {
+                                Icon(Icons.Rounded.AcUnit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(8.dp))
+                                Text(PUT_IN_FREEZER)
+                            }
+                        }
                     }
                 }
             }

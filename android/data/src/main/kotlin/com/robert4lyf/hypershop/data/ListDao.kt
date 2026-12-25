@@ -603,6 +603,31 @@ interface ListDao {
     @Query("DELETE FROM RecipeNote")
     suspend fun clearRecipeNotes()
 
+    // ---- the freezer --------------------------------------------------------------
+    @Query("SELECT * FROM FreezerEntry ORDER BY frozenOn, id")
+    fun observeFreezer(): Flow<List<FreezerEntryEntity>>
+
+    @Query("SELECT * FROM FreezerEntry ORDER BY frozenOn, id")
+    suspend fun freezer(): List<FreezerEntryEntity>
+
+    @Upsert
+    suspend fun putFreezerEntry(e: FreezerEntryEntity): Long
+
+    @Insert
+    suspend fun insertFreezer(rows: List<FreezerEntryEntity>)
+
+    @Query("UPDATE FreezerEntry SET name = :name WHERE libraryKey = :key AND :name != ''")
+    suspend fun nameFrozen(
+        key: String,
+        name: String,
+    )
+
+    @Query("DELETE FROM FreezerEntry WHERE id = :id")
+    suspend fun deleteFreezerEntry(id: Long)
+
+    @Query("DELETE FROM FreezerEntry")
+    suspend fun clearFreezer()
+
     // ---- collections of saved recipes ------------------------------------------
     @Transaction
     @Query("SELECT * FROM RecipeCollection")

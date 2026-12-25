@@ -10,7 +10,7 @@ import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.model.AisleCode
 
 @Database(
-    version = 18,
+    version = 19,
     exportSchema = true,
     entities = [
         MetaEntity::class, ItemEntity::class, ItemAliasEntity::class, RecipeEntity::class, RecipeLineEntity::class,
@@ -20,7 +20,7 @@ import com.robert4lyf.hypershop.core.model.AisleCode
         WatchInstallEntity::class, WatchOpResultEntity::class, PlannedMealEntity::class, TripEntity::class,
         TripItemEntity::class, RegularEntity::class, RecipeNoteEntity::class,
         ShelfRankEntity::class, PendingLibraryEditEntity::class, StorePackEntity::class,
-        RecipeCollectionEntity::class, CollectionRecipeEntity::class,
+        RecipeCollectionEntity::class, CollectionRecipeEntity::class, FreezerEntryEntity::class,
     ],
 )
 abstract class HyperShopDatabase : RoomDatabase() {
@@ -251,6 +251,17 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 }
             }
 
+        /** v19: what is in the freezer. */
+        val MIGRATION_18_19: Migration =
+            object : LiveKeyMigration(18, 19) {
+                override fun migrateTables(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `FreezerEntry` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "`libraryKey` TEXT, `name` TEXT NOT NULL, `portions` INTEGER NOT NULL, `frozenOn` INTEGER NOT NULL)",
+                    )
+                }
+            }
+
         /** Seeds aisles, the store and its aisle order, staples and Meta (PLAN §3.4, §4). */
         val CALLBACK =
             object : Callback() {
@@ -313,6 +324,7 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 MIGRATION_15_16,
                 MIGRATION_16_17,
                 MIGRATION_17_18,
+                MIGRATION_18_19,
             )
                 .build()
 

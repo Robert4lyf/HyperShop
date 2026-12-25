@@ -57,6 +57,8 @@ data class BackupData(
     /** Collections of saved recipes. Absent from older files. */
     val collections: List<RecipeCollectionEntity> = emptyList(),
     val collectionRecipes: List<CollectionRecipeEntity> = emptyList(),
+    /** What is in the freezer. Absent from older files. */
+    val freezer: List<FreezerEntryEntity> = emptyList(),
     val arrangementVersion: Int = 0,
 )
 
@@ -68,6 +70,9 @@ data class BackupData(
  */
 object BackupValidator {
     const val MAX_ROWS = 50_000
+
+    /** Some way past any day a phone will show. */
+    private const val MAX_EPOCH_DAY = 100_000L
     private const val MAX_TEXT = 2_000
 
     /** The names RecipePhotos gives its files. */
@@ -351,6 +356,15 @@ object BackupValidator {
             b.collectionRecipes.map { it.collectionId to it.libraryKey }.toSet().size == b.collectionRecipes.size,
             "duplicate collection recipes",
         )
+        check(b.freezer.size <= MAX_ROWS, "freezer: more than a backup can hold")
+        val frozenIds = b.freezer.map { it.id }
+        check(frozenIds.size == frozenIds.toSet().size && frozenIds.all { it >= 1 }, "freezer: duplicate or bad ids")
+        for (f in b.freezer) {
+            check(f.name.isNotBlank() && f.name.length <= MAX_TEXT, "freezer ${f.id}: bad name")
+            check(f.portions in 1..ListRepository.MAX_PORTIONS, "freezer ${f.id}: bad portions")
+            check(f.frozenOn in 0..MAX_EPOCH_DAY, "freezer ${f.id}: bad day")
+            check(f.libraryKey == null || f.libraryKey.length in 1..ListRepository.MAX_URL, "freezer ${f.id}: bad recipe key")
+        }
         check(b.catalogVersion.length <= MAX_TEXT, "the catalogue version is too long")
         check((b.manualTitle?.length ?: 0) <= MAX_TEXT, "the hand-added title is too long")
         return problems

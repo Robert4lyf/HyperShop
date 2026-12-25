@@ -37,11 +37,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.serialization.json.Json
+import java.time.LocalDate
 
 /** One recipe in the library (the Recipes tab's "Your recipes"). */
 data class LibraryRecipe(
@@ -64,6 +66,15 @@ data class RecipeCollection(
     val ingredients: String? = null,
     /** By library key: true put in, false kept out, absent left to [ingredients]. */
     val chosen: Map<String, Boolean> = emptyMap(),
+)
+
+/** Portions of one thing in the freezer, all frozen on [frozenOn]. [libraryKey] is the saved recipe they are, or null. */
+data class FrozenFood(
+    val id: Long,
+    val name: String,
+    val portions: Int,
+    val frozenOn: LocalDate,
+    val libraryKey: String? = null,
 )
 
 /** How many times a saved recipe has gone on the list, when it last did, and for how many (null: it doesn't say). */
@@ -722,6 +733,80 @@ class ListRepository(
         }
     }
 
+    // ---- the freezer ----------------------------------------------------------------------
+
+    /** What is in the freezer, frozen longest ago first. It is not the list: no rev moves, and nothing here is stock. */
+    fun observeFreezer(): Flow<List<FrozenFood>> =
+        combine(dao.observeFreezer(), dao.observeLibrary()) { rows, saved ->
+            val titles = saved.associate { (it.libraryKey ?: "r:${it.id}") to it.title }
+            rows.map {
+                FrozenFood(it.id, titles[it.libraryKey] ?: it.name, it.portions, LocalDate.ofEpochDay(it.frozenOn), it.libraryKey)
+            }
+        }
+
+    /**
+     * [portions] of [name] into the freezer; more of the same thing frozen on the same day joins it. Null, and nothing
+     * written, for a blank name, or when there would be more than [MAX_PORTIONS] of it.
+     */
+    suspend fun putInFreezer(
+        name: String,
+        portions: Int,
+        frozenOn: LocalDate,
+        libraryKey: String? = null,
+    ): Long? =
+        db.withTransaction {
+            val called = name.trim().take(MAX_TITLE).trim()
+            val key = libraryKey?.takeIf { it.length in 1..MAX_URL }
+            if (called.isEmpty() || portions < 1 || !freezable(frozenOn)) return@withTransaction null
+            val same =
+                dao.freezer().firstOrNull {
+                    it.frozenOn == frozenOn.toEpochDay() && it.libraryKey == key &&
+                        (key != null || it.name.equals(called, ignoreCase = true))
+                }
+            val total = portions + (same?.portions ?: 0)
+            if (total > MAX_PORTIONS) return@withTransaction null
+            val new = dao.putFreezerEntry(same?.copy(portions = total) ?: FreezerEntryEntity(0, key, called, total, frozenOn.toEpochDay()))
+            same?.id ?: new
+        }
+
+    /** "− N portions +": how many are left. None left, it goes; answers what was there, for Undo ([restoreFrozen]). */
+    suspend fun setPortions(
+        id: Long,
+        portions: Int,
+    ): FreezerEntryEntity? =
+        db.withTransaction {
+            val was = dao.freezer().firstOrNull { it.id == id } ?: return@withTransaction null
+            if (portions < 1) dao.deleteFreezerEntry(id) else dao.putFreezerEntry(was.copy(portions = portions.coerceAtMost(MAX_PORTIONS)))
+            was
+        }
+
+    /** Undo of [putInFreezer]: those [portions] out again, whatever was there before them or was taken since. */
+    suspend fun takeBackFrozen(
+        id: Long,
+        portions: Int,
+    ) = db.withTransaction { dao.freezer().firstOrNull { it.id == id }?.let { setPortions(id, it.portions - portions) } }
+
+    /** What it is called, how many and when it was frozen, corrected. A saved recipe's portions keep the recipe's name. */
+    suspend fun editFrozen(
+        id: Long,
+        name: String,
+        portions: Int,
+        frozenOn: LocalDate,
+    ): Boolean =
+        db.withTransaction {
+            val was = dao.freezer().firstOrNull { it.id == id } ?: return@withTransaction false
+            val called = if (was.libraryKey != null) was.name else name.trim().take(MAX_TITLE).trim()
+            if (called.isEmpty() || portions !in 1..MAX_PORTIONS || !freezable(frozenOn)) return@withTransaction false
+            dao.putFreezerEntry(was.copy(name = called, portions = portions, frozenOn = frozenOn.toEpochDay()))
+            true
+        }
+
+    /** Undo of taking the last portion out, or of taking it off the freezer's list. */
+    suspend fun restoreFrozen(was: FreezerEntryEntity) = db.withTransaction { dao.putFreezerEntry(was) }
+
+    /** A day something could have been frozen: not to come (a day's grace, for a clock that moved), nor before freezers. */
+    private fun freezable(on: LocalDate): Boolean = on.toEpochDay() in 0..clock() / MS_PER_DAY + 1
+
     // ---- collections of saved recipes ---------------------------------------------------
 
     /** Every collection, A–Z. Like the notes, they are not the list: no rev moves. */
@@ -859,9 +944,11 @@ class ListRepository(
      */
     suspend fun removeFromLibrary(key: String): List<Pair<Long, Long>> =
         db.withTransaction {
-            val copies = dao.recipesByKey(key).filter { it.lastAddedAt != null }.map { it.id to it.lastAddedAt!! }
+            val saved = dao.recipesByKey(key).filter { it.lastAddedAt != null }
+            // Its portions in the freezer stay, under the name it had last.
+            saved.maxByOrNull { it.lastAddedAt!! }?.title?.let { dao.nameFrozen(key, it.trim().take(MAX_TITLE)) }
             dao.forgetKey(key)
-            copies
+            saved.map { it.id to it.lastAddedAt!! }
         }
 
     /** Undo of [removeFromLibrary]. */
@@ -1763,6 +1850,7 @@ class ListRepository(
                 storePacks = dao.storePacks(),
                 collections = dao.collections(),
                 collectionRecipes = dao.collectionRecipes(),
+                freezer = dao.freezer(),
                 arrangementVersion = 1,
             )
         }
@@ -1789,6 +1877,7 @@ class ListRepository(
             dao.clearRegulars()
             dao.clearRecipeNotes()
             dao.clearCollections()
+            dao.clearFreezer()
             dao.clearStorePacks()
             dao.clearShelfRanks()
             shelfCache = null
@@ -1840,6 +1929,7 @@ class ListRepository(
             dao.insertRegulars(b.regulars)
             dao.insertRecipeNotes(b.recipeNotes)
             dao.insertCollections(b.collections)
+            dao.insertFreezer(b.freezer)
             dao.putCollectionRecipes(b.collectionRecipes)
             val ranks =
                 if (b.arrangementVersion == 0) {
@@ -1896,6 +1986,9 @@ class ListRepository(
 
         const val MAX_COLLECTION_NAME = 40
 
+        /** The most portions of one thing frozen on one day. */
+        const val MAX_PORTIONS = 99
+
         /** "chicken, tofu, …": the ingredients that fill a collection. */
         const val MAX_COLLECTION_RULE = 300
 
@@ -1914,6 +2007,7 @@ class ListRepository(
 const val MANUAL_TITLE = "Miscellaneous"
 
 private const val MAX_TITLE = 80
+private const val MS_PER_DAY = 24 * 60 * 60 * 1000L
 
 /** A recipe whose shopping is over but which is still this week's to cook. */
 private val KEPT = setOf(UseState.ALL_BOUGHT, UseState.BOUGHT_THE_REST, UseState.NOTHING_TO_BUY)

@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Casino
@@ -87,12 +88,14 @@ import com.robert4lyf.hypershop.ui.common.pillFieldColors
 import com.robert4lyf.hypershop.ui.common.rememberOpenLink
 import com.robert4lyf.hypershop.ui.common.siteName
 import com.robert4lyf.hypershop.ui.common.webLink
+import com.robert4lyf.hypershop.ui.freezer.portionsToOffer
 import com.robert4lyf.hypershop.ui.list.show
 import com.robert4lyf.hypershop.ui.review.TitleDialog
 import com.robert4lyf.hypershop.ui.theme.card
 import com.robert4lyf.hypershop.ui.util.collectOnMain
 import com.robert4lyf.hypershop.ui.util.factoryFor
 import com.robert4lyf.hypershop.ui.util.onMain
+import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,6 +103,7 @@ fun RecipesRoute(
     container: AppContainer,
     snackbar: SnackbarHostState,
     onReview: (Long) -> Unit,
+    onFreezer: () -> Unit = {},
 ) {
     val vm: RecipesViewModel = viewModel(factory = factoryFor { RecipesViewModel(container) })
     val ui by vm.ui.collectOnMain()
@@ -128,6 +132,7 @@ fun RecipesRoute(
                 onServings = { row, n -> vm.setServings(row, n) },
                 onRemoveFromList = vm::removeFromList,
                 onRoll = vm::rollDice,
+                onFreezer = onFreezer,
             ),
         search =
             SearchBox(
@@ -182,9 +187,11 @@ fun RecipesRoute(
                     },
                     onPagePhoto = vm::pagePhoto,
                     onRemovePhoto = vm::removePhoto,
+                    onFreeze = { row, n, on -> vm.putInFreezer(row, n, on) },
                 ),
             collections = ui.collections,
             onCollections = collections,
+            today = container.today(),
         )
     }
     val editor by vm.collectionEditor.collectOnMain()
@@ -260,7 +267,13 @@ fun RecipesScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f).testTag("recipes-title")) {
-                                Text("Recipes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                                Text(
+                                    "Recipes",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.semantics { heading() },
+                                )
                                 subtitle?.let {
                                     Text(
                                         it,
@@ -276,6 +289,7 @@ fun RecipesScreen(
                                     Icon(Icons.Rounded.Edit, contentDescription = "Edit ${g.name}")
                                 }
                             }
+                            FreezerButton(library.onFreezer)
                             if (ui.savedCount >= DICE_FROM) {
                                 IconButton(onClick = library.onRoll, modifier = Modifier.testTag("dice")) {
                                     Icon(Icons.Rounded.Casino, contentDescription = "Pick a recipe for me")
@@ -287,7 +301,10 @@ fun RecipesScreen(
                         ScreenHeader(
                             title = "Recipes",
                             subtitle = subtitle,
-                            actions = { com.robert4lyf.hypershop.ui.common.SettingsButton() },
+                            actions = {
+                                FreezerButton(library.onFreezer)
+                                com.robert4lyf.hypershop.ui.common.SettingsButton()
+                            },
                         )
                     }
                 }
@@ -344,6 +361,14 @@ fun RecipesScreen(
     if (adding) AddRecipeSheet(add, onDismiss = { adding = false }, hasKey = hasKey, lastBook = ui.lastBook)
     ui.libraryRow(renamingSaved)?.let { row ->
         TitleDialog(row.title, onDismiss = { renamingSaved = null }) { library.onRename(row, it) }
+    }
+}
+
+/** The freezer: what was cooked before and is there to eat. */
+@Composable
+private fun FreezerButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.testTag("freezer")) {
+        Icon(Icons.Rounded.AcUnit, contentDescription = "Freezer")
     }
 }
 
@@ -477,6 +502,7 @@ data class LibraryActions(
     val onRemoveFromList: (LibraryRow) -> Unit = {},
     /** "Pick for me": the dice. */
     val onRoll: () -> Unit = {},
+    val onFreezer: () -> Unit = {},
 )
 
 /** What the open recipe's sheet can change about it: stars, cooking notes, its photo. */
@@ -486,6 +512,8 @@ data class RecipeNoteActions(
     val onChoosePhoto: (LibraryRow) -> Unit = {},
     val onPagePhoto: (LibraryRow) -> Unit = {},
     val onRemovePhoto: (LibraryRow) -> Unit = {},
+    /** "Put in the freezer": how many portions, and when they were frozen. */
+    val onFreeze: (LibraryRow, Int, LocalDate) -> Unit = { _, _, _ -> },
 )
 
 /**
@@ -583,10 +611,14 @@ private fun LibraryCard(
 /** Step AD.5: a card's one status line: what a search matched, else the site (or book), else what it serves. */
 internal fun statusLine(row: LibraryRow): String =
     row.uses?.let { "Uses $it" }
-        ?: webLink(row.url)?.let { siteName(it) }
-        ?: row.bookRef
-        ?: row.writtenFor?.let { "Serves $it" }
-        ?: if (row.lines == 1) "1 ingredient" else "${row.lines} ingredients"
+        ?: listOfNotNull(
+            // First, so a long site name never hides it: there is some to eat already.
+            row.frozen.takeIf { it > 0 }?.let { "$it in the freezer" },
+            webLink(row.url)?.let { siteName(it) }
+                ?: row.bookRef
+                ?: row.writtenFor?.let { "Serves $it" }
+                ?: if (row.lines == 1) "1 ingredient" else "${row.lines} ingredients",
+        ).joinToString(" · ")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -599,13 +631,15 @@ private fun RecipeDetailSheet(
     onServings: (Int) -> Unit = {},
     collections: List<CollectionRow> = emptyList(),
     onCollections: CollectionActions = CollectionActions(),
+    today: LocalDate = LocalDate.now(),
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        RecipeDetailContent(detail, onAdd, onRemove, notes, onServings, collections, onCollections)
+        RecipeDetailContent(detail, onAdd, onRemove, notes, onServings, collections, onCollections, today)
     }
 }
 
 /** A saved recipe's ingredients, as written, with "Add to list", its page and "Delete recipe". */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecipeDetailContent(
     detail: RecipeDetail,
@@ -616,9 +650,15 @@ fun RecipeDetailContent(
     onServings: (Int) -> Unit = {},
     collections: List<CollectionRow> = emptyList(),
     onCollections: CollectionActions = CollectionActions(),
+    today: LocalDate = LocalDate.now(),
 ) {
     var cooking by rememberSaveable(detail.row.key) { mutableStateOf(false) }
-    if (cooking) CookingView(detail) { cooking = false }
+    var freezing by rememberSaveable(detail.row.key) { mutableStateOf(false) }
+    val freeze: (Int, LocalDate) -> Unit = { n, on -> notes.onFreeze(detail.row, n, on) }
+    if (cooking) CookingView(detail, today, onFreeze = freeze) { cooking = false }
+    if (freezing) {
+        FreezeRecipeDialog(detail.row, portionsToOffer(detail.row.cookingFor, detail.servings), today, freeze) { freezing = false }
+    }
     val open = rememberOpenLink()
     val url = webLink(detail.row.url)
     val row = detail.row
@@ -665,7 +705,11 @@ fun RecipeDetailContent(
         item(key = "buttons") {
             Column {
                 DetailButtons(onAdd, url?.let { { open(it) } }, row = detail.row, onServings = onServings)
-                TextButton(onClick = { cooking = true }, modifier = Modifier.testTag("cook-recipe")) { Text("Cooking view") }
+                FlowRow {
+                    TextButton(onClick = { cooking = true }, modifier = Modifier.testTag("cook-recipe")) { Text("Cooking view") }
+                    TextButton(onClick = { freezing = true }, modifier = Modifier.testTag("freeze-recipe")) { Text(PUT_IN_FREEZER) }
+                }
+                InTheFreezer(detail.row, today)
             }
         }
         // The method, kept from the page when it was imported: there even if the page has gone.

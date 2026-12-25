@@ -12,6 +12,7 @@ fewer modes and one word per idea. The data model is unchanged; every action cal
 
 - Settings is a gear at the top of each; its first row is Walking order (Step AD). Its own screens (Ingredient library, Walking order, Debug, Voice test) have
   a back arrow.
+- The freezer is a snowflake in the Recipes title row, with a back arrow of its own.
 - A share opens the review; the widget and the launcher shortcut open the list.
 - There is no Meals tab, no shopping mode and no food-at-home check. Planned meals are still written for the current
   week (an import plans itself, an edit relinks), so backups and the data rules hold; they have no screen of their own.
@@ -27,6 +28,7 @@ fewer modes and one word per idea. The data model is unchanged; every action cal
 | Delete a saved recipe | **Delete recipe** | Remove from your recipes |
 | The order of saved recipes | **Most used** (the default: added to the list most often, then most lately, then newest saved); **Recently saved**, **Highest rated**, **A–Z**. The sort control shows from 10 recipes | Your usual, Recently added |
 | A saved recipe's card (Step AD) | one compact card: a square thumbnail (its photo cropped, or its art), the title, one status line that never wraps (the site, else "Serves 4"), then **Add to list**, or **✓ On your list** ("twice" when it is there twice) with "− Serves 4 +". "last added 3 days ago" and the stars are on the recipe's page | added today, 12 ingredients, planned 3 times, cooked once, a photo band |
+| Cooked food put away | **Freezer**, **portions** ("4 portions", "Frozen 4 Dec · 3 weeks ago") | Leftovers, stock, use by, best before |
 | A named group of saved recipes | **Collection** ("Batch cooking", "Summer", "Chicken") | Folder, tag, category, cookbook |
 | Something is already at home | **At home** (an unticked review row; staples in Settings start unticked) | Have it, Have some, I have some |
 | Can't get it on this trip | **Can't find it** → *Set aside for this trip*; **Found it** takes it back | Unavailable, Not available today |
@@ -58,6 +60,8 @@ On the review, lines still to go on the list are counted as **N to add** ("4 to 
 | **Edit** (pencil in the title row) › **Delete collection** | Recipes, while one is shown | `saveCollection`; `deleteCollection` (its recipes stay saved; Undo `restoreCollection`) |
 | A chip under **Collections** | A recipe's page, under its rating | `setInCollection`: in or out |
 | **− Cooking for N +** | The cooking view of a recipe that says what it serves | nothing stored: the amounts shown, in the recipe's own words (`LineScaler`). Opens at the size last put on the list, for two weeks after. "As written, for 4" on what isn't changed, the steps included. Never the word "Serves", which changes the list |
+| **Put in the freezer** | A saved recipe's page, and the end of its cooking view | `putInFreezer`: portions and the day; the same thing on the same day is one line. Undo takes back what it added. The shopping list is untouched |
+| **− N portions +** | The freezer (the snowflake on Recipes) | `setPortions` on each press; the last one out removes the line, with Undo |
 | **Can't find it** / **Found it** | The item's sheet | `markUnavailable` / `markAvailable` |
 | Swipe a row away (either way; "Remove" shows under it as it moves), or TalkBack's **Remove** | The list, a row still to buy | `removeUnbought`: only its unbought share comes off; "Removed Carrot", or for a partly bought row "Onion: the rest taken off, what's bought stays"; Undo puts the share back. The way to say "I have this already" after Add to list (Step AD) |
 | **Change store** | List ⋮, only with two or more stores | `ShopStart.change` → active store |
