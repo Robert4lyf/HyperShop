@@ -991,3 +991,11 @@ them, most picks would be "no", and each new one would need Claude.
   - Run here: ktlint, all `:core` tests, the app/data compiles (main, unit and device tests), assembleDebug, the manifest,
     catalogue, parity, sync-model and Monkey C limit checks. Not run: the `:app` and `:data` tests (Maven Central answers
     429 for Robolectric's runtime jar) and the watch compile; CI runs them. Nothing was run on a phone or a watch.
+- [x] [fix] The other option of an "A or B" line brings its own amount: "3 tbsp chipotle in adobo or 1 tsp chipotle paste"
+  kept the 3 tbsp when the paste was chosen. `Alternatives` (`:core`) reads the other side from the line (Claude's note
+  names it without its amount) or the note, and keeps A's amount in the note, so a second swap goes back. One amount for
+  both ("1 lemon or lime") stays. The button shows the name alone; "or 1 tsp dried" is dried thyme; "or to taste" is not
+  an option.
+  - Check: `AlternativesTest` (`:core`), `ReviewRowSheetTest.aSwapTakes…` (`:app`)
+  - Run here: ktlint, all `:core` tests (296), the app's main and unit-test compiles, assembleDebug. The `:app` tests run
+    in CI (429 here, as above).

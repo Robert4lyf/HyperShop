@@ -17,6 +17,7 @@ import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.QtyUnit
+import com.robert4lyf.hypershop.core.parse.Alternatives
 import com.robert4lyf.hypershop.core.parse.ClaudeAlignment
 import com.robert4lyf.hypershop.core.parse.Meaning
 import com.robert4lyf.hypershop.core.report.WrongReport
@@ -252,6 +253,9 @@ class ReviewViewModel(
     private var servings: Int? = null
     private var units = UnitsSetting.METRIC
     private val aisleMoves = mutableMapOf<String, AisleCode>()
+
+    /** The other side of an "A or B" line, with its own amount. */
+    private val alternatives by lazy { Alternatives(c.ruleParser, c.catalog) }
 
     /** Set by every change made here; Cancel asks before discarding it. */
     private var changed = false
@@ -655,7 +659,7 @@ class ReviewViewModel(
         val check = lines.firstOrNull { it.parsed.check && !isChoice(it.parsed) }
         val choice =
             lines.firstNotNullOfOrNull { l ->
-                alternativeOf(l.parsed)?.let { Choice(l.recipeLineId, l.parsed.name, it) }
+                alternatives.nameOf(l.parsed)?.let { Choice(l.recipeLineId, l.parsed.name, it) }
             }
         val name = entry?.name ?: r.target.displayName
         val range =
@@ -1024,7 +1028,7 @@ class ReviewViewModel(
                     l.recipeLineId,
                     l.parsed.raw,
                     summary(l.parsed),
-                    alternativeOf(l.parsed),
+                    alternatives.nameOf(l.parsed),
                     l.parsed.checkReason?.takeIf { l.parsed.check && !isChoice(l.parsed) },
                     amount =
                         l.parsed.quantity?.let { q ->
@@ -1142,16 +1146,12 @@ class ReviewViewModel(
         )
     }
 
-    /** "A or B" swap: the line becomes B, with "or A" in its note. [onKey] gets the row's new key. */
+    /** "A or B" swap: the line becomes B, in B's own amount when the recipe gives one ([Alternatives]). [onKey] gets the row's new key. */
     fun swap(
         lineId: Long,
         onKey: (String) -> Unit = {},
     ) = act {
-        replaceLine(lineId) { p ->
-            val alt = alternativeOf(p) ?: return@replaceLine p
-            // Decided: the line no longer needs checking.
-            p.copy(name = alt.lowercase(), note = "or ${p.name}", unit = p.unit, check = false, checkReason = null)
-        }?.let(onKey)
+        replaceLine(lineId, alternatives::swap)?.let(onKey)
     }
 
     /**
@@ -1182,6 +1182,9 @@ class ReviewViewModel(
         }
         return true
     }
+
+    /** A line flagged only for its choice, which the row shows as two buttons rather than "Check". */
+    private fun isChoice(p: ParsedIngredient): Boolean = p.checkReason?.startsWith("\"A or B\"") == true && alternatives.nameOf(p) != null
 
     private fun aboutTheAmount(reason: String?): Boolean =
         reason != null && listOf("amount", "unit", "count", "range").any { reason.contains(it) }
@@ -1362,13 +1365,6 @@ class ReviewViewModel(
     internal fun currentPreview(): Preview? = preview
 
     companion object {
-        /** B in "A or B": the line's note "or B", when it has one. */
-        fun alternativeOf(p: ParsedIngredient): String? =
-            p.note?.takeIf { it.startsWith("or ") }?.removePrefix("or ")?.trim()?.ifEmpty { null }
-
-        /** A line flagged only for its choice, which the row shows as two buttons rather than "Check". */
-        private fun isChoice(p: ParsedIngredient): Boolean = p.checkReason?.startsWith("\"A or B\"") == true && alternativeOf(p) != null
-
         /**
          * Step AC: every reason a line is flagged ([com.robert4lyf.hypershop.core.parse.RuleParser],
          * [com.robert4lyf.hypershop.core.parse.Uncertainty], Claude's post-processing, [Meaning],

@@ -49,7 +49,7 @@ data class ParsedIngredient(
      * spoons ("2 tbsp (30g)"). It is what the author measured, so it wins over
      * converting; spoons with only an ml alternative stay spoons.
      */
-    private val metricAlt: Pair<Rational, QtyUnit>?
+    internal val metricAlt: Pair<Rational, QtyUnit>?
         get() {
             val u = unit ?: return null
             if (quantity == null || u.dimension == Dimension.COUNT || u in METRIC) return null

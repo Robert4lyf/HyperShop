@@ -115,6 +115,22 @@ class ReviewRowSheetViewModelTest {
     }
 
     @Test
+    fun aSwapTakesTheOtherOptionsOwnAmount() {
+        // "3 tbsp honey or 1 tsp sugar" kept the 3 tbsp when sugar was chosen; choosing honey again gives it back.
+        val (_, vm) = vm("3 tbsp honey or 1 tsp caster sugar")
+        val honey = vm.sheet("cat:honey")!!.lines.single()
+        assertEquals("caster sugar", honey.alternative)
+        vm.swap(honey.id)
+        await(vm.state) { s -> s is ReviewState.Ready && s.ui().row("cat:caster_sugar", or = null) != null }
+        val sugar = vm.sheet("cat:caster_sugar")!!.lines.single()
+        assertEquals("1 tsp", sugar.amount)
+        assertEquals("honey", sugar.alternative)
+        vm.swap(sugar.id)
+        await(vm.state) { s -> s is ReviewState.Ready && s.ui().row("cat:honey", or = null) != null }
+        assertEquals("3 tbsp", vm.sheet("cat:honey")!!.lines.single().amount)
+    }
+
+    @Test
     fun moveAisleJustThisTimeOrAlways() {
         val (c, vm) = vm("2 onions")
         vm.moveAisle("cat:onion", AisleCode.FROZEN, always = false)
