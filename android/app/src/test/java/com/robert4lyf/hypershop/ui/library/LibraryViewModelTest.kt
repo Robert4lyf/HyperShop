@@ -143,4 +143,17 @@ class LibraryViewModelTest {
         runBlocking { vm.save(form.copy(alwaysInStock = true)) }
         assertTrue("cat:paprika" in runBlocking { c.repository.staples() })
     }
+
+    @Test
+    fun aPackNoteInAnotherContainerChangesWhatItIsSoldIn() {
+        val c = TestContainer.create()
+        val vm = LibraryViewModel(c)
+        runBlocking {
+            assertNull(vm.save(vm.form("harissa").copy(packNote = "90 g tube")))
+            assertEquals("tube", c.catalog.byId.getValue("harissa").shoppingUnit)
+            // Another change leaves it alone.
+            assertNull(vm.save(vm.form("harissa").copy(group = "Pastes")))
+            assertEquals("tube", c.catalog.byId.getValue("harissa").shoppingUnit)
+        }
+    }
 }

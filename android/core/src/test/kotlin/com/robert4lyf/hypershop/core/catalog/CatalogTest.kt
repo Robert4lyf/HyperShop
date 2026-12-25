@@ -1,5 +1,6 @@
 package com.robert4lyf.hypershop.core.catalog
 
+import com.robert4lyf.hypershop.core.merge.Display
 import com.robert4lyf.hypershop.core.model.AisleCode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -158,5 +159,14 @@ class CatalogTest {
         }
         assertEquals("chilli", com.robert4lyf.hypershop.core.parse.Normaliser.singularKey("chillies"))
         assertEquals("dried_chilli", com.robert4lyf.hypershop.core.parse.Normaliser(catalog).entry("dried red chillies")?.id)
+    }
+
+    @Test
+    fun aPackNoteAndTheRowNameTheSameContainer() {
+        // Golden syrup said "1 tin" over "680g squeezy bottle".
+        for (e in catalog.entries) {
+            val noted = e.packNote?.let(Display::containerIn) ?: continue
+            assertEquals(e.shoppingUnit, noted, "${e.id}: ${e.packNote}")
+        }
     }
 }

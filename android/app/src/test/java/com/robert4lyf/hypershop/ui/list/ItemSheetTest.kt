@@ -238,6 +238,32 @@ class ItemSheetTest {
     }
 
     @Test
+    fun whatItIsSoldInIsPutRightOnTheForm() {
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) {
+                ItemSheetContent(
+                    SHEET.copy(name = "smoky paste", amount = "10 ml", amountRest = null, soldIn = "tin", filedAs = "harissa"),
+                    ItemSheetActions(onSave = { ch -> events.add("save $ch") }),
+                    initiallyEditing = true,
+                )
+            }
+        }
+        compose.onNodeWithTag("sold-in-kept").assertDoesNotExist()
+        compose.onNodeWithText("Sold in: tin").performScrollTo().performClick()
+        compose.onNodeWithTag("sold-in-jar").performClick()
+        compose.onNodeWithText("Sold in: jar").assertExists()
+        compose.onNodeWithTag("sold-in-kept").assertTextEquals("Kept for next time too, for harissa as well.")
+        compose.onNodeWithTag("save-item").performClick()
+        assertEquals(listOf("save ${ItemChanges(soldIn = "jar")}"), events)
+    }
+
+    @Test
+    fun aRowThatNamesNoContainerIsNotAskedWhatItIsSoldIn() {
+        show()
+        compose.onNodeWithTag("edit-sold-in").assertDoesNotExist()
+    }
+
+    @Test
     fun theSummaryOffersToEditTheNameOrAmount() {
         show(editing = false)
         compose.onNodeWithText("Edit name or amount").performScrollTo().performClick()

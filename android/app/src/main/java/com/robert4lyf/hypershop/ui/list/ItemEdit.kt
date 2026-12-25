@@ -24,8 +24,11 @@ data class ItemChanges(
     val group: String? = null,
     val packChanged: Boolean = false,
     val pack: String? = null,
+    /** What the ingredient is sold in ("jar"), from now on. */
+    val soldIn: String? = null,
 ) {
-    val isEmpty: Boolean get() = name == null && amount == null && aisle == null && !groupChanged && !packChanged
+    val isEmpty: Boolean get() =
+        name == null && amount == null && aisle == null && !groupChanged && !packChanged && soldIn == null
 }
 
 /** The amount field's text: a total the parser reads back, and its unit swapped by a chip. */

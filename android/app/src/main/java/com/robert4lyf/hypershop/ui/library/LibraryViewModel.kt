@@ -222,7 +222,10 @@ class LibraryViewModel(
                 plural = f.plural,
                 synonyms = f.synonyms.split(',', '\n'),
                 aisle = f.aisle.name,
-                shoppingUnit = before?.shoppingUnit.orEmpty(),
+                // "Usually sold as: 90 g jar" says what it comes in too, or the row would go on saying "1 tin".
+                shoppingUnit =
+                    f.packNote.takeIf { it.trim() != before?.packNote.orEmpty() }?.let(Display::containerIn)
+                        ?: before?.shoppingUnit.orEmpty(),
                 displayPolicy = f.policy.name,
                 gramsPerCup = grams,
                 packNote = f.packNote,

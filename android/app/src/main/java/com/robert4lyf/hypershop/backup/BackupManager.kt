@@ -3,6 +3,7 @@ package com.robert4lyf.hypershop.backup
 import android.content.Context
 import android.net.Uri
 import com.robert4lyf.hypershop.catalog.EntryEdit
+import com.robert4lyf.hypershop.catalog.IngredientLibrary
 import com.robert4lyf.hypershop.claude.ClaudeModel
 import com.robert4lyf.hypershop.core.merge.UnitsSetting
 import com.robert4lyf.hypershop.data.BackupData
@@ -322,6 +323,7 @@ class BackupManager(
         val file =
             try {
                 json.decodeFromString(BackupFile.serializer(), text)
+                    .let { it.copy(libraryEdits = IngredientLibrary.withoutSplitNames(it.libraryEdits)) }
             } catch (e: SerializationException) {
                 return Inspection.Broken(listOf("a field is missing or of the wrong kind"))
             } catch (e: IllegalArgumentException) {

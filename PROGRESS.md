@@ -970,3 +970,24 @@ them, most picks would be "no", and each new one would need Claude.
     two ListViewModel tests (Maven Central 429 for Robolectric's runtime jar). Nothing was run on an emulator, a phone
     or a watch.
 
+
+## Fix — "1 tin chipotle paste", whatever it was called (`claude/dreamy-fermat-li4g2o`, from 3d16c12)
+
+- [x] [fix] From the phone: a row went on saying "1 tin" after its name was changed. The container is the catalogue
+  entry's word, not the name's, and "chipotle paste" was only another word for chipotle in adobo (a tin).
+  - Catalogue: `chipotle_paste` (jar) and `instant_coffee` (jar; it was another word for coffee, a pack) are entries of
+    their own, and golden syrup is a bottle (it said "1 tin" over "680g squeezy bottle"). A test holds every entry's
+    container to the one its pack note names. The containers of the two new rows are `agent-estimate`.
+  - A row already on the list moves by the re-key, by the name it was given on its sheet when it has one
+    (`Rekey`), else by the recipe's; a moved row no longer keeps its old entry's name.
+  - "Sold in: tin" on "Edit name or amount", shown when the container is the catalogue's word: picking another keeps it in
+    the ingredient library, for next time too. The amount needed is untouched. In the library, a "Usually sold as" note
+    naming another container changes the row's word as well.
+  - Found on the way: a library edit lost what one of a thing weighs (450 g of onions stopped being three), and an older
+    edit still holding a word the catalogue has since given its own entry would have had its backup refused
+    (`IngredientLibrary.withoutSplitNames`).
+  - Check: `DisplayBuyTest`, `RekeyTest`, `CatalogTest` (`:core`); `ItemSheetTest.whatItIsSoldIn…`,
+    `ListViewModelTest.whatAnItemIsSoldIn…`, `IngredientLibraryTest`, `LibraryViewModelTest.aPackNoteIn…` (`:app`)
+  - Run here: ktlint, all `:core` tests, the app/data compiles (main, unit and device tests), assembleDebug, the manifest,
+    catalogue, parity, sync-model and Monkey C limit checks. Not run: the `:app` and `:data` tests (Maven Central answers
+    429 for Robolectric's runtime jar) and the watch compile; CI runs them. Nothing was run on a phone or a watch.

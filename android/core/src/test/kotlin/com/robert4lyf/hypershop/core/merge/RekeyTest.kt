@@ -59,4 +59,22 @@ class RekeyTest {
             ).first
         assertEquals(2, again.liveItems.size)
     }
+
+    @Test
+    fun aRowRenamedToAWordThatNowHasItsOwnEntryGoesThere() {
+        // From the phone: "chipotle in adobo" renamed "chipotle paste", then one entry for both, sold in a tin.
+        fun tsp(k: Int) = QtyBase.of(Rational.of(k), QtyUnit.TSP, UnitLocale.METRIC)
+        val old = NewItem("cat:chipotle", "chipotle", "chipotle in adobo", "chipotle in adobo", AisleCode.WORLD_FOODS)
+        val renamed = ShoppingList().manualAdd(old, tsp(2), null, 1).first.let { it.renamed(it.liveItems.single().id, "Chipotle paste")!! }
+        val item = Rekey.rekey(renamed, Normaliser()).list.liveItems.single()
+        assertEquals("cat:chipotle_paste" to "chipotle paste", item.mergeKey to item.displayName)
+        // Not renamed, but the recipe said paste: it moves too, and no longer goes by the old entry's name.
+        val said = ShoppingList().manualAdd(old.copy(normName = "chipotle paste"), tsp(2), null, 1).first
+        val moved = Rekey.rekey(said, Normaliser()).list.liveItems.single()
+        assertEquals("cat:chipotle_paste" to "chipotle paste", moved.mergeKey to moved.displayName)
+        // Chipotle in adobo itself stays, whatever else it is called.
+        val own = ShoppingList().manualAdd(old, tsp(2), null, 1).first.let { it.renamed(it.liveItems.single().id, "smoky chipotles")!! }
+        val kept = Rekey.rekey(own, Normaliser()).list.liveItems.single()
+        assertEquals("cat:chipotle" to "smoky chipotles", kept.mergeKey to kept.displayName)
+    }
 }

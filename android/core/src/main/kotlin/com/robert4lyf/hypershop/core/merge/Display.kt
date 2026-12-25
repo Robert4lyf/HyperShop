@@ -72,6 +72,8 @@ object Display {
         val need: String?,
         /** "1 punnet cherry tomatoes": after a container the name is plural. */
         val pluralName: Boolean = false,
+        /** The container when it is the catalogue's word ("tin"), not the recipe's or the shopper's own count of them. */
+        val container: String? = null,
     )
 
     /**
@@ -170,7 +172,7 @@ object Display {
                     countIn(parts, entry) ?: fallback ?: return null
                 }
             val word = if (n > Rational.ONE) pluralOf(unit) else unit
-            return Buy("${fraction(n)} $word", n, false, asWritten?.let { "$it needed" }, pluralName = true)
+            return Buy("${fraction(n)} $word", n, false, asWritten?.let { "$it needed" }, pluralName = true, container = unit)
         }
         return null
     }
@@ -264,7 +266,14 @@ object Display {
 
     private const val CLOVES_A_BULB = 10L
     private val EACH_UNITS = setOf("each", "head", "piece", "loaf", "ball")
-    private val CONTAINERS = setOf("jar", "bottle", "pot", "carton", "tub", "pack", "bag", "box", "punnet", "bunch", "tube", "tin")
+
+    /** What a thing can be sold in, as the item sheet offers them. */
+    val CONTAINERS = listOf("tin", "jar", "bottle", "tube", "pot", "tub", "carton", "pack", "bag", "box", "punnet", "bunch")
+
+    /** The container a pack note names ("1 × 90 g jar" is a jar), or null. */
+    fun containerIn(note: String): String? = WORD.findAll(note.lowercase()).map { it.value }.firstOrNull { it in CONTAINERS }
+
+    private val WORD = Regex("[a-z]+")
     private val COUNTED_CONTAINERS = setOf(QtyUnit.BUNCH, QtyUnit.TIN, QtyUnit.JAR, QtyUnit.PACKET, QtyUnit.SPRIG)
     private val PACK_SIZE = Regex("""(\d+(?:\.\d+)?)\s*(kg|g|ml|l)\b""", RegexOption.IGNORE_CASE)
 

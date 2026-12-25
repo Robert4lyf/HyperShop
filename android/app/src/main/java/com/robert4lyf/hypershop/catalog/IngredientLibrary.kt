@@ -225,7 +225,7 @@ class IngredientLibrary(
                 return emptyMap()
             }
         return try {
-            json.decodeFromString(ListSerializer(EntryEdit.serializer()), text).associateBy { it.id }
+            withoutSplitNames(json.decodeFromString(ListSerializer(EntryEdit.serializer()), text), base).associateBy { it.id }
         } catch (e: SerializationException) {
             // Kept aside rather than overwritten by the next save, so the edits aren't lost without a trace.
             val kept = File(file.parentFile, file.name + ".corrupt")
@@ -236,7 +236,10 @@ class IngredientLibrary(
     }
 
     private fun apply(edits: Map<String, EntryEdit>) {
-        val entries = base.entries.map { edits[it.id]?.toEntry() ?: it } + edits.values.filter { !isBundled(it.id) }.map { it.toEntry() }
+        // What one weighs is not on the form, so an edit doesn't hold it: the bundled weight still counts 450 g of onions.
+        val entries =
+            base.entries.map { edits[it.id]?.toEntry()?.copy(gramsEach = it.gramsEach) ?: it } +
+                edits.values.filter { !isBundled(it.id) }.map { it.toEntry() }
         catalog.replace(versionFor(edits), entries)
     }
 
@@ -253,5 +256,22 @@ class IngredientLibrary(
         var n = 2
         while (catalog.byId.containsKey(id) || id in _edits.value) id = "user_${slug}_${n++}"
         return id
+    }
+
+    companion object {
+        /**
+         * An edit holds every other word its ingredient had when it was made. One the catalogue has since given an
+         * entry of its own ("chipotle paste", once chipotle in adobo's) is dropped from the edit: a word belongs to one
+         * ingredient, and a backup holding both would be refused.
+         */
+        fun withoutSplitNames(
+            edits: List<EntryEdit>,
+            base: Catalog = CatalogLoader.default,
+        ): List<EntryEdit> {
+            val ids = edits.map { it.id }.toSet()
+            return edits.map { e ->
+                e.copy(synonyms = e.synonyms.filter { n -> base.lookup(n).let { it == null || it.id == e.id || it.id in ids } })
+            }
+        }
     }
 }

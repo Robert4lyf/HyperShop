@@ -1487,7 +1487,7 @@ class ListRepository(
             val meta = dao.meta()!!
             if (meta.catalogVersion == snap.version) return@withTransaction false
             val old = load()
-            val r = Rekey.rekey(old, Normaliser(snap))
+            val r = Rekey.rekey(old, Normaliser(snap), snap)
             // Every live item: a row's text can change with the catalogue (pack sizes,
             // densities) even when its key doesn't.
             persist(old, r.list.catalogueChanged())
