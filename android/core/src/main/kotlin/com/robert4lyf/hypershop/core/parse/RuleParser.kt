@@ -821,7 +821,7 @@ class RuleParser(
     }
 
     /** A unit starting at token [at], and how many tokens it spans. Handles "fl oz" and R2.1. */
-    private fun unitAt(
+    internal fun unitAt(
         toks: List<Token>,
         at: Int,
     ): Pair<QtyUnit, Int>? {

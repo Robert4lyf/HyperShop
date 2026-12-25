@@ -320,11 +320,12 @@ data class LineCount(
     val n: Int,
 )
 
-/** A query's row, not a table: how many meals a saved recipe has been planned as, and the latest one's time. */
+/** A query's row, not a table: how many meals a saved recipe has been planned as, and the latest one's time and servings. */
 data class KeyUse(
     val key: String,
     val n: Int,
     val lastAt: Long,
+    val servings: Int?,
 )
 
 /**

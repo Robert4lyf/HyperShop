@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -273,6 +274,40 @@ class RecipesScreenTest {
         compose.onNodeWithTag("cooking-view").captureRoboImage(Shots.path("cooking-view-light.png"))
         compose.onNodeWithText("Back to recipe").performClick()
         compose.onNodeWithTag("cooking-view").assertDoesNotExist()
+    }
+
+    @Test
+    fun cookingViewShowsTheAmountsForTheSizeShoppedFor() {
+        val row = DETAIL.row.copy(cookingFor = 8, method = listOf("Add 500ml water and simmer for 25 minutes."))
+        val sections = listOf(null to DETAIL.sections[0].second + "2 tbsp oil, for frying") + DETAIL.sections[1]
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) { RecipeDetailContent(DETAIL.copy(row = row, sections = sections), onAdd = {}) }
+        }
+        compose.onNodeWithTag("cook-recipe").performClick()
+        val view = hasAnyAncestor(hasTestTag("cooking-view"))
+        compose.onNode(hasText("Cooking for 8", substring = true) and view).assertExists()
+        for (line in listOf("Ingredients for 8", "400g red lentils", "2 onions, finely chopped", "4 garlic cloves", "2 tsp turmeric")) {
+            compose.onNode(hasText(line) and view).assertExists()
+        }
+        // The list doesn't scale it either: it says it is still the recipe's amount. So do the steps.
+        compose.onNode(hasText("2 tbsp oil, for frying") and hasText("As written, for 4") and view).assertExists()
+        compose.onNodeWithTag("cooking-view").captureRoboImage(Shots.path("cooking-view-scaled-light.png"))
+        compose.onNode(hasScrollToNodeAction() and view).performScrollToNode(hasTestTag("method-note"))
+        compose.onNodeWithTag("method-note").assertTextContains("for 4", substring = true)
+        // Back to the recipe's own size: its own words, and nothing to explain.
+        repeat(4) { compose.onNodeWithTag("cooking-for-fewer").performClick() }
+        compose.onNodeWithTag("method-note").assertDoesNotExist()
+        compose.onNode(hasScrollToNodeAction() and view).performScrollToNode(hasText("Ingredients as saved"))
+        compose.onNode(hasText("200g red lentils") and view).assertExists()
+        compose.onNode(hasText("As written, for 4") and view).assertDoesNotExist()
+    }
+
+    @Test
+    fun cookingViewHasNoSizeToChangeWhenTheRecipeDoesNotSayWhatItServes() {
+        compose.setContent { HyperShopTheme(dynamicColor = false) { RecipeDetailContent(DETAIL.copy(servings = null), onAdd = {}) } }
+        compose.onNodeWithTag("cook-recipe").performClick()
+        compose.onNodeWithTag("cooking-for").assertDoesNotExist()
+        compose.onNode(hasText("200g red lentils") and hasAnyAncestor(hasTestTag("cooking-view"))).assertExists()
     }
 
     @Test

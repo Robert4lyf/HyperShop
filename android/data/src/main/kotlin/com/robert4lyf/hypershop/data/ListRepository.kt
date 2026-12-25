@@ -66,10 +66,11 @@ data class RecipeCollection(
     val chosen: Map<String, Boolean> = emptyMap(),
 )
 
-/** How many times a saved recipe has gone on the list, and when it last did. */
+/** How many times a saved recipe has gone on the list, when it last did, and for how many (null: it doesn't say). */
 data class AddedToList(
     val times: Int,
     val lastAt: Long,
+    val servings: Int? = null,
 )
 
 /** A hand add ([ListRepository.addByHand]): its item, its contribution, the item's aisle, and whether it was there. */
@@ -784,7 +785,7 @@ class ListRepository(
 
     /** Step AA: per saved recipe, how many times it has gone on the list and when it last did (see [ListDao.observeMealUse]). */
     fun observeAddedToList(): Flow<Map<String, AddedToList>> =
-        dao.observeMealUse().map { rows -> rows.associate { it.key to AddedToList(it.n, it.lastAt) } }
+        dao.observeMealUse().map { rows -> rows.associate { it.key to AddedToList(it.n, it.lastAt, it.servings) } }
 
     /** Every recipe that has been on the list (its latest copy), the one added longest ago first. */
     fun observeLibrary(): Flow<List<LibraryRecipe>> =

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,21 +21,33 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.robert4lyf.hypershop.core.model.Rational
+import com.robert4lyf.hypershop.core.parse.LineScaler
+import com.robert4lyf.hypershop.ui.common.ServingsStepper
 import com.robert4lyf.hypershop.ui.common.rememberOpenLink
 import com.robert4lyf.hypershop.ui.common.webLink
 
 /**
- * Saved text only: the ingredients as saved and your notes, with serving context and the original recipe a tap away.
- * It says so, since no method is kept; nothing is generated in its place.
+ * Saved text only: the ingredients, the method and your notes, with the original recipe a tap away; nothing is generated.
+ *
+ * "Cooking for N" changes the amounts shown and nothing else: not the list, not the recipe. It opens at the size last
+ * shopped for ([LibraryRow.cookingFor]). A line [LineScaler] can't be sure of stays as written and says so, and so do the
+ * steps, whose amounts are never touched.
  */
 @Composable
 internal fun CookingView(
@@ -55,11 +68,35 @@ internal fun CookingView(
             }
         }
         val open = rememberOpenLink()
+        val written = detail.servings?.takeIf { it > 0 }
+        var people by rememberSaveable(detail.row.key) { mutableStateOf(detail.row.cookingFor ?: written ?: 0) }
+        val by = if (written == null) Rational.ONE else Rational.of(people.toLong(), written.toLong())
+        val scaled = by != Rational.ONE
+        val scaler = remember { LineScaler() }
+        val sections = remember(detail.sections, by) { detail.sections.map { (h, lines) -> h to lines.map { scaler.scale(it, by) } } }
         Surface(Modifier.fillMaxSize().testTag("cooking-view"), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
                 TextButton(onClick = onClose) { Text("Back to recipe") }
                 Text(detail.row.title, style = MaterialTheme.typography.headlineMedium)
-                Text(detail.servings?.let { "Saved recipe · serves $it" } ?: "Saved recipe · servings not recorded")
+                Text(
+                    when {
+                        written == null -> "Saved recipe · servings not recorded"
+                        scaled -> "The recipe is written for $written"
+                        else -> "Saved recipe · serves $written"
+                    },
+                )
+                if (written != null) {
+                    ServingsStepper(
+                        people,
+                        onChange = { people = it },
+                        tag = "cooking-for",
+                        // In line with the text: the button's own padding hangs outside.
+                        modifier = Modifier.offset(x = (-12).dp),
+                        label = { "Cooking for $it" },
+                        fewer = "Cook for fewer",
+                        more = "Cook for more",
+                    )
+                }
                 val url = webLink(detail.row.url)
                 url?.let {
                     FilledTonalButton(
@@ -72,12 +109,30 @@ internal fun CookingView(
                     }
                 }
                 LazyColumn(contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    item { Text("Ingredients as saved", style = MaterialTheme.typography.titleLarge) }
-                    detail.sections.forEachIndexed { index, (heading, lines) ->
-                        heading?.let { item(key = "h-$index") { Text(it, style = MaterialTheme.typography.titleMedium) } }
-                        items(lines) { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                    item {
+                        Text(if (scaled) "Ingredients for $people" else "Ingredients as saved", style = MaterialTheme.typography.titleLarge)
                     }
-                    methodSteps(detail.row.method, large = true)
+                    sections.forEachIndexed { index, (heading, lines) ->
+                        heading?.let { item(key = "h-$index") { Text(it, style = MaterialTheme.typography.titleMedium) } }
+                        items(lines) { line ->
+                            // One thing to hear: the line, and that its amount is not for this many.
+                            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                                Text(line.text, style = MaterialTheme.typography.bodyLarge)
+                                if (line.asWritten) {
+                                    Text(
+                                        "As written, for $written",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    methodSteps(
+                        detail.row.method,
+                        large = true,
+                        note = if (scaled) "As written, for $written: amounts in the steps haven't changed" else null,
+                    )
                     item {
                         Text("Your cooking notes", style = MaterialTheme.typography.titleLarge)
                         Text(

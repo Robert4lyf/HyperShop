@@ -115,6 +115,8 @@ data class LibraryRow(
     val servings: Int? = null,
     /** How many times it is on the list now (a share added again makes two). */
     val listCount: Int = 0,
+    /** What it was last shopped for, while that is likely what is being cooked; null: the recipe's own servings. */
+    val cookingFor: Int? = null,
 ) {
     val facts get() = RecipeFacts(key, title, lastAddedAt, rating, timesAdded, lastAddedToList)
 }
@@ -228,6 +230,7 @@ class RecipesViewModel(
                         // On the list more than once: the stepper shows and changes the latest (AA.1).
                         servings = live[it.key]?.maxByOrNull { u -> u.useId }?.servings,
                         listCount = live[it.key]?.size ?: 0,
+                        cookingFor = added[it.key]?.takeIf { a -> c.clock() - a.lastAt < COOKED_WITHIN_MS }?.servings,
                     )
                 }
             val collections = groups.map { collectionRow(it, lib) }
@@ -688,6 +691,9 @@ class RecipesViewModel(
         ingredients: String,
     ) = viewModelScope.launch { newRecipe.manual(title, servings, ingredients)?.let { reviews.send(it) } }
 }
+
+/** How long after a recipe went on the list its cooking view still opens at the size it was shopped for: two weeks. */
+private const val COOKED_WITHIN_MS = 14 * 24 * 60 * 60 * 1000L
 
 /** How long after an add its card may still show "Add to list": taps in that time are the same tap. */
 private const val ADD_GUARD_MS = 800L

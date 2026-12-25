@@ -156,6 +156,28 @@ class RecipesViewModelTest {
     }
 
     @Test
+    fun theSizeShoppedForOutlivesTheShopForAFortnight() {
+        val now = java.util.concurrent.atomic.AtomicLong(1_763_510_400_000)
+        val c = TestContainer.create(clock = { now.incrementAndGet() })
+        c.add(*CHILLI)
+        val first = RecipesViewModel(c).shown()
+        val row = await(first.ui) { it.library.singleOrNull()?.servings != null }.library.single()
+        first.setServings(row, 12)
+        await(first.ui) { it.library.single().cookingFor == 12 }
+        runBlocking {
+            for (i in c.repository.snapshot().liveItems) c.repository.tick(i.id)
+            c.repository.finishShopping()
+        }
+        // Off the list, and still being cooked: for twelve.
+        val shopped = await(first.ui) { !it.library.single().onList }.library.single()
+        assertEquals(null, shopped.servings)
+        assertEquals(12, shopped.cookingFor)
+        // Weeks later it is a recipe for four again.
+        now.addAndGet(15L * 24 * 60 * 60 * 1000)
+        assertEquals(null, await(RecipesViewModel(c).shown().ui) { it.library.isNotEmpty() }.library.single().cookingFor)
+    }
+
+    @Test
     fun onTheListTheCardsServingsRescaleItAndRemoveFromListKeepsWhatWasBought() {
         // Step AA: the card's "− Serves N +" and its menu's "Remove from list", through Planner and removeFromList.
         val c = TestContainer.create()
@@ -169,6 +191,8 @@ class RecipesViewModelTest {
         vm.setServings(row, row.servings!! * 2)
         await(vm.ui) { it.library.single().servings == row.servings * 2 }
         assertEquals(row.servings * 2, runBlocking { c.repository.snapshot() }.uses[use.useId]!!.servings)
+        // The cooking view opens at the size shopped for.
+        assertEquals(row.servings * 2, vm.ui.value.library.single().cookingFor)
         // One item bought, then Remove from list: the purchase stays, the rest goes; Undo puts the rest back.
         val bought = runBlocking { c.repository.snapshot() }.liveItems.first().id
         runBlocking { c.repository.tick(bought) }

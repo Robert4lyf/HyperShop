@@ -23,7 +23,8 @@ import androidx.compose.ui.semantics.semantics
 /**
  * Step AA: "− Serves N +" for a recipe on the list, wherever it shows. Each press is written at once ([onChange],
  * `Planner.setUseServings`: what was bought stays bought); the number counts from the last press, so quick presses
- * add up before the list has caught up.
+ * add up before the list has caught up. The cooking view's "Cooking for N" and a freezer's "N portions" are the same
+ * control with their own [label], [fewer] and [more]: neither touches the list.
  */
 @Composable
 fun ServingsStepper(
@@ -31,6 +32,11 @@ fun ServingsStepper(
     onChange: (Int) -> Unit,
     tag: String,
     modifier: Modifier = Modifier,
+    label: (Int) -> String = { "Serves $it" },
+    fewer: String = "Fewer servings",
+    more: String = "More servings",
+    /** The least it goes down to. */
+    least: Int = 1,
 ) {
     var n by remember(servings) { mutableIntStateOf(servings) }
     // One node of its own (read as "Serves 4" with its two buttons), not merged into a clickable card around it.
@@ -40,11 +46,11 @@ fun ServingsStepper(
                 n -= 1
                 onChange(n)
             },
-            enabled = n > 1,
+            enabled = n > least,
             modifier = Modifier.testTag("$tag-fewer"),
-        ) { Icon(Icons.Rounded.Remove, contentDescription = "Fewer servings") }
+        ) { Icon(Icons.Rounded.Remove, contentDescription = fewer) }
         Text(
-            "Serves $n",
+            label(n),
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
@@ -55,7 +61,7 @@ fun ServingsStepper(
             },
             enabled = n < MAX_SERVINGS,
             modifier = Modifier.testTag("$tag-more"),
-        ) { Icon(Icons.Rounded.Add, contentDescription = "More servings") }
+        ) { Icon(Icons.Rounded.Add, contentDescription = more) }
     }
 }
 

@@ -500,9 +500,9 @@ interface ListDao {
     /**
      * How many meals each saved recipe has been planned as (every week kept), and when the latest was. Since Step Z
      * every Add to list (and every import added to the list) plans one, so this is how often and how lately it went on
-     * the list.
+     * the list. [KeyUse.servings] is the latest meal's: beside a MAX, SQLite reads a bare column from the row that has it.
      */
-    @Query("SELECT libraryKey AS `key`, COUNT(*) AS n, MAX(addedAt) AS lastAt FROM PlannedMeal GROUP BY libraryKey")
+    @Query("SELECT libraryKey AS `key`, COUNT(*) AS n, MAX(addedAt) AS lastAt, servings FROM PlannedMeal GROUP BY libraryKey")
     fun observeMealUse(): Flow<List<KeyUse>>
 
     @Query("SELECT * FROM PlannedMeal WHERE id = :id")
