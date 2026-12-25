@@ -68,6 +68,7 @@ import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.di.ShareOutcome
 import com.robert4lyf.hypershop.di.Startup
 import com.robert4lyf.hypershop.ui.common.UiMessage
+import com.robert4lyf.hypershop.ui.freezer.FreezerRoute
 import com.robert4lyf.hypershop.ui.library.LibraryRoute
 import com.robert4lyf.hypershop.ui.list.ListRoute
 import com.robert4lyf.hypershop.ui.list.show
@@ -92,6 +93,7 @@ object Routes {
     const val DEBUG = "debug"
     const val LIBRARY = "library"
     const val AISLES = "aisles"
+    const val FREEZER = "freezer"
     const val VOICE_TEST = "voice-test"
 
     fun review(job: Long) = "review/$job"
@@ -305,8 +307,10 @@ private fun AppShell(
                             container,
                             snackbar,
                             onReview = openReview,
+                            onFreezer = { nav.navigate(Routes.FREEZER) { launchSingleTop = true } },
                         )
                     }
+                    composable(Routes.FREEZER) { FreezerRoute(container, snackbar, onBack = { nav.popBackStack() }) }
                     composable(Routes.SETTINGS) {
                         SettingsRoute(
                             container,

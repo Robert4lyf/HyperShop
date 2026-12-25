@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -46,6 +47,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDate
 
 private val USES =
     RecipesUi(
@@ -273,6 +275,86 @@ class RecipesScreenTest {
         compose.onNodeWithTag("cooking-view").captureRoboImage(Shots.path("cooking-view-light.png"))
         compose.onNodeWithText("Back to recipe").performClick()
         compose.onNodeWithTag("cooking-view").assertDoesNotExist()
+    }
+
+    @Test
+    fun cookingViewShowsTheAmountsForTheSizeShoppedFor() {
+        val row = DETAIL.row.copy(cookingFor = 8, method = listOf("Add 500ml water and simmer for 25 minutes."))
+        val sections = listOf(null to DETAIL.sections[0].second + "2 tbsp oil, for frying") + DETAIL.sections[1]
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) { RecipeDetailContent(DETAIL.copy(row = row, sections = sections), onAdd = {}) }
+        }
+        compose.onNodeWithTag("cook-recipe").performClick()
+        val view = hasAnyAncestor(hasTestTag("cooking-view"))
+        compose.onNode(hasText("Cooking for 8", substring = true) and view).assertExists()
+        for (line in listOf("Ingredients for 8", "400g red lentils", "2 onions, finely chopped", "4 garlic cloves", "2 tsp turmeric")) {
+            compose.onNode(hasText(line) and view).assertExists()
+        }
+        // The list doesn't scale it either: it says it is still the recipe's amount. So do the steps.
+        compose.onNode(hasText("2 tbsp oil, for frying") and hasText("As written, for 4") and view).assertExists()
+        compose.onNodeWithTag("cooking-view").captureRoboImage(Shots.path("cooking-view-scaled-light.png"))
+        compose.onNode(hasScrollToNodeAction() and view).performScrollToNode(hasTestTag("method-note"))
+        compose.onNodeWithTag("method-note").assertTextContains("for 4", substring = true)
+        // Back to the recipe's own size: its own words, and nothing to explain.
+        repeat(4) { compose.onNodeWithTag("cooking-for-fewer").performClick() }
+        compose.onNodeWithTag("method-note").assertDoesNotExist()
+        compose.onNode(hasScrollToNodeAction() and view).performScrollToNode(hasText("Ingredients as saved"))
+        compose.onNode(hasText("200g red lentils") and view).assertExists()
+        compose.onNode(hasText("As written, for 4") and view).assertDoesNotExist()
+    }
+
+    @Test
+    fun aRecipePutsItsPortionsInTheFreezerFromItsPageAndAfterCooking() {
+        val today = LocalDate.of(2026, 12, 25)
+        val row = DETAIL.row.copy(cookingFor = 8, frozen = 3, frozenOn = LocalDate.of(2026, 12, 4))
+        val put = mutableListOf<String>()
+        val notes = RecipeNoteActions(onFreeze = { r, n, on -> put += "${r.key} $n $on" })
+        var detail by mutableStateOf(DETAIL.copy(row = row))
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) { RecipeDetailContent(detail, onAdd = {}, notes = notes, today = today) }
+        }
+        compose.onNodeWithTag("in-the-freezer").assertExists()
+        compose.onNodeWithText("3 portions in the freezer · Frozen 4 Dec · 3 weeks ago").assertExists()
+        compose.onRoot().captureRoboImage(Shots.path("recipe-in-freezer-light.png"))
+        detail = detail.copy(row = row.copy(frozenSince = true))
+        compose.onNodeWithText("3 portions in the freezer · Oldest frozen 4 Dec · 3 weeks ago").assertExists()
+        // Eight shopped for, a recipe for four: four to put away.
+        compose.onNodeWithTag("freeze-recipe").performClick()
+        compose.onNodeWithTag("freezer-save").performClick()
+        // Two more cooked than that, from the cooking view.
+        compose.onNodeWithTag("cook-recipe").performClick()
+        repeat(2) { compose.onNodeWithTag("cooking-for-more").performClick() }
+        compose.onNode(hasScrollToNodeAction() and hasAnyAncestor(hasTestTag("cooking-view")))
+            .performScrollToNode(hasTestTag("cooking-freeze"))
+        compose.onNodeWithTag("cooking-freeze").performClick()
+        compose.onNodeWithTag("freezer-save").performClick()
+        assertEquals(listOf("r:9 4 $today", "r:9 6 $today"), put)
+    }
+
+    @Test
+    fun theCardSaysWhatIsInTheFreezerAndTheTabOpensIt() {
+        val row = DETAIL.row.copy(url = "https://www.bbcgoodfood.com/recipes/dal", frozen = 3)
+        assertEquals("3 in the freezer · bbcgoodfood.com", statusLine(row))
+        assertEquals("bbcgoodfood.com", statusLine(row.copy(frozen = 0)))
+        assertEquals("Uses 2 of 2", statusLine(row.copy(uses = "2 of 2")))
+        var opened = 0
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) {
+                val ui = RecipesUi(loaded = true, library = listOf(row), savedCount = 1)
+                RecipesScreen(ui, library = LibraryActions(onFreezer = { opened++ }))
+            }
+        }
+        compose.onNodeWithText("3 in the freezer · bbcgoodfood.com").assertExists()
+        compose.onNodeWithTag("freezer").performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun cookingViewHasNoSizeToChangeWhenTheRecipeDoesNotSayWhatItServes() {
+        compose.setContent { HyperShopTheme(dynamicColor = false) { RecipeDetailContent(DETAIL.copy(servings = null), onAdd = {}) } }
+        compose.onNodeWithTag("cook-recipe").performClick()
+        compose.onNodeWithTag("cooking-for").assertDoesNotExist()
+        compose.onNode(hasText("200g red lentils") and hasAnyAncestor(hasTestTag("cooking-view"))).assertExists()
     }
 
     @Test

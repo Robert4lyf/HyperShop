@@ -1022,3 +1022,38 @@ The owner's idea: group saved recipes by ingredient, season, how well they batch
     builds and manifests, and the catalogue, parity, golden, sync-model and Monkey C limit checks. Robolectric's runtimes
     came from Google's mirror of Maven Central (an init script outside the repo; Central itself still answers 429). Not
     run here: the emulator scenarios and the watch compile (CI), and anything on a phone.
+
+## Feature — batch cooking: amounts for the size shopped for, and a freezer (`claude/dreamy-fermat-li4g2o`, from a7a4a68)
+
+The two ideas the owner picked from the batch-cooking discussion. (Not built, on purpose: a combined cooking timeline
+written by Claude, and guesses at what freezes well or when to use it by.)
+
+- [x] [cooking] The cooking view has "− Cooking for N +", and its ingredients are the recipe's own words with the amounts
+  for N — check: `LineScalerTest` (`:core`), `RecipesViewModelTest.theSizeShoppedForOutlivesTheShopForAFortnight`,
+  `RecipesScreenTest.cookingViewShowsTheAmountsForTheSizeShoppedFor` (`:app`)
+  - It opens at the size the recipe last went on the list for, for two weeks after (the plan keeps the servings when the
+    trip is over), else at the recipe's own. It changes what is shown and nothing else: not the list, not the recipe.
+  - `LineScaler` rewrites every amount on a line ("400g/14oz", "3 tbsp … or 1 tsp …", "(from 1 lemon)") and leaves sizes
+    ("2 x 400g tins", "250g each", "2cm cubes", "93% lean"). The result is read back by `RuleParser` and must be exactly
+    the old amount times the factor; otherwise the line stays and says "As written, for 4". So do the lines the list never
+    scales ("for frying", "to taste"), and the steps: their amounts are never touched, and a note says so.
+  - Tried on the lines of the page fixtures, golden and evaluation data (830): of those with an amount, about 96% are
+    rewritten and the rest say they are as written. Every rewrite of a line with a second number in it was read by hand;
+    the mistakes found ("4 (6-oz.) fillets" doubling the 6, "250g/8oz each" half changed) are tests now.
+- [x] [freezer] The freezer: portions of a saved recipe, or of anything typed, and the day they were frozen — check:
+  `FreezerTest` (`:data`), `FreezerScreenTest`, `FreezerRouteTest`,
+  `RecipesScreenTest.aRecipePutsItsPortionsInTheFreezerFromItsPageAndAfterCooking` (`:app`)
+  - Its own screen, from a snowflake in the Recipes title row: oldest first, "Frozen 4 Dec · 3 weeks ago", "− 4 portions +".
+    The last one out takes the line with it, with Undo. + adds something typed; a saved recipe's title is that recipe.
+  - "Put in the freezer" on a recipe's page and at the end of its cooking view. It offers what was cooked beyond the
+    recipe's own servings (8 of a recipe for 4: 4). The page and the card say what is in there.
+  - It says when a thing was frozen, never when to use it by or what freezes well: the app doesn't know.
+  - It is not the list and not stock: nothing in it counts as "in stock" on a review.
+  - `:data`: schema v19, `FreezerEntry` (`MIGRATION_18_19`, one new table). No rev moves. A recipe's portions follow its
+    title and stay when it is deleted, under its last one. In backups, and checked on the way in; a file from before
+    restores with none.
+  - A message now stays clear of this screen's + (`Modifier.liftsMessages`, taken out of `BottomActionBar`).
+  - Run here, for both: ktlint, every unit test of every module (1,078; the 3 live Claude checks skipped), the debug and
+    release builds and manifests, and the catalogue, parity, golden, sync-model and Monkey C limit checks (Robolectric's
+    runtimes from Google's mirror, as above). Not run here: the emulator scenarios and the watch compile (CI), and
+    anything on a phone.

@@ -500,9 +500,9 @@ interface ListDao {
     /**
      * How many meals each saved recipe has been planned as (every week kept), and when the latest was. Since Step Z
      * every Add to list (and every import added to the list) plans one, so this is how often and how lately it went on
-     * the list.
+     * the list. [KeyUse.servings] is the latest meal's: beside a MAX, SQLite reads a bare column from the row that has it.
      */
-    @Query("SELECT libraryKey AS `key`, COUNT(*) AS n, MAX(addedAt) AS lastAt FROM PlannedMeal GROUP BY libraryKey")
+    @Query("SELECT libraryKey AS `key`, COUNT(*) AS n, MAX(addedAt) AS lastAt, servings FROM PlannedMeal GROUP BY libraryKey")
     fun observeMealUse(): Flow<List<KeyUse>>
 
     @Query("SELECT * FROM PlannedMeal WHERE id = :id")
@@ -602,6 +602,31 @@ interface ListDao {
 
     @Query("DELETE FROM RecipeNote")
     suspend fun clearRecipeNotes()
+
+    // ---- the freezer --------------------------------------------------------------
+    @Query("SELECT * FROM FreezerEntry ORDER BY frozenOn, id")
+    fun observeFreezer(): Flow<List<FreezerEntryEntity>>
+
+    @Query("SELECT * FROM FreezerEntry ORDER BY frozenOn, id")
+    suspend fun freezer(): List<FreezerEntryEntity>
+
+    @Upsert
+    suspend fun putFreezerEntry(e: FreezerEntryEntity): Long
+
+    @Insert
+    suspend fun insertFreezer(rows: List<FreezerEntryEntity>)
+
+    @Query("UPDATE FreezerEntry SET name = :name WHERE libraryKey = :key AND :name != ''")
+    suspend fun nameFrozen(
+        key: String,
+        name: String,
+    )
+
+    @Query("DELETE FROM FreezerEntry WHERE id = :id")
+    suspend fun deleteFreezerEntry(id: Long)
+
+    @Query("DELETE FROM FreezerEntry")
+    suspend fun clearFreezer()
 
     // ---- collections of saved recipes ------------------------------------------
     @Transaction

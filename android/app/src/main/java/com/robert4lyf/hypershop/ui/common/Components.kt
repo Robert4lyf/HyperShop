@@ -303,6 +303,23 @@ fun EmptyHero(
 }
 
 /**
+ * Step AA: the snackbar sits above this while it shows ([SnackbarLift]). Step AB: by how far its top is from the window's
+ * bottom, not only its height: a bar the keyboard lifts (the review's) or one above the tab bar (the list's) both say
+ * where a message must start. One at a time: a screen's pinned bar, or its + button where it is pressed again and again.
+ */
+@Composable
+fun Modifier.liftsMessages(): Modifier {
+    val lift = LocalSnackbarLift.current
+    val density = LocalDensity.current
+    val me = remember { Any() }
+    DisposableEffect(lift) { onDispose { lift.release(me) } }
+    return onGloballyPositioned {
+        val fromBottom = it.findRootCoordinates().size.height - it.boundsInRoot().top
+        lift.claim(me, with(density) { fromBottom.toDp() })
+    }
+}
+
+/**
  * A raised bar pinned to the bottom of a screen, for its main action. It draws
  * down to the screen edge and pads its content for the navigation bar, so the
  * screen using it must not be padded for that inset as well. A screen that
@@ -314,20 +331,8 @@ fun BottomActionBar(
     navigationBarInset: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
-    // Step AA: the snackbar sits above this bar while it shows (SnackbarLift).
-    val lift = LocalSnackbarLift.current
-    val density = LocalDensity.current
-    val me = remember { Any() }
-    DisposableEffect(lift) { onDispose { lift.release(me) } }
     Surface(
-        // Step AB: how far the bar's top is from the window's bottom, not only its height: a bar the keyboard lifts
-        // (the review's) or one above the tab bar (the list's) both say where a message must start.
-        modifier
-            .fillMaxWidth()
-            .onGloballyPositioned {
-                val fromBottom = it.findRootCoordinates().size.height - it.boundsInRoot().top
-                lift.claim(me, with(density) { fromBottom.toDp() })
-            }.testTag("bottom-action-bar"),
+        modifier.fillMaxWidth().liftsMessages().testTag("bottom-action-bar"),
         color = MaterialTheme.colorScheme.surfaceContainer,
         tonalElevation = 0.dp,
         shadowElevation = 8.dp,

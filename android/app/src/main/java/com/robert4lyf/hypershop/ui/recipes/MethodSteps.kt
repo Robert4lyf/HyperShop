@@ -1,6 +1,7 @@
 package com.robert4lyf.hypershop.ui.recipes
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -36,11 +37,23 @@ internal fun LazyListScope.methodSteps(
     method: List<String>,
     /** The cooking view's larger title; the recipe's page uses its own small headings. */
     large: Boolean = false,
+    /** Said under the title: that the amounts in the steps are still the recipe's own. */
+    note: String? = null,
 ) {
     if (method.isEmpty()) return
     item(key = "method-title") {
         val style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall
-        Text("Method", style = style, modifier = Modifier.padding(top = 12.dp).semantics { heading() }.testTag("method"))
+        Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Method", style = style, modifier = Modifier.semantics { heading() }.testTag("method"))
+            note?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("method-note"),
+                )
+            }
+        }
     }
     val lines = methodLines(method)
     items(lines.size, key = { "method-$it" }) { i ->
