@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -601,6 +602,49 @@ interface ListDao {
 
     @Query("DELETE FROM RecipeNote")
     suspend fun clearRecipeNotes()
+
+    // ---- collections of saved recipes ------------------------------------------
+    @Transaction
+    @Query("SELECT * FROM RecipeCollection")
+    fun observeCollections(): Flow<List<CollectionWithRecipes>>
+
+    @Query("SELECT * FROM RecipeCollection")
+    suspend fun collections(): List<RecipeCollectionEntity>
+
+    @Query("SELECT * FROM CollectionRecipe")
+    suspend fun collectionRecipes(): List<CollectionRecipeEntity>
+
+    @Upsert
+    suspend fun putCollection(c: RecipeCollectionEntity): Long
+
+    @Insert
+    suspend fun insertCollections(rows: List<RecipeCollectionEntity>)
+
+    @Upsert
+    suspend fun putCollectionRecipes(rows: List<CollectionRecipeEntity>)
+
+    @Query("DELETE FROM CollectionRecipe WHERE collectionId = :id")
+    suspend fun clearCollectionRecipes(id: Long)
+
+    @Query("DELETE FROM CollectionRecipe WHERE collectionId = :id AND libraryKey = :key")
+    suspend fun deleteCollectionRecipe(
+        id: Long,
+        key: String,
+    )
+
+    /** Its rows in CollectionRecipe go with it (CASCADE). */
+    @Query("DELETE FROM RecipeCollection WHERE id = :id")
+    suspend fun deleteCollection(id: Long)
+
+    @Query("DELETE FROM RecipeCollection")
+    suspend fun clearCollections()
+
+    /** Choices about recipes nothing names any more: no stored copy, no planned meal and no note still kept for it. */
+    @Query(
+        "DELETE FROM CollectionRecipe WHERE libraryKey NOT IN (SELECT COALESCE(libraryKey, url, 'r:' || id) FROM Recipe " +
+            "UNION SELECT libraryKey FROM PlannedMeal UNION SELECT libraryKey FROM RecipeNote)",
+    )
+    suspend fun dropGoneFromCollections()
 
     @Query("SELECT * FROM ShelfRank")
     suspend fun shelfRanks(): List<ShelfRankEntity>

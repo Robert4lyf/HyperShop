@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.robert4lyf.hypershop.core.merge.Display
 import com.robert4lyf.hypershop.core.model.AisleCode
 import com.robert4lyf.hypershop.ui.common.PillShape
 import com.robert4lyf.hypershop.ui.common.SectionLabel
@@ -96,6 +97,7 @@ internal fun ItemEditor(
     var unitAmount by rememberSaveable(sheet.id, draft) { mutableStateOf("") }
     var mergeInto by rememberSaveable(sheet.id, draft) { mutableStateOf<String?>(null) }
     var allUnits by rememberSaveable(sheet.id, draft) { mutableStateOf(false) }
+    var soldIn by rememberSaveable(sheet.id, draft) { mutableStateOf(sheet.soldIn) }
 
     val changes =
         ItemChanges(
@@ -107,11 +109,12 @@ internal fun ItemEditor(
             group = group,
             packChanged = pack != sheet.preferredPack,
             pack = pack.takeIf { it.isNotBlank() },
+            soldIn = soldIn.takeIf { it != sheet.soldIn },
         )
 
     val dirty =
         pack != sheet.preferredPack || name != sheet.name || amount != sheet.amount ||
-            aisle != sheet.aisle || group != sheet.group || newGroup.isNotBlank()
+            aisle != sheet.aisle || group != sheet.group || newGroup.isNotBlank() || soldIn != sheet.soldIn
     SideEffect { onDirty(dirty) }
     val save = {
         // A plain rename just saves; one that would make two rows one is asked about first.
@@ -192,6 +195,8 @@ internal fun ItemEditor(
                         modifier = Modifier.heightIn(min = 48.dp).testTag("more-units"),
                     ) { Text(if (allUnits) "Fewer units" else "More units") }
                 }
+
+                soldIn?.let { now -> SoldIn(now, sheet, onPick = { soldIn = it }) }
 
                 var aisleMenu by remember { mutableStateOf(false) }
                 Box {
@@ -345,6 +350,50 @@ internal fun ItemEditor(
                 newUnit = null
                 unitAmount = ""
             },
+        )
+    }
+}
+
+/**
+ * "Sold in: tin", for a row whose "1 tin" is the catalogue's word: the name can't change that, so it is put right here,
+ * and kept for next time.
+ */
+@Composable
+private fun SoldIn(
+    now: String,
+    sheet: ItemSheet,
+    onPick: (String) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(
+            onClick = { menu = true },
+            enabled = !sheet.saving,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("edit-sold-in"),
+        ) {
+            Text("Sold in: $now", Modifier.weight(1f))
+            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            for (c in Display.CONTAINERS) {
+                DropdownMenuItem(
+                    text = { Text(c.replaceFirstChar { it.uppercase() }) },
+                    trailingIcon = { if (c == now) Icon(Icons.Rounded.Check, contentDescription = null) },
+                    onClick = {
+                        menu = false
+                        onPick(c)
+                    },
+                    modifier = Modifier.testTag("sold-in-$c"),
+                )
+            }
+        }
+    }
+    if (now != sheet.soldIn) {
+        Text(
+            "Kept for next time too" + (sheet.filedAs?.let { ", for $it as well." } ?: "."),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("sold-in-kept"),
         )
     }
 }

@@ -356,7 +356,7 @@ chinese five-spice powder,five_spice
 chipotle,chipotle
 chipotle chiles in adobo,chipotle
 chipotle in adobo,chipotle
-chipotle paste,chipotle
+chipotle paste,chipotle_paste
 chive,chives
 chives,chives
 chocolate,dark_chocolate
@@ -404,7 +404,7 @@ cod,cod
 cod fillet,cod
 cod loin,cod
 coffee,coffee
-coffee granules,coffee
+coffee granules,instant_coffee
 cognac,brandy
 cointreau,orange_liqueur
 cold butter,butter
@@ -906,8 +906,8 @@ iceberg,iceberg
 iceberg lettuce,iceberg
 iceberg lettuces,iceberg
 icing sugar,icing_sugar
-instant coffee,coffee
-instant coffee granules,coffee
+instant coffee,instant_coffee
+instant coffee granules,instant_coffee
 instant yeast,yeast
 iodized salt,salt
 italian bread,ciabatta

@@ -10,7 +10,7 @@ import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.model.AisleCode
 
 @Database(
-    version = 17,
+    version = 18,
     exportSchema = true,
     entities = [
         MetaEntity::class, ItemEntity::class, ItemAliasEntity::class, RecipeEntity::class, RecipeLineEntity::class,
@@ -20,6 +20,7 @@ import com.robert4lyf.hypershop.core.model.AisleCode
         WatchInstallEntity::class, WatchOpResultEntity::class, PlannedMealEntity::class, TripEntity::class,
         TripItemEntity::class, RegularEntity::class, RecipeNoteEntity::class,
         ShelfRankEntity::class, PendingLibraryEditEntity::class, StorePackEntity::class,
+        RecipeCollectionEntity::class, CollectionRecipeEntity::class,
     ],
 )
 abstract class HyperShopDatabase : RoomDatabase() {
@@ -233,6 +234,23 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 }
             }
 
+        /** v18: collections of saved recipes, and which recipes were put in or kept out by hand. */
+        val MIGRATION_17_18: Migration =
+            object : LiveKeyMigration(17, 18) {
+                override fun migrateTables(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `RecipeCollection` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "`name` TEXT NOT NULL, `ingredients` TEXT)",
+                    )
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `CollectionRecipe` (`collectionId` INTEGER NOT NULL, `libraryKey` TEXT NOT NULL, " +
+                            "`included` INTEGER NOT NULL, PRIMARY KEY(`collectionId`, `libraryKey`), " +
+                            "FOREIGN KEY(`collectionId`) REFERENCES `RecipeCollection`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                    )
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_CollectionRecipe_libraryKey` ON `CollectionRecipe` (`libraryKey`)")
+                }
+            }
+
         /** Seeds aisles, the store and its aisle order, staples and Meta (PLAN §3.4, §4). */
         val CALLBACK =
             object : Callback() {
@@ -294,6 +312,7 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 MIGRATION_14_15,
                 MIGRATION_15_16,
                 MIGRATION_16_17,
+                MIGRATION_17_18,
             )
                 .build()
 

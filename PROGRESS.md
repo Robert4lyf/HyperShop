@@ -970,3 +970,55 @@ them, most picks would be "no", and each new one would need Claude.
     two ListViewModel tests (Maven Central 429 for Robolectric's runtime jar). Nothing was run on an emulator, a phone
     or a watch.
 
+
+## Fix — "1 tin chipotle paste", whatever it was called (`claude/dreamy-fermat-li4g2o`, from 3d16c12)
+
+- [x] [fix] From the phone: a row went on saying "1 tin" after its name was changed. The container is the catalogue
+  entry's word, not the name's, and "chipotle paste" was only another word for chipotle in adobo (a tin).
+  - Catalogue: `chipotle_paste` (jar) and `instant_coffee` (jar; it was another word for coffee, a pack) are entries of
+    their own, and golden syrup is a bottle (it said "1 tin" over "680g squeezy bottle"). A test holds every entry's
+    container to the one its pack note names. The containers of the two new rows are `agent-estimate`.
+  - A row already on the list moves by the re-key, by the name it was given on its sheet when it has one
+    (`Rekey`), else by the recipe's; a moved row no longer keeps its old entry's name.
+  - "Sold in: tin" on "Edit name or amount", shown when the container is the catalogue's word: picking another keeps it in
+    the ingredient library, for next time too. The amount needed is untouched. In the library, a "Usually sold as" note
+    naming another container changes the row's word as well.
+  - Found on the way: a library edit lost what one of a thing weighs (450 g of onions stopped being three), and an older
+    edit still holding a word the catalogue has since given its own entry would have had its backup refused
+    (`IngredientLibrary.withoutSplitNames`).
+  - Check: `DisplayBuyTest`, `RekeyTest`, `CatalogTest` (`:core`); `ItemSheetTest.whatItIsSoldIn…`,
+    `ListViewModelTest.whatAnItemIsSoldIn…`, `IngredientLibraryTest`, `LibraryViewModelTest.aPackNoteIn…` (`:app`)
+  - Run here: ktlint, all `:core` tests, the app/data compiles (main, unit and device tests), assembleDebug, the manifest,
+    catalogue, parity, sync-model and Monkey C limit checks. Not run: the `:app` and `:data` tests (Maven Central answers
+    429 for Robolectric's runtime jar) and the watch compile; CI runs them. Nothing was run on a phone or a watch.
+- [x] [fix] The other option of an "A or B" line brings its own amount: "3 tbsp chipotle in adobo or 1 tsp chipotle paste"
+  kept the 3 tbsp when the paste was chosen. `Alternatives` (`:core`) reads the other side from the line (Claude's note
+  names it without its amount) or the note, and keeps A's amount in the note, so a second swap goes back. One amount for
+  both ("1 lemon or lime") stays. The button shows the name alone; "or 1 tsp dried" is dried thyme; "or to taste" is not
+  an option.
+  - Check: `AlternativesTest` (`:core`), `ReviewRowSheetTest.aSwapTakes…` (`:app`)
+  - Run here: ktlint, all `:core` tests (296), the app's main and unit-test compiles, assembleDebug. The `:app` tests run
+    in CI (429 here, as above).
+
+## Feature — collections of saved recipes (`claude/dreamy-fermat-li4g2o`, from 0985d4b)
+
+The owner's idea: group saved recipes by ingredient, season, how well they batch cook, and so on.
+
+- [x] [collections] A collection has a name, a tick per saved recipe, and optionally the ingredients that fill it — check:
+  `CollectionRuleTest` (`:core`), `CollectionsTest` (`:data`), `CollectionsViewModelTest`, `CollectionsScreenTest`,
+  `CollectionsRouteTest` (`:app`)
+  - Recipes: a chip per collection under Search narrows Saved (and search, "4★ & up" and Pick for me with it); a pencil
+    in the title row edits the one shown. A recipe's page has every collection as a chip, in or out, and "New
+    collection", which starts with that recipe. With none yet, nothing is added to the tab until ten recipes are saved.
+  - "Add every recipe with: chicken, tofu" matches ingredients as the recipe search does (whole words, plurals, the
+    catalogue's other names), any one being enough, never titles. A stock, broth or gravy made of the thing doesn't
+    count. It is worked out when read, so a recipe saved or corrected later moves by itself; a tick changed by hand
+    stands over it.
+  - Seasons and batch cooking are names offered, not worked out: nothing in a recipe says so reliably.
+  - `:data`: schema v18, `RecipeCollection` and `CollectionRecipe` (`MIGRATION_17_18`, two new tables). Not the list: no
+    rev moves. A deleted recipe keeps its place for Undo; the start-up tidy drops rows nothing names. In backups, and
+    checked on the way in; a file from before restores with none. An older app version reading a new file leaves them out.
+  - Run here: ktlint, every unit test of every module (1,051; the 3 live Claude checks skipped), the debug and release
+    builds and manifests, and the catalogue, parity, golden, sync-model and Monkey C limit checks. Robolectric's runtimes
+    came from Google's mirror of Maven Central (an init script outside the repo; Central itself still answers 429). Not
+    run here: the emulator scenarios and the watch compile (CI), and anything on a phone.

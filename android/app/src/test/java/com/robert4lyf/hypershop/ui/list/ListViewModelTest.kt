@@ -431,6 +431,27 @@ class ListViewModelTest {
         assertEquals("chicken stock cubes", await(vm.sheet) { it != null }!!.name)
     }
 
+    @Test
+    fun whatAnItemIsSoldInIsPutRightAndRemembered() {
+        // From the phone: "1 tin chipotle paste" stayed a tin whatever it was called.
+        val c = TestContainer.create()
+        c.add("2 tsp harissa", "2 onions")
+        val vm = tracked(ListViewModel(c))
+        val ui = await(vm.ui) { it.loaded && it.aisles.flatMap { a -> a.second }.size == 2 }
+        assertEquals("1 jar harissa", ui.row("harissa").main)
+        // A counted thing names no container, so there is none to put right.
+        vm.openItem(ui.row("onion").id)
+        assertEquals(null, await(vm.sheet) { it?.name == "onion" }!!.soldIn)
+        vm.openItem(ui.row("harissa").id)
+        assertEquals("jar", await(vm.sheet) { it?.name == "harissa" }!!.soldIn)
+        vm.saveItem(ui.row("harissa").id, ItemChanges(soldIn = "tube"))
+        assertEquals("Saved", nextMessage(vm).text)
+        val row = await(vm.ui) { u -> u.aisles.flatMap { it.second }.any { it.main == "1 tube harissa" } }.row("harissa")
+        // The recipe's amount is still there: only the container changed.
+        assertEquals("2tsp needed", row.sub)
+        assertEquals("tube", c.catalog.byId.getValue("harissa").shoppingUnit)
+    }
+
     /**
      * A routine write failure: a share of [item] (any item when null) is refused until this is called with `on` false,
      * and the whole write with it (one transaction).

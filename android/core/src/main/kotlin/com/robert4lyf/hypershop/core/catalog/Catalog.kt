@@ -30,6 +30,16 @@ data class CatalogEntry(
     val gramsEach: Rational? = null,
 ) {
     val mergeKey: String get() = "cat:$id"
+
+    /**
+     * The same ingredient bought in [container] ("jar") instead: the pack note keeps its size and says the new word, so
+     * the row's "1 jar" and the note under it agree.
+     */
+    fun soldIn(container: String): CatalogEntry {
+        val old = shoppingUnit.trim()
+        val note = if (old.isEmpty()) packNote else packNote?.replaceFirst(Regex("\\b${Regex.escape(old)}\\b"), container)
+        return copy(shoppingUnit = container, packNote = note)
+    }
 }
 
 /**
@@ -62,6 +72,7 @@ object DefaultSwaps {
             listOf("kidney_beans", "black_beans"),
             listOf("spaghetti", "linguine", "bucatini", "fettuccine", "tagliatelle", "pappardelle", "angel_hair"),
             listOf("penne", "rigatoni", "fusilli", "macaroni", "farfalle", "conchiglie", "orecchiette"),
+            listOf("chipotle", "chipotle_paste"),
             listOf("mushroom", "chestnut_mushroom", "oyster_mushroom", "shiitake", "chanterelle", "wild_mushroom"),
             listOf("white_fish", "cod", "haddock", "hake", "pollock", "sole", "halibut", "sea_bass", "tilapia"),
             listOf("blue_cheese", "stilton", "gorgonzola", "roquefort"),

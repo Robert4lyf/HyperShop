@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -417,7 +418,7 @@ class RecipesScreenTest {
         compose.onNodeWithTag("recipe-photo").assertExists()
         compose.onNodeWithTag("photo-page").assertDoesNotExist()
         compose.onNodeWithText("Change photo", substring = true).assertExists()
-        compose.onNodeWithTag("photo-remove").performClick()
+        compose.onNodeWithTag("photo-remove").performScrollTo().performClick()
         assertEquals("remove", got.last())
         // The photo is read off the main thread: let it arrive before the picture is taken.
         Thread.sleep(500)

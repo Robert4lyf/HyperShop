@@ -1,10 +1,12 @@
 package com.robert4lyf.hypershop.data
 
 import androidx.room.ColumnInfo
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.Relation
 import kotlinx.serialization.Serializable
 
 /*
@@ -429,6 +431,48 @@ data class RecipeNoteEntity(
      * with the library entry so the recipe outlives its page; set from an import of the page, never typed here.
      */
     val method: String? = null,
+)
+
+/**
+ * A named group of saved recipes ("Batch cooking", "Summer"). [ingredients], when set ("chicken, tofu"), is the rule
+ * that fills it ([com.robert4lyf.hypershop.core.search.CollectionRule]); what was ticked by hand is [CollectionRecipeEntity].
+ */
+@Serializable
+@Entity(tableName = "RecipeCollection")
+data class RecipeCollectionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val ingredients: String? = null,
+)
+
+/**
+ * A hand-made choice about one saved recipe (by library entry, as [RecipeNoteEntity]) in one collection: put in, or
+ * ([included] false) kept out of one whose rule would take it in. No row: the rule decides.
+ */
+@Serializable
+@Entity(
+    tableName = "CollectionRecipe",
+    primaryKeys = ["collectionId", "libraryKey"],
+    foreignKeys = [
+        ForeignKey(
+            entity = RecipeCollectionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["collectionId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("libraryKey")],
+)
+data class CollectionRecipeEntity(
+    val collectionId: Long,
+    val libraryKey: String,
+    val included: Boolean,
+)
+
+/** A collection and its rows, read together so neither is seen without the other. */
+data class CollectionWithRecipes(
+    @Embedded val collection: RecipeCollectionEntity,
+    @Relation(parentColumn = "id", entityColumn = "collectionId") val recipes: List<CollectionRecipeEntity>,
 )
 
 /**

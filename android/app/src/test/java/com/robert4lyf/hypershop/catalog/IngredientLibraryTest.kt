@@ -61,4 +61,24 @@ class IngredientLibraryTest {
             assertEquals(base.byId.getValue("milk"), catalog.byId.getValue("milk"))
             assertEquals(base.version, catalog.version)
         }
+
+    @Test
+    fun anEditKeepsWhatOneWeighs() =
+        runBlocking {
+            val (lib, catalog) = library()
+            lib.save(EntryEdit.of(catalog.byId.getValue("onion")).copy(group = "Salad"))
+            assertEquals(base.byId.getValue("onion").gramsEach, catalog.byId.getValue("onion").gramsEach)
+        }
+
+    @Test
+    fun aWordTheCatalogueHasSinceGivenItsOwnEntryLeavesAnOlderEdit() {
+        // An edit made while "chipotle paste" was another word for chipotle in adobo.
+        val chipotle = EntryEdit.of(base.byId.getValue("chipotle"))
+        val old = chipotle.copy(synonyms = chipotle.synonyms + "chipotle paste", group = "Mine")
+        assertEquals(listOf(chipotle.copy(group = "Mine")), IngredientLibrary.withoutSplitNames(listOf(old), base))
+        // A word of yours, or one whose ingredient you edited too, stays.
+        val mine = chipotle.copy(synonyms = listOf("smoky stuff", "chipotle paste"))
+        val paste = EntryEdit.of(base.byId.getValue("chipotle_paste")).copy(name = "paste", plural = "paste")
+        assertEquals(listOf(mine, paste), IngredientLibrary.withoutSplitNames(listOf(mine, paste), base))
+    }
 }

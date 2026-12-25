@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.robert4lyf.hypershop.catalog.EntryEdit
 import com.robert4lyf.hypershop.core.catalog.CatalogEntry
+import com.robert4lyf.hypershop.core.catalog.DisplayPolicy
 import com.robert4lyf.hypershop.core.merge.Display
 import com.robert4lyf.hypershop.core.merge.ShelfOrder
 import com.robert4lyf.hypershop.core.merge.ShoppingList
@@ -117,6 +118,10 @@ data class ItemSheet(
     val byHand: Boolean = false,
     /** Step AC: the item's other kind of amount in words ("200 g" beside "2"), which the form keeps; null when none. */
     val amountRest: String? = null,
+    /** What the row says it comes in ("tin"), when that is the catalogue's word and so can be put right; else null. */
+    val soldIn: String? = null,
+    /** The catalogue's own name for it, when the row has another: what is kept about it is kept for that too. */
+    val filedAs: String? = null,
 )
 
 /** One "From" row: "Weeknight chilli · 400 g", linked to the recipe's page when it has one. */
@@ -751,6 +756,8 @@ class ListViewModel(
                     explanation = itemExplanation(list, id, item.onHand),
                     toBuy = toBuy,
                     unavailable = list.isUnavailable(id),
+                    soldIn = Display.buy(if (list.isDone(id)) list.purchased(id) else list.toBuy(id), entry, units, hint)?.container,
+                    filedAs = entry?.name?.takeIf { !it.equals(item.displayName, ignoreCase = true) },
                 )
         }.also { openJob = it }
     }
@@ -858,13 +865,17 @@ class ListViewModel(
                 val targetId = if (ch.name != null) target?.catalogId else before.catalogId
                 val entry = targetId?.let { c.catalog.byId[it] }
                 val pending =
-                    if (ch.groupChanged) {
+                    if (ch.groupChanged || ch.soldIn != null) {
                         val edit =
-                            entry?.let { EntryEdit.of(it).copy(group = ch.group) }
-                                ?: EntryEdit(
-                                    "user_item_$id", ch.name ?: before.displayName, ch.name ?: before.displayName,
-                                    aisle = (ch.aisle ?: before.aisle).name, custom = true, group = ch.group,
-                                )
+                            entry?.let { e ->
+                                EntryEdit.of(ch.soldIn?.let(e::soldIn) ?: e).let { if (ch.groupChanged) it.copy(group = ch.group) else it }
+                            } ?: EntryEdit(
+                                "user_item_$id", ch.name ?: before.displayName, ch.name ?: before.displayName,
+                                aisle = (ch.aisle ?: before.aisle).name, custom = true, group = ch.group.takeIf { ch.groupChanged },
+                                shoppingUnit = ch.soldIn.orEmpty(),
+                                // One jar of it, however little the recipe uses.
+                                displayPolicy = (if (ch.soldIn != null) DisplayPolicy.PRESENCE else DisplayPolicy.COUNT).name,
+                            )
                         com.robert4lyf.hypershop.data.PendingLibraryEditEntity(
                             java.util.UUID.randomUUID().toString(),
                             kotlinx.serialization.json.Json.encodeToString(EntryEdit.serializer(), edit),

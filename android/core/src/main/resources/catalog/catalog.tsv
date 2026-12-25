@@ -1,4 +1,4 @@
-#version	7876000fd8f2
+#version	13b69fed29a9
 #id	name	plural	synonyms	aisleCode	staple	shoppingUnit	displayPolicy	gramsPerCup	packNote	group	gramsEach
 onion	onion	onions	yellow onion|brown onion|white onion|spanish onion	PRODUCE	false	each	count	160		Vegetables	150
 red_onion	red onion	red onions	purple onion	PRODUCE	false	each	count	160		Vegetables	170
@@ -263,7 +263,7 @@ jam	jam	jam	apricot jam|raspberry jam|strawberry jam|preserves	TINS_JARS	false	j
 honey	honey	honey	mild honey|runny honey|clear honey	TINS_JARS	false	jar	presence		1 × 454 g jar	Spreads & syrups	
 maple_syrup	maple syrup	maple syrup	pure maple syrup	TINS_JARS	false	bottle	presence		1 × 250 g bottle	Spreads & syrups	
 agave_syrup	agave syrup	agave syrup	agave|agave nectar|agave sweetener	TINS_JARS	false	bottle	presence			Spreads & syrups	
-golden_syrup	golden syrup	golden syrup		BAKING	false	tin	presence		1 × 680 g squeezy bottle	Sugar & syrups	
+golden_syrup	golden syrup	golden syrup		BAKING	false	bottle	presence		1 × 680 g squeezy bottle	Sugar & syrups	
 corn_syrup	corn syrup	corn syrup	light corn syrup|dark corn syrup	BAKING	false	bottle	presence			Sugar & syrups	
 peanut_butter	peanut butter	peanut butter	smooth peanut butter|crunchy peanut butter	TINS_JARS	false	jar	presence		1 × 340 g jar	Spreads & syrups	
 chocolate_spread	chocolate spread	chocolate spread	nutella|chocolate hazelnut spread|hazelnut chocolate spread|hazelnut spread|chocolate-hazelnut spread	TINS_JARS	false	jar	mass	296	1 × 400 g jar	Spreads & syrups	
@@ -329,7 +329,7 @@ green_curry_paste	thai green curry paste	thai green curry paste	green curry past
 gochujang	gochujang	gochujang		WORLD_FOODS	false	tub	presence			Asian	
 sriracha	sriracha	sriracha	sriracha sauce	WORLD_FOODS	false	bottle	presence			Asian	
 harissa	harissa	harissa	harissa paste	WORLD_FOODS	false	jar	presence			Middle Eastern & Indian	
-chipotle	chipotle in adobo	chipotle in adobo	chipotle chiles in adobo|chipotle paste|chipotle	WORLD_FOODS	false	tin	presence			Mexican	
+chipotle	chipotle in adobo	chipotle in adobo	chipotle chiles in adobo|chipotle	WORLD_FOODS	false	tin	presence			Mexican	
 corn_tortilla	corn tortillas	corn tortillas	corn tortilla|white corn tortillas	WORLD_FOODS	false	pack	count			Mexican	
 tortilla_chips	tortilla chips	tortilla chips	corn chips	WORLD_FOODS	false	bag	count			Mexican	
 nori	nori	nori	nori sheets|seaweed	WORLD_FOODS	false	pack	count			Asian	
@@ -488,7 +488,7 @@ lemon_juice	lemon juice	lemon juice	bottled lemon juice	DRINKS	false	bottle	pres
 lime_juice	lime juice	lime juice	bottled lime juice	DRINKS	false	bottle	presence			Juice & soft drinks	
 tonic	tonic water	tonic water		DRINKS	false	bottle	count			Juice & soft drinks	
 soda_water	soda water	soda water	sparkling water|club soda|carbonated water|seltzer	DRINKS	false	bottle	count			Juice & soft drinks	
-coffee	coffee	coffee	ground coffee|espresso|ground espresso|instant coffee|brewed coffee|instant coffee granules|coffee granules	DRINKS	false	pack	presence			Tea & coffee	
+coffee	coffee	coffee	ground coffee|espresso|ground espresso|brewed coffee	DRINKS	false	pack	presence			Tea & coffee	
 tea	tea bags	tea bags	tea|black tea|green tea	DRINKS	false	box	presence			Tea & coffee	
 coconut_water	coconut water	coconut water		DRINKS	false	carton	volume			Juice & soft drinks	
 rosewater	rose water	rose water	rosewater	WORLD_FOODS	false	bottle	presence			Middle Eastern & Indian	
@@ -539,3 +539,5 @@ chilli_oil	chilli oil	chilli oil	chili oil|chile oil	WORLD_FOODS	false	jar	prese
 tipo_00_flour	00 flour	00 flour	tipo 00 flour|type 00 flour|00 grade pasta flour|pasta flour	BAKING	false	bag	mass		1 × 1 kg bag	Flour	
 tinned_potatoes	tinned potatoes	tinned potatoes	canned potatoes|tinned new potatoes|canned new potatoes|new potatoes in water	TINS_JARS	false	tin	count		1 × 567 g tin	Beans & pulses	
 smoked_sausage	smoked sausage	smoked sausages	smoked pork sausage|kielbasa|polish sausage|smoked polish sausage|smoked german sausage	MEAT_FISH	false	pack	count		1 × 260 g pack	Meat	
+chipotle_paste	chipotle paste	chipotle paste		WORLD_FOODS	false	jar	presence			Mexican	
+instant_coffee	instant coffee	instant coffee	instant coffee granules|coffee granules	DRINKS	false	jar	presence			Tea & coffee	

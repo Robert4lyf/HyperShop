@@ -149,4 +149,38 @@ class DisplayBuyTest {
         l = add(l, listOf("½ onion")).first
         assertEquals(RowText("1 more onion", "2 already bought"), Display.row(l, l.items.getValue(onion.id), cat.byId["onion"]))
     }
+
+    @Test
+    fun aPasteInAJarIsNotATinWhateverItWasOnceFiledUnder() {
+        // From the phone: "1 tin chipotle paste". The paste was only another word for chipotle in adobo, so its tin stuck.
+        assertEquals(RowText("1 jar chipotle paste", "2tsp needed"), row("2 tsp chipotle paste", key = "chipotle_paste"))
+        assertEquals(RowText("1 tin chipotle in adobo", "2tbsp needed"), row("2 tbsp chipotle in adobo", key = "chipotle"))
+        assertEquals(RowText("1 jar instant coffee", "4tsp needed"), row("4 tsp instant coffee granules", key = "instant_coffee"))
+        assertEquals("1 bottle golden syrup", row("2 tbsp golden syrup", key = "golden_syrup").main)
+    }
+
+    @Test
+    fun whatAThingIsSoldInCanBePutRight() {
+        val l = add(ShoppingList(), listOf("200g chopped tomatoes")).first
+        val item = l.itemByKey("cat:chopped_tomatoes")!!
+        val entry = cat.byId.getValue("chopped_tomatoes")
+        val need = l.toBuy(item.id)
+        assertEquals("tin", Display.buy(need, entry, UnitsSetting.METRIC, null)?.container)
+        val carton = entry.soldIn("carton")
+        // The size is kept, so the count is; the note under the row says the same word as the row.
+        assertEquals("1 × 400 g carton", carton.packNote)
+        assertEquals("1 carton chopped tomatoes", Display.row(l, item, carton).main)
+        // Counted by the recipe ("2 tins"), it is the recipe's word: nothing of the catalogue's to put right.
+        val tins = add(ShoppingList(), listOf("2 tins chopped tomatoes")).first
+        val counted = tins.itemByKey("cat:chopped_tomatoes")!!
+        assertEquals("2 tins", Display.buy(tins.toBuy(counted.id), entry, UnitsSetting.METRIC, null)?.amount)
+        assertEquals(null, Display.buy(tins.toBuy(counted.id), entry, UnitsSetting.METRIC, null)?.container)
+    }
+
+    @Test
+    fun aPackNoteSaysWhatItComesIn() {
+        assertEquals("jar", Display.containerIn("1 × 90 g Jar"))
+        assertEquals("bottle", Display.containerIn("1 × 680 g squeezy bottle"))
+        assertEquals(null, Display.containerIn("1 × 225 g ring"))
+    }
 }

@@ -1,5 +1,7 @@
 package com.robert4lyf.hypershop.core.merge
 
+import com.robert4lyf.hypershop.core.catalog.Catalog
+import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.parse.Normaliser
 
 /** What a re-key did, so the repository can move overrides and staples. */
@@ -20,25 +22,34 @@ data class RekeyResult(
  * - the survivor's aisle and position win;
  * - its new rev is the higher of the two plus 1;
  * - `ItemAlias(old → new)` redirects watch ops that still use the old id.
+ *
+ * An item with a name of its own (renamed on its sheet) is filed by that name when the catalogue has it: "chipotle
+ * paste", once another word for chipotle in adobo, goes to its own entry whatever the recipe called it.
+ *
  * Override precedence (yours over seeded) is applied by the repository from [RekeyResult].
  */
 object Rekey {
     fun rekey(
         list: ShoppingList,
         normaliser: Normaliser,
+        catalog: Catalog = CatalogLoader.default,
     ): RekeyResult {
         var l = list
         val renamed = LinkedHashMap<String, String>()
         val merged = LinkedHashMap<Long, Long>()
         for (item in list.liveItems.sortedBy { it.id }) {
-            val entry = normaliser.entry(item.normName) ?: continue
+            val filed = item.catalogId?.let { catalog.byId[it] }
+            val ownName = filed != null && !item.displayName.equals(filed.name, ignoreCase = true)
+            val entry = (if (ownName) catalog.lookup(item.displayName) else null) ?: normaliser.entry(item.normName) ?: continue
             val newKey = entry.mergeKey
             // A catalogue item whose name the catalogue now files elsewhere ("stewing beef", once beef, now
             // braising steak) moves too, or the next recipe asking for it makes a second row. Its old key is
             // still another item's, so overrides and staples stay where they are (not in [renamed]).
             val moved = item.mergeKey.startsWith("cat:") && item.mergeKey != newKey && entry.replaceWith == null
             if (!item.mergeKey.startsWith("name:") && !moved) continue
-            val current = l.items.getValue(item.id)
+            // Shown by its old entry's name, a row that moves takes the new entry's; a name of its own stays.
+            val stored = l.items.getValue(item.id)
+            val current = if (moved && filed != null && !ownName) stored.copy(displayName = entry.name) else stored
             val clash = l.liveItems.firstOrNull { it.mergeKey == newKey && it.id != item.id }
             if (clash == null) {
                 l = l.copy(items = l.items + (item.id to current.copy(mergeKey = newKey, catalogId = entry.id))).bumped(setOf(item.id))

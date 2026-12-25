@@ -27,7 +27,7 @@ class DbRule : ExternalResource() {
         val tables =
             listOf(
                 "Item", "ItemAlias", "Recipe", "RecipeLine", "RecipeUse", "Contribution", "Tick", "LineDecision", "Staple",
-                "CategoryOverride", "PlannedMeal", "Trip", "TripItem", "Regular",
+                "CategoryOverride", "PlannedMeal", "Trip", "TripItem", "Regular", "RecipeCollection", "CollectionRecipe",
             )
         return tables.joinToString("\n") { t ->
             val cur = c.query("SELECT * FROM $t ORDER BY 1")

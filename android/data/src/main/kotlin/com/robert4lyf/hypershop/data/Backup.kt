@@ -54,6 +54,9 @@ data class BackupData(
     /** X.9: the arranged order within aisles. Absent from older files. */
     val shelfRanks: List<ShelfRankEntity> = emptyList(),
     val storePacks: List<StorePackEntity> = emptyList(),
+    /** Collections of saved recipes. Absent from older files. */
+    val collections: List<RecipeCollectionEntity> = emptyList(),
+    val collectionRecipes: List<CollectionRecipeEntity> = emptyList(),
     val arrangementVersion: Int = 0,
 )
 
@@ -331,6 +334,23 @@ object BackupValidator {
             // A file name, never a path: a restore must not point the app at a file outside its photo folder.
             check(n.photo == null || PHOTO_NAME.matches(n.photo), "recipe note: bad photo name")
         }
+        check(b.collections.size <= MAX_ROWS && b.collectionRecipes.size <= MAX_ROWS, "collections: more than a backup can hold")
+        val collectionIds = b.collections.map { it.id }
+        check(collectionIds.size == collectionIds.toSet().size && collectionIds.all { it >= 1 }, "collections: duplicate or bad ids")
+        check(b.collections.map { it.name.lowercase() }.toSet().size == b.collections.size, "two collections share a name")
+        for (c in b.collections) {
+            check(c.name.isNotBlank() && c.name.length <= ListRepository.MAX_COLLECTION_NAME, "collection ${c.id}: bad name")
+            check((c.ingredients?.length ?: 0) <= ListRepository.MAX_COLLECTION_RULE, "collection ${c.id}: ingredients too long")
+        }
+        val knownCollections = collectionIds.toSet()
+        for (r in b.collectionRecipes) {
+            check(r.collectionId in knownCollections, "collection recipe: collection ${r.collectionId} is missing")
+            check(r.libraryKey.length in 1..ListRepository.MAX_URL, "collection recipe: bad recipe key")
+        }
+        check(
+            b.collectionRecipes.map { it.collectionId to it.libraryKey }.toSet().size == b.collectionRecipes.size,
+            "duplicate collection recipes",
+        )
         check(b.catalogVersion.length <= MAX_TEXT, "the catalogue version is too long")
         check((b.manualTitle?.length ?: 0) <= MAX_TEXT, "the hand-added title is too long")
         return problems
