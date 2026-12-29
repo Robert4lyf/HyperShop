@@ -895,19 +895,91 @@ class ListRepository(
      * "Edit" on a saved recipe: the copy the review stored becomes the library's
      * entry, without touching the list. It keeps its place (a moment after the
      * copy it replaces, not "added today"), and [jobId] is done in the same write.
+     * [edit] false: a reviewed import kept without adding it ("Save recipe only").
      */
     suspend fun saveToLibrary(
         recipeId: Long,
         jobId: Long?,
+        edit: Boolean = false,
     ) = db.withTransaction {
         val r = dao.recipe(recipeId) ?: return@withTransaction
         val key = r.libraryKey ?: r.url ?: "r:${r.id}"
-        val previous = dao.recipesByKey(key).filter { it.id != recipeId }.mapNotNull { it.lastAddedAt }.maxOrNull()
-        dao.markAdded(recipeId, (previous ?: clock()) + 1)
+        val previous = savedCopy(key, except = recipeId)
+        dao.markAdded(recipeId, (previous?.lastAddedAt ?: clock()) + 1)
+        r.servingsOriginal?.takeIf { edit }?.let { serves ->
+            // Corrected, not rewritten: only with the same amounts is a new number true of the copies already on the list.
+            relabel(key, previous?.takeIf { amounts(it.id) == amounts(recipeId) }?.servingsOriginal, serves)
+        }
         addedToLibrary(recipeId, keepTime = true)
         jobId?.let { dao.setJobState(it, "DONE") }
         val meta = dao.meta()!!
         dao.putMeta(meta.copy(listRev = meta.listRev + 1))
+    }
+
+    /** The library entry's latest saved copy, or null. */
+    private suspend fun savedCopy(
+        key: String,
+        except: Long? = null,
+    ): RecipeEntity? =
+        dao.recipesByKey(key)
+            .filter { it.id != except && it.lastAddedAt != null }
+            .maxWithOrNull(compareBy<RecipeEntity> { it.lastAddedAt }.thenBy { it.id })
+
+    private suspend fun amounts(recipeId: Long) =
+        dao.lines(recipeId).map { json.decodeFromString(ParsedIngredient.serializer(), it.parsedJson) }
+            .map { Triple(it.quantity, it.quantityMax, it.unit) }
+
+    /**
+     * "Set servings" on a saved recipe: how many it serves as it is written. No amount changes, on the recipe or on the
+     * list ([relabel]). False when the recipe is gone.
+     */
+    suspend fun setRecipeServings(
+        key: String,
+        servings: Int,
+    ): Boolean =
+        db.withTransaction {
+            if (servings !in 1..MAX_SERVINGS) return@withTransaction false
+            val latest = savedCopy(key) ?: return@withTransaction false
+            relabel(key, latest.servingsOriginal, servings)
+            val meta = dao.meta()!!
+            dao.putMeta(meta.copy(listRev = meta.listRev + 1))
+            true
+        }
+
+    /** The review's own copy, not kept yet: how many it serves as written, where the recipe doesn't say (or, on an edit, says it wrong). */
+    suspend fun withServings(
+        stored: StoredRecipe,
+        servings: Int,
+    ): StoredRecipe {
+        dao.setServingsOriginal(stored.recipe.id, servings)
+        return stored.copy(recipe = stored.recipe.copy(servingsOriginal = servings))
+    }
+
+    /**
+     * The recipe serves [to] as written: news about each of its copies that says nothing, or that says [from]. What
+     * those put on the list keeps its amounts and is for that many now, so the next "− Serves N +" scales from the truth.
+     * Where that is no whole number (3 of a 4 that is really 6) it rounds down (never below 1), so the amounts are enough for
+     * the number shown.
+     */
+    private suspend fun relabel(
+        key: String,
+        from: Int?,
+        to: Int,
+    ) {
+        fun now(
+            servings: Int,
+            said: Int?,
+        ) = if (said == null || said <= 0) to else (servings * to / said).coerceIn(1, MAX_SERVINGS)
+        val copies = dao.recipesByKey(key).filter { it.servingsOriginal == null || it.servingsOriginal == from }.associateBy { it.id }
+        for (id in copies.keys) dao.setServingsOriginal(id, to)
+        val old = load()
+        val uses = old.uses.values.mapNotNull { u -> copies[u.recipeId]?.let { u.id to now(u.servings, it.servingsOriginal) } }.toMap()
+        persist(old, uses.entries.fold(old) { l, (id, n) -> l.relabelUse(id, n) })
+        for (m in dao.mealsOfRecipe(key)) {
+            // A meal whose shopping is over still says what was cooked ("Cooking for N").
+            val n = if (m.useId in old.uses) uses[m.useId] else m.servings?.takeIf { from != null }?.let { now(it, from) }
+            if (n != null && n != m.servings) dao.setMealServings(m.id, n)
+        }
     }
 
     /**
@@ -1988,6 +2060,9 @@ class ListRepository(
 
         /** The most portions of one thing frozen on one day. */
         const val MAX_PORTIONS = 99
+
+        /** The most a recipe is written, or put on the list, for. */
+        const val MAX_SERVINGS = 99
 
         /** "chicken, tofu, …": the ingredients that fill a collection. */
         const val MAX_COLLECTION_RULE = 300

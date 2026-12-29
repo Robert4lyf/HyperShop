@@ -26,6 +26,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -141,11 +143,27 @@ class ReviewScreenTest {
     }
 
     @Test
-    fun aSavedRecipeBeingEditedHasNoInStockOrServings() {
+    fun aSavedRecipeBeingEditedHasNoInStockAndSaysWhatItServes() {
         show(SAMPLE_REVIEW.copy(editing = true, savedOnly = true))
         compose.onAllNodesWithTag("add-cat:onion", useUnmergedTree = true).assertCountEquals(0)
-        compose.onAllNodesWithText("Serves", substring = true).assertCountEquals(0)
+        // The recipe's own number, typed: not the stepper, which scales what is bought.
+        compose.onNodeWithContentDescription("More servings").assertDoesNotExist()
+        compose.onNodeWithTag("recipe-serves").assertTextEquals("Serves 4").performClick()
+        compose.onNodeWithText("How many does it serve?").assertExists()
+        compose.onNodeWithTag("servings-field").performTextReplacement("6")
+        compose.onNodeWithTag("servings-save").performClick()
+        assertEquals(listOf("servings 6"), events)
         compose.onNodeWithText("Save changes").assertExists()
+    }
+
+    @Test
+    fun aSavedRecipeThatDoesNotSayWhatItServesAsks() {
+        show(SAMPLE_REVIEW.copy(editing = true, savedOnly = true, servings = null, originalServings = null))
+        compose.onNodeWithTag("recipe-serves").assertTextEquals("Set servings").performClick()
+        compose.onNodeWithTag("servings-save").assertIsNotEnabled()
+        compose.onNodeWithTag("servings-field").performTextInput("4")
+        compose.onNodeWithTag("servings-save").performClick()
+        assertEquals(listOf("servings 4"), events)
     }
 
     @Test

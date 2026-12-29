@@ -88,12 +88,15 @@ class SourceLinesReviewTest {
     private val sugar = Said("100 g sugar", "sugar", 100)
     private val flour = Said("200 g plain flour", "plain flour", 200)
 
-    private fun answer(vararg lines: Said) {
+    private fun answer(
+        vararg lines: Said,
+        serves: Int? = null,
+    ) {
         val inner =
             buildJsonObject {
                 put("status", "ok")
                 put("title", JsonNull)
-                put("servings", JsonNull)
+                put("servings", serves?.let { JsonPrimitive(it) } ?: JsonNull)
                 putJsonArray("ingredients") {
                     for (l in lines) {
                         addJsonObject {
@@ -269,6 +272,24 @@ class SourceLinesReviewTest {
         assertEquals(2, asked.times("100 g sugar"))
         assertTrue(asked, asked.contains("For the icing:"))
         assertEquals("200g", sugarRow(vm).quantity)
+    }
+
+    @Test
+    fun claudeSaysWhatARecipeServesUnlessItHasBeenTyped() {
+        // Typed where the recipe gave none: Claude's own number neither replaces it nor scales by it.
+        val typed = open(runBlocking { c.readyJob("100 g sugar", "200 g plain flour", servings = null) })
+        typed.setServings(6)
+        await(typed.state) { it is ReviewState.Ready && it.ui.servings == 6 }
+        answer(sugar, flour, serves = 4)
+        askClaude(typed)
+        assertEquals(6, ready(typed).servings)
+        assertEquals("100g", sugarRow(typed).quantity)
+        // Not typed: Claude's is the recipe's, and is shown.
+        val asked = open(runBlocking { c.readyJob("100 g sugar", "200 g plain flour", servings = null) })
+        answer(sugar, flour, serves = 4)
+        askClaude(asked)
+        assertEquals(4, ready(asked).servings)
+        assertEquals("100g", sugarRow(asked).quantity)
     }
 
     @Test

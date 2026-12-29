@@ -19,7 +19,7 @@ import kotlin.random.Random
  * Release B: random runs of a few weeks of planning and shopping — meals planned,
  * removed and restored, saved recipes put on the list with Add to list (sometimes
  * twice) and taken back, recipes shared onto the list through the review, servings
- * changed, ticks, finished trips and their Undo, a cleared list and Buy again with
+ * changed, recipes told how many they serve, ticks, finished trips and their Undo, a cleared list and Buy again with
  * their Undo — with the plan's and the list's rules checked after every step.
  * Seeded, so a failure replays.
  */
@@ -62,13 +62,13 @@ class PlanInvariantsTest {
                     r.save("Chilli", "2 onions", "200 g basmati rice", "1 tsp ground cumin"),
                     r.save("Dal", "1 onion", "100 g basmati rice", "200 g red lentils"),
                     r.save("Soup", "2 carrots", "1 onion", "1 tbsp olive oil"),
-                    r.save("Omelette", "6 eggs", "200 ml milk"),
+                    r.save("Omelette", "6 eggs", "200 ml milk", servings = null),
                 )
             val undo = ArrayList<suspend () -> Unit>()
             for (step in 0 until 120) {
                 r.now += 1_000
                 val week = planner.currentWeek() + rnd.nextInt(-1, 2)
-                val op = rnd.nextInt(14)
+                val op = rnd.nextInt(15)
                 val what =
                     try {
                         when (op) {
@@ -140,6 +140,14 @@ class PlanInvariantsTest {
                                     undo += { r.repo.undoImport(a.useId) }
                                 }
                                 "share"
+                            }
+                            13 -> {
+                                // What a recipe serves, given or corrected: a label, so nothing to buy or bought moves.
+                                suspend fun amounts() = r.repo.snapshot().let { Triple(it.items, it.contributions, it.ticks) }
+                                val before = amounts()
+                                r.repo.setRecipeServings(keys.random(rnd), rnd.nextInt(1, 9))
+                                if (amounts() != before) fail("setting what a recipe serves changed the list")
+                                "recipe servings"
                             }
                             else -> {
                                 undo.removeLastOrNull()?.invoke()

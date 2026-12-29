@@ -1079,3 +1079,22 @@ written by Claude, and guesses at what freezes well or when to use it by.)
   - Shown only: a recipe's "300g farfalle" stays 300g, with "500g bag" under it, as penne's does.
   - Not done: 291 other things sold in packs still have no size (the owner asked for the pastas).
   - Check: `CatalogTest.everyDriedPastaHasAPackSize`, `DisplayBuyTest.everyPastaShapeReadsLikePenne` (`:core`)
+
+## Servings — a recipe that doesn't say how many it serves (`claude/dreamy-fermat-li4g2o`, from 3389b05)
+
+- [x] [servings] A recipe saved without servings (a photo of a cookbook page) could never be given any, so neither the
+  list nor "Cooking for N" could scale it, and its card was squashed: "On your list" sat against the photo.
+  - Its card and page say **Set servings** where "− Serves N +" goes, and take the number there. Edit has it too, as
+    "Serves N" once there is one, to correct. Every card is as tall now.
+  - The cause was the review: "Serves ?" took a number, scaled nothing by it, and dropped it on saving. It is kept with
+    the recipe now. Typed there, it stands over the number Claude reads later; not typed, Claude's is shown.
+  - The number is what the recipe serves as written, so no amount changes. What is on the list went on as written, so it
+    is relabelled, not rescaled (`relabelUse`): a recipe corrected from 4 to 2 said "Serves 4" over amounts for two, and
+    stepping it down to 2 would have bought half. An Edit that changes the amounts as well leaves the list as it was.
+  - No schema change.
+  - Check: `RecipeServingsTest`, `PlanInvariantsTest` (`:data`), `ReviewViewModelTest.servingsTyped…`,
+    `SourceLinesReviewTest.claudeSaysWhatARecipeServes…`, `ReviewScreenTest.aSavedRecipe…`,
+    `RecipesViewModelTest.aRecipeThatDoesNotSay…`, `RecipesScreenTest.onTheListWithoutServings…` (`:app`)
+  - Run here: ktlint, every unit test of every module (1,094; the 3 live Claude checks skipped), the debug and release builds
+    and manifests, and the catalogue, parity, golden, sync-model and Monkey C limit checks. Not run here: the emulator
+    scenarios (CI), and anything on a phone.

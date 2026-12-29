@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.robert4lyf.hypershop.data.ListRepository
 
 /**
  * Step AA: "− Serves N +" for a recipe on the list, wherever it shows. Each press is written at once ([onChange],
@@ -66,4 +67,4 @@ fun ServingsStepper(
 }
 
 /** The most a stepper goes to. */
-const val MAX_SERVINGS = 99
+const val MAX_SERVINGS = ListRepository.MAX_SERVINGS

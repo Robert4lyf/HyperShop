@@ -151,13 +151,13 @@ data class ReviewUi(
     val changed: Boolean = false,
     /** Why Claude didn't read this recipe, in plain words, when it didn't. */
     val claudeNote: String? = null,
-    /** The servings the recipe gives, shown when the stepper has moved away from it. */
+    /** The servings the recipe gives, shown when the stepper has moved away from it; null: it gives none, so [servings] is. */
     val originalServings: Int? = null,
     /** "Retry with Claude" is running (a [busy] that can be stopped). */
     val retrying: Boolean = false,
     /** "Added by hand" being edited: no name or book to change. */
     val byHand: Boolean = false,
-    /** A saved recipe being edited: nothing goes on the list, so no in-stock or servings. */
+    /** A saved recipe being edited: nothing goes on the list, so no in-stock, and [servings] is what the recipe serves. */
     val savedOnly: Boolean = false,
     /** A key is saved and Claude hasn't read this recipe: "Ask Claude" is offered. */
     val canAskClaude: Boolean = false,
@@ -345,6 +345,7 @@ class ReviewViewModel(
         if (now == null || answer.parsedBy != ParsedBy.CLAUDE) return answer
         return answer.copy(
             title = now.title ?: answer.title,
+            servings = servesOf(now, answer),
             book = now.book,
             page = now.page,
             targetServings = now.targetServings,
@@ -473,11 +474,13 @@ class ReviewViewModel(
     private suspend fun store(r: ImportResult) =
         withContext(NonCancellable) {
             val old = stored
+            // Claude's reading can say how many it serves where the page's own did not.
+            servings = servings ?: r.servings
             val s =
                 c.repository.storeRecipe(
                     r.url,
                     r.title,
-                    r.servings,
+                    if (setsOwnServings(r)) servings else r.servings,
                     r.locale,
                     "WEB",
                     r.parsedBy,
@@ -492,6 +495,18 @@ class ReviewViewModel(
             stored = s
             old?.let { c.repository.discardRecipe(it.recipe.id) }
         }
+
+    /**
+     * The number set here is how many the recipe serves as written, not how many to shop for: editing a saved recipe, or
+     * where the recipe doesn't say. It is kept with the recipe and scales nothing.
+     */
+    private fun setsOwnServings(r: ImportResult) = r.savesToLibrary || r.servings == null
+
+    /** What the recipe serves once Claude has read it again: a number typed where it gave none stands over Claude's. */
+    private fun servesOf(
+        before: ImportResult,
+        answer: ImportResult,
+    ) = before.servings ?: before.targetServings ?: answer.servings
 
     /**
      * The review's edits (lines, name, servings, in-stock rows, aisle moves) go
@@ -756,9 +771,10 @@ class ReviewViewModel(
 
     fun setServings(n: Int) =
         act {
-            if (n in 1..99) {
+            if (n in 1..ListRepository.MAX_SERVINGS) {
                 servings = n
                 changed = true
+                if (result?.let(::setsOwnServings) == true) stored = stored?.let { c.repository.withServings(it, n) }
                 recompute()
             }
         }
@@ -835,7 +851,13 @@ class ReviewViewModel(
         fixed: Map<LineOrigin, LineCorrection>,
     ): ImportResult {
         val r = LineIdentity.reconcile(again.lines, before.lines, LineIdentity.originsOf(before), fixed)
-        return again.copy(lines = r.lines, origins = r.origins, corrections = fixed.values.toList(), claudeBefore = null)
+        return again.copy(
+            servings = servesOf(before, again),
+            lines = r.lines,
+            origins = r.origins,
+            corrections = fixed.values.toList(),
+            claudeBefore = null,
+        )
     }
 
     /**
@@ -877,7 +899,7 @@ class ReviewViewModel(
             try {
                 if (result?.savesToLibrary == true) {
                     val s = stored ?: return@act
-                    c.repository.saveToLibrary(s.recipe.id, jobId)
+                    c.repository.saveToLibrary(s.recipe.id, jobId, edit = true)
                     offerPhoto(s.recipe.id)
                     // Kept now: leaving the screen must not discard it.
                     stored = null
