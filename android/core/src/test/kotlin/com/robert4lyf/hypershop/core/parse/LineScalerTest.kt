@@ -37,6 +37,68 @@ class LineScalerTest {
         )
 
     @Test
+    fun aTemperatureStays() =
+        check(
+            twice,
+            "300ml lukewarm water (about 40C)" to "600ml lukewarm water (about 40C)",
+            "300ml water at 40C" to "600ml water at 40C",
+            "1 cup warm water (about 110F)" to "2 cups warm water (about 110F)",
+            "1 cup flour, plus 1 C sugar" to "2 cups flour, plus 2 C sugar",
+        )
+
+    @Test
+    fun theSizeOfEachOneAndAPortionStay() =
+        check(
+            twice,
+            "2 sirloin steaks, each about 200g" to "4 sirloin steaks, each about 200g",
+            "2 salmon fillets (each 150g)" to "4 salmon fillets (each 150g)",
+            "300g spaghetti, 75g per person" to "600g spaghetti, 75g per person",
+            "two x 150g salmon fillets" to "4 x 150g salmon fillets",
+            "one x 1.5kg chicken" to "2 x 1.5kg chicken",
+        )
+
+    @Test
+    fun cutSizesInInchesStay() =
+        check(
+            twice,
+            "750g/1lb 10oz stewing beef, cut into 2.5cm/1in cubes" to "1500g/2lb 20oz stewing beef, cut into 2.5cm/1in cubes",
+            "2 carrots, cut into 1cm/½in dice" to "4 carrots, cut into 1cm/½in dice",
+            "320g sheet puff pastry (about 35 x 23cm)" to "2 x 320g sheets puff pastry (about 35 x 23cm)",
+        )
+
+    @Test
+    fun aTinSaidInTwoMeasuresIsTwoTins() =
+        check(
+            twice,
+            "400g/14oz tin chopped tomatoes" to "2 x 400g/14oz tins chopped tomatoes",
+            "500g/1lb 2oz pack beef mince" to "2 x 500g/1lb 2oz packs beef mince",
+            "75cl bottle red wine" to "2 x 75cl bottles red wine",
+        )
+
+    @Test
+    fun anOddLineNeverThrows() {
+        for (l in listOf(
+            "half a- 1 sprig garlic clove, 1 clove crushed",
+            "one x 1 tin tomatoes",
+            "one x 1 x 1 tin",
+            "a 1 a 1",
+            "two two x 2",
+        )) {
+            for (by in listOf(2, 3, 4)) scaler.scale(l, Rational.of(by.toLong()))
+        }
+    }
+
+    @Test
+    fun onlyTheExtraForDustingIsUnmeasured() {
+        check(
+            twice,
+            "300g plain flour, plus extra for dusting" to "600g plain flour, plus extra for dusting",
+            "25g butter, plus a little extra for greasing" to "50g butter, plus a little extra for greasing",
+        )
+        stays("2 tbsp oil, for frying")
+    }
+
+    @Test
     fun everyAmountOnTheLineGrowsNotOnlyTheFirst() =
         check(
             twice,

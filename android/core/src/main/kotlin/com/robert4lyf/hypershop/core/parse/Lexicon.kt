@@ -19,8 +19,10 @@ internal object Lexicon {
             u(QtyUnit.ML, "ml", "millilitre", "millilitres", "milliliter", "milliliters", "mls")
             u(QtyUnit.L, "l", "litre", "litres", "liter", "liters", "ltr")
             u(QtyUnit.TSP, "tsp", "tsps", "teaspoon", "teaspoons", "teaspoonful", "teaspoonfuls")
-            u(QtyUnit.TBSP, "tbsp", "tbsps", "tbs", "tbl", "tbls", "tablespoon", "tablespoons", "tablespoonful", "tablespoonfuls")
+            u(QtyUnit.TBSP, "tbsp", "tbsps", "tbs", "tbl", "tbls", "tblsp", "tblsps")
+            u(QtyUnit.TBSP, "tablespoon", "tablespoons", "tablespoonful", "tablespoonfuls")
             u(QtyUnit.CUP, "cup", "cups", "c")
+            u(QtyUnit.FL_OZ, "floz")
             u(QtyUnit.PINT, "pint", "pints", "pt", "pts")
             u(QtyUnit.QUART, "quart", "quarts", "qt", "qts")
             u(QtyUnit.CLOVE, "clove", "cloves")
@@ -48,15 +50,18 @@ internal object Lexicon {
             "loaf", "loaves", "bulb", "bulbs", "splash", "splashes", "cube", "cubes", "square", "squares",
             "wedge", "wedges", "stem", "stems", "branch", "branches", "pod", "pods", "punnet", "punnets",
             "knob", "knobs", "rasher", "rashers", "box", "boxes", "carton", "cartons", "tub", "tubs",
-            "pot", "pots", "block", "blocks", "bar", "bars", "ball", "balls", "slab", "slabs", "tray", "trays",
+            "pot", "pots", "pouch", "pouches", "block", "blocks", "bar", "bars", "ball", "balls", "slab", "slabs", "tray", "trays",
             "drizzle", "glug", "squeeze", "dollop", "sprinkle", "sprinkling", "scattering",
         )
 
     /** A length before a piece ("5cm piece of ginger", "2 inch stick"): a size, never a count. */
     val lengths = setOf("cm", "mm", "inch", "inches")
 
-    /** "2 dl water": decilitres, read as 100 ml each. */
-    val decilitres = setOf("dl", "decilitre", "decilitres", "deciliter", "deciliters")
+    /** Measures with no unit of their own, read as so many ml each: "2 dl water", "75cl bottle red wine", "1 dessertspoon oil". */
+    val metricParts: Map<String, Rational> =
+        listOf("dl", "decilitre", "decilitres", "deciliter", "deciliters").associateWith { Rational.of(100) } +
+            listOf("cl", "centilitre", "centilitres", "centiliter", "centiliters").associateWith { Rational.of(10) } +
+            listOf("dessertspoon", "dessertspoons", "dessertspoonful", "dessertspoonfuls", "dsp", "dsps").associateWith { Rational.of(10) }
 
     /**
      * Words that end the name: what follows describes it ("parsley for

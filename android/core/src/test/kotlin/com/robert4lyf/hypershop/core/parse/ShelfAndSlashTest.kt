@@ -23,7 +23,14 @@ class ShelfAndSlashTest {
     @Test
     fun aTinOfSomethingTheCatalogueOnlyKnowsFreshStaysATin() {
         // Before the review these became fresh salmon, fresh peaches, fresh pineapple, fresh crab.
-        for (line in listOf("200g tinned salmon", "400g tinned peaches", "canned pineapple", "200g canned crab meat")) {
+        for (line in listOf(
+            "200g tinned salmon",
+            "400g tinned peaches",
+            "canned pineapple",
+            "200g canned crab meat",
+            "1 tin peaches",
+            "400g tin cherry tomatoes",
+        )) {
             val name = parser.parse(line).name
             assertTrue(name.startsWith("tinned ") || name.startsWith("canned "), "$line → $name")
             assertTrue(key(line).startsWith("name:"), "$line → ${key(line)}")

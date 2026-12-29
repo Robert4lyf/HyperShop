@@ -42,6 +42,23 @@ class JuiceAsFruitTest {
     }
 
     @Test
+    fun forMorePeopleTheJuiceIsScaledBeforeItIsRounded() {
+        fun lemons(
+            line: String,
+            servings: Int,
+        ): Rational {
+            val (l, _) = add(ShoppingList(), listOf(line), servings)
+            return l.total(l.liveItems.single().id)[BaseKey.ITEMS]
+        }
+        // 1 tbsp for four is 60 ml for sixteen: two lemons, not one for each four people.
+        assertEquals(Rational.of(2), lemons("1 tbsp lemon juice", 16))
+        assertEquals(Rational.ONE, lemons("1 tbsp lemon juice", 4))
+        assertEquals(Rational.ONE, lemons("2 tbsp lemon juice", 2))
+        assertEquals(Rational.ONE, lemons("squeeze of lemon juice", 16))
+        assertEquals(Rational.of(8), lemons("juice of 2 lemons", 16))
+    }
+
+    @Test
     fun bottledJuiceStaysJuice() {
         assertEquals("cat:lime_juice", row("2 tbsp bottled lime juice").target.mergeKey)
         assertEquals("cat:lemon_juice", row("1 tbsp lemon juice (from a bottle)").target.mergeKey)

@@ -22,6 +22,8 @@ data class IncomingLine(
     val recipeLineId: Long,
     val parsed: ParsedIngredient,
     val target: NewItem,
+    /** As the recipe's line has it: "a squeeze of lemon" bought as one lemon is still one for twice as many. */
+    val noScale: Boolean = parsed.noScale,
 )
 
 data class Incoming(
@@ -107,24 +109,26 @@ class Merger(
         locale: UnitLocale,
         lines: List<Pair<Long, ParsedIngredient>>,
         overrides: Map<String, com.robert4lyf.hypershop.core.model.AisleCode> = emptyMap(),
-    ): Incoming =
-        Incoming(
-            recipeId,
-            servingsOriginal,
-            servings,
-            locale,
-            lines.map { (id, p) ->
-                juiceAsFruit(oneCountUnit(p), locale).let { f -> IncomingLine(id, f, target(f.name, f.aisleSuggestion, overrides, f.raw)) }
-            },
+    ): Incoming {
+        val incoming = Incoming(recipeId, servingsOriginal, servings, locale, emptyList())
+        return incoming.copy(
+            lines =
+                lines.map { (id, p) ->
+                    val f = juiceAsFruit(oneCountUnit(p), locale, if (p.noScale) Rational.ONE else incoming.scale)
+                    IncomingLine(id, f, target(f.name, f.aisleSuggestion, overrides, f.raw), p.noScale)
+                },
         )
+    }
 
     /**
      * V.6: a stalk of celery and a stick of celery are the same thing, but two count units, so "2 stalks" and
      * "2 sticks" from two recipes stood side by side on one row. Celery and rhubarb count in sticks, the
-     * word a British shopper uses. A stick of butter or cinnamon is something else and is left alone.
+     * word a British shopper uses: "2 celery sticks" are two of those, not two whole ones. A stick of butter or
+     * cinnamon is something else and is left alone.
      */
     fun oneCountUnit(p: ParsedIngredient): ParsedIngredient {
-        if (p.unit != QtyUnit.STALK || catalogEntry(p.name)?.id !in STICKS) return p
+        val sticks = p.unit == QtyUnit.STALK || p.unit == null && p.quantity != null && NAMED_STICKS.containsMatchIn(p.name)
+        if (!sticks || catalogEntry(p.name)?.id !in STICKS) return p
         return p.copy(unit = QtyUnit.STICK, quantityText = null)
     }
 
@@ -132,11 +136,13 @@ class Merger(
      * V.2: lemon or lime juice in a recipe is bought as the fruit, unless the recipe says it comes bottled. A lemon
      * gives about 3 tbsp (45 ml) of juice and a lime about 2 tbsp (30 ml); each line rounds up to whole fruit, so
      * "2 tbsp lime juice" is 1 lime. The recipe's own line is unchanged: only what goes on the list is the fruit.
-     * A lemon written by the spoon ("2 tbsp lemon") is the same thing.
+     * A lemon written by the spoon ("2 tbsp lemon") is the same thing. The rounding is of what [scale] times the recipe
+     * needs: 1 tbsp for two people is 4 tbsp for eight, two lemons and not four.
      */
     fun juiceAsFruit(
         p: ParsedIngredient,
         locale: UnitLocale,
+        scale: Rational = Rational.ONE,
     ): ParsedIngredient {
         val (fruit, yieldMl) = JUICE[catalogEntry(p.name)?.id] ?: return p
         val said = (p.raw + " " + p.note.orEmpty()).lowercase()
@@ -146,7 +152,7 @@ class Merger(
         val whole = q[BaseKey.ITEMS]
         val n =
             when {
-                !liquid.isZero -> Rational.of(ceil(liquid.toDouble() / yieldMl - SLACK).toLong().coerceAtLeast(1))
+                !liquid.isZero -> Rational.of(ceil((liquid * scale).toDouble() / yieldMl - SLACK).toLong().coerceAtLeast(1)) / scale
                 !whole.isZero -> return p // already counted as fruit: "juice of 2 lemons"
                 q.isPresence && !p.name.endsWith("juice") -> return p // "lemon wedges, to serve"
                 else -> Rational.ONE
@@ -298,7 +304,7 @@ class Merger(
                     status[l.recipeLineId] = LineStatus.IN_STOCK
                     continue
                 }
-                val noScale = l.parsed.noScale
+                val noScale = l.noScale
                 val entry = l.target.catalogId?.let { catalog.byId[it] }
                 val q = bought(l.parsed, entry, incoming.locale).let { if (noScale) it else it.times(scale) }
                 status[l.recipeLineId] = LineStatus.ADDED
@@ -375,6 +381,7 @@ class Merger(
 
         /** Produce counted in sticks, whichever of "stalk" or "stick" the recipe says. */
         val STICKS = setOf("celery", "rhubarb")
+        val NAMED_STICKS = Regex("""\b(?:stick|stalk|rib)s?$""")
 
         /** Words saying the juice is bought as juice. */
         val BOTTLED = listOf("bottle", "concentrate", "squeezy", "jif", "carton", "shop-bought", "store-bought")

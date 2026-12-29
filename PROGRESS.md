@@ -1139,3 +1139,16 @@ Five reviewers, each given one part to break: `:core`, `:data`, the app's screen
   - A cup weight cleared by hand in the ingredient library came back; an edited pack note kept the old weight of one.
   - Check: `DisplayBuyTest`, `GoesWellTest`, `BasketEvalTest` (`:core`), `WatchAndRekeyTest.aNewCatalogueCounts…` (`:data`),
     `RecipesViewModelTest`, `IngredientLibraryTest` (`:app`)
+- [x] [hunt-2] Reading and scaling lines (`:core`). Of 824 lines in the test data, only the seven with "plus more to taste"
+  or "plus extra for frying" now read or scale differently.
+  - The cooking view, for twice as many: "water (about 40C)" became 80C, "steaks, each about 200g" 400g, "2.5cm/1in cubes"
+    2in, "two x 150g fillets" 300g, and "75g per person" 150g. All of these stay now. "one x 1 tin" crashed the page.
+  - "400g/14oz tin chopped tomatoes" is one tin, not 400 g of "tin chopped tomatoes"; twice that is "2 x 400g/14oz tins".
+  - "300g flour, plus extra for dusting" was never scaled, on the list or in the cooking view.
+  - "(1,000ml)" after a name was 1 ml. "cl", "dessertspoon", "tblsp", "floz" and "pouch" were read as part of the name.
+  - Lemon juice is scaled before it is rounded up to whole lemons; a squeeze stays one lemon.
+  - "2 celery sticks" were two whole celeries. "400g tin cherry tomatoes" was filed with the fresh ones.
+  - A pint typed by hand is a British pint. "two to three tbsp" is a range. "1 red, 1 yellow and 1 green pepper" is flagged.
+  - Searching "cookie" finds Chocolate Chip Cookies.
+  - Check: `LineScalerTest`, `RuleParserTest`, `ShopAmountTest`, `JuiceAsFruitTest`, `SameThingTest`, `ShelfAndSlashTest`,
+    `RecipeSearchTest` (`:core`)

@@ -31,7 +31,7 @@ Derived flags (computed in Kotlin from the fields above, for both parsers):
 | Flag | Rule |
 |---|---|
 | `garnish` | `note` or `raw` contains "garnish", "to serve", "for serving", "to decorate". |
-| `noScale` | `quantity == null`, or `raw` contains "to taste", "for frying", "for greasing", "for dusting", "as needed". |
+| `noScale` | `quantity == null`, or `raw` contains "to taste", "for frying", "for greasing", "for dusting", "as needed" — but not only in what is said of an extra: "300g flour, plus extra for dusting" is scaled (2026-12). |
 | `check` | Rule parser only: the line matched an unhandled pattern (R7). Highlighted in review. |
 
 Numbers are decimals in JSON; Kotlin holds them as `Rational` (unicode and
@@ -51,20 +51,20 @@ Serialised lower case (Claude's enum and the golden JSON use these strings).
 
 - **R2.1 Case-sensitive spoons.** `T` and `Tbsp`-like capital T alone = tbsp; lower-case `t` alone = tsp. All other unit words are case-insensitive.
 - **R2.2 Locale factors** (for `QtyBase`, PLAN §3.3): cup = 240 ml (US) or 250 ml (metric); pint = 473 ml (US) or 568 ml (UK); quart = 946 ml (US) or 1137 ml (UK); fl oz = 29.57 ml (US) or 28.41 ml (UK); tbsp = 15 ml; tsp = 5 ml; oz = 28.35 g; lb = 453.6 g. A recipe's `unitLocale` is `US` unless it uses metric masses/volumes (g, kg, ml, l), or the source is a UK site, in which case `METRIC`/`UK`.
-- **R2.4 Other units (rule parser):** ear, leaf/leaves, bag, strip, rectangle, handful, bottle, jar, sheet, drop, loaf, bulb, splash, cube, square, wedge, stem, branch, pod, punnet, knob, rasher, box, carton, tub, pot, block, bar, ball, slab, tray, drizzle, glug, squeeze, dollop, sprinkle(ing), scattering, sachet-like containers not in R2. Size words between the number and the unit go to `note` ("2 medium cloves garlic" → 2 clove, note medium; also fat, rounded, plump, juicy, thumb-sized, organic, each). With no number, a leading unit word (and a following "of") goes to `note` and the quantity stays `null` — except R3.3's pinch, dash, bunch, sprig and head. `a <other unit> of X` ("a drizzle of olive oil", "a knob of butter") is R6 presence with the measure in `note`, not a count and not flagged. After a size, an R2.4 word is a shape, not a unit: `125g ball mozzarella` → 125 g, note "ball"; `250g tub mascarpone` → 250 g.
+- **R2.4 Other units (rule parser):** ear, leaf/leaves, bag, strip, rectangle, handful, bottle, jar, sheet, drop, loaf, bulb, splash, cube, square, wedge, stem, branch, pod, punnet, knob, rasher, box, carton, tub, pot, pouch, block, bar, ball, slab, tray, drizzle, glug, squeeze, dollop, sprinkle(ing), scattering, sachet-like containers not in R2. Size words between the number and the unit go to `note` ("2 medium cloves garlic" → 2 clove, note medium; also fat, rounded, plump, juicy, thumb-sized, organic, each). With no number, a leading unit word (and a following "of") goes to `note` and the quantity stays `null` — except R3.3's pinch, dash, bunch, sprig and head. `a <other unit> of X` ("a drizzle of olive oil", "a knob of butter") is R6 presence with the measure in `note`, not a count and not flagged. After a size, an R2.4 word is a shape, not a unit: `125g ball mozzarella` → 125 g, note "ball"; `250g tub mascarpone` → 250 g.
 - **R2.3 Dimensions.** `MASS` (base g), `VOLUME` (base ml), `COUNT` (base: one of the unit, or one item when `unit == null`). Pinch and dash are `COUNT` (never converted).
 
 ## R3 — Quantities
 
 - **R3.1** Integers, decimals (`1.5`, `1,5` with a comma before exactly one or two digits), slash fractions (`1/2`), mixed numbers (`1 1/2`, `1-1/2`), unicode vulgar fractions (`½ ⅓ ⅔ ¼ ¾ ⅕ ⅛` …), and a digit glued to a unicode fraction (`1½`).
-- **R3.2 Ranges**: `1-2`, `1 – 2`, `1 to 2`, `1 or 2` (between two numbers) → `quantity` 1, `quantity_max` 2.
+- **R3.2 Ranges**: `1-2`, `1 – 2`, `1 to 2`, `1 or 2` (between two numbers) → `quantity` 1, `quantity_max` 2. In words too: `two to three`.
 - **R3.3** Number words `a`/`an` before a unit (= 1), `one`…`twelve`, `half`, `dozen` (= 12). A line that *starts* with a unit word and has no number ("Pinch of cayenne", "Strip of orange peel" is not — strip is not a unit) has quantity 1.
-- **R3.4 Parenthetical alternatives**: a parenthesised amount with a unit right after the primary amount/unit (`2 cups (300g)`, `1 (14-ounce) tin`) is `alt_quantity`/`alt_unit`. For "`N (size-unit) container`" the container is the unit and the size goes to alt: `1 (400g) tin tomatoes` → qty 1 tin, alt 400 g.
+- **R3.4 Parenthetical alternatives**: a parenthesised amount with a unit right after the primary amount/unit (`2 cups (300g)`, `1 (14-ounce) tin`) is `alt_quantity`/`alt_unit`. For "`N (size-unit) container`" the container is the unit and the size goes to alt: `1 (400g) tin tomatoes` → qty 1 tin, alt 400 g. The size may be said twice: `400g/14oz tin` → qty 1, unit tin, alt 400 g.
 - **R3.5** `x` multipliers (`2 x 400g tins`) → qty 2, unit tin, alt 400 g. With no container (`4 x 150g salmon fillets`) → qty 4, no unit (a count), alt 150 g, name `salmon fillets`.
 - **R3.6** "plus" a second amount in the same unit, of the same thing, is added: "2 tbsp plus 1 tbsp butter" and "2 tbsp butter plus 1 tbsp melted" are 3 tbsp, "1 egg, plus 1 egg yolk" is 2 (the catalogue's same item), shown as the sum. In another unit ("½ cup plus 2 tbsp", "and 1 tsp") the extra goes into `note`, not added. "Plus" an amount of something else ("2 tbsp butter, plus 1 tbsp oil") is flagged (R7) and not added. Inside brackets ("(plus 50g for dusting)") it is never added.
 - **R3.7 An amount after the name** (Release C): when the line starts with no amount and ends with one — `Eggs 2`, `Eggs - 6, large`, `mince 500g`, `bananas x6`, `Spinach 8.8 oz`, `Tomato purée 1 ¼ cup`, `Beef (minced) 10.6 oz` — the trailing number (with its unit, and a `x` or dash before it) is the amount and what precedes it is the name; a note after a comma stays a note. `quantity_text` is the trailing text.
 - **R3.8 Lengths are sizes.** A number followed by `cm`, `mm`, `inch`/`inches` (`5cm piece of ginger`, `2cm cinnamon stick`, `1 2cm piece ginger`, `a 3cm piece`) goes to `note`; the quantity is 1 (of the unit that follows, e.g. `piece`), never the length.
-- **R3.9 Decilitres.** `dl`, `decilitre(s)` → `ml` × 100 (`2 dl` → 200 ml).
+- **R3.9 Decilitres and the like.** `dl`, `decilitre(s)` → `ml` × 100 (`2 dl` → 200 ml); `cl`, `centilitre(s)` → `ml` × 10 (`75cl bottle red wine` → 750 ml); `dessertspoon(s)`, `dsp` → 10 ml.
 - **R3.10** `a`/`an` straight after a number is skipped (`½ a bunch`, `½ an onion`).
 
 ## R4 — Name vs note

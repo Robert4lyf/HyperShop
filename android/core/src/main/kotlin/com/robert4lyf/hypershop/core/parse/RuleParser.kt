@@ -222,12 +222,13 @@ class RuleParser(
                     i++
                     unit = readUnit()
                 } else {
-                    if (word(i) in Lexicon.decilitres) {
+                    val part = Lexicon.metricParts[word(i)]
+                    if (part != null) {
                         // "2 dl water": a decilitre is 100 ml.
                         i++
                         unit = QtyUnit.ML
-                        qty = qty!! * DECILITRE
-                        qtyMax = qtyMax?.times(DECILITRE)
+                        qty = qty!! * part
+                        qtyMax = qtyMax?.times(part)
                     } else {
                         unit = readUnit()
                     }
@@ -248,20 +249,12 @@ class RuleParser(
                         }
                     }
                     // R3.4: 400g tin chopped tomatoes
-                    if (unit != null && unit.dimension != Dimension.COUNT) {
-                        val save = i
-                        val container = readUnit()
-                        if (container != null && container in Lexicon.containers) {
-                            altQty = qty
-                            altUnit = unit
-                            qty = Rational.ONE
-                            unit = container
-                        } else if (container == QtyUnit.OTHER) {
-                            // "125g ball mozzarella", "250g tub mascarpone": the amount stands, the shape is a note.
-                            notes += toks[i - 1].text.lowercase()
-                        } else {
-                            i = save
-                        }
+                    val tin = sizedContainer(unit)
+                    if (tin != null) {
+                        altQty = qty
+                        altUnit = unit
+                        qty = Rational.ONE
+                        unit = tin
                     }
                     // 2 cups/225 grams
                     if (unit != null && kind(i) == Kind.SLASH && kind(i + 1) == Kind.NUM) {
@@ -278,6 +271,14 @@ class RuleParser(
                                 notes += span(save + 1, i)
                             } else {
                                 i = more
+                            }
+                            // "400g/14oz tin chopped tomatoes": one tin of the first size.
+                            val sized = sizedContainer(unit)
+                            if (sized != null) {
+                                altQty = qty
+                                altUnit = unit
+                                qty = Rational.ONE
+                                unit = sized
                             }
                         } else {
                             i = save
@@ -343,6 +344,12 @@ class RuleParser(
             val more = if (qty != null) plusAfterName(name, unit) else null
             if (more != null) {
                 // "2 tbsp (30g) butter, plus 1 tbsp": the grams written for the first amount grow with it.
+                // So do those written after the name: "2 cups flour (240g), plus 1 cup".
+                if (altQty == null) {
+                    val said = ParsedIngredient(text, name, qty, unit = unit, note = notes.joinToString(", ")).metricAlt
+                    altQty = said?.first
+                    altUnit = said?.second
+                }
                 altQty = altQty?.let { if (qty!!.isZero) it else it * (qty!! + more) / qty!! }
                 qty = qty!! + more
                 qtyMax = qtyMax?.plus(more)
@@ -356,6 +363,8 @@ class RuleParser(
             if ("optional" in lower || "if desired" in lower || "if you like" in lower) optional = true
             // Several things on one line ("Toppings: cheese, avocado, lettuce"): one of them would be wrong.
             if (toks.any { it.kind == Kind.COLON } && toks.count { it.kind == Kind.COMMA } >= 2) flag("several items on one line")
+            // "1 red, 1 yellow and 1 green pepper": what the first one is comes last.
+            if (name in COLOURS && toks.drop(i).any { it.kind == Kind.NUM }) flag("several items on one line")
             // A sum is shown as the sum, not as the first amount written.
             val quantityText = if (summed) null else trailingText ?: if (qtyEnd > qtyStart) span(qtyStart, qtyEnd).trim() else null
             return ParsedIngredient(
@@ -435,11 +444,11 @@ class RuleParser(
         /** A slash or unicode vulgar fraction (not a decimal like 0.5). */
         fun isFraction(t: Token): Boolean = t.text.contains('/') || t.text.contains('⁄') || t.text.none { it.isDigit() }
 
-        /** R3.2: 1-2, 1 – 2, 1 to 2, 1 or 2. */
+        /** R3.2: 1-2, 1 – 2, 1 to 2, 1 or 2, "two to three". */
         fun readRangeEnd(first: Rational): Rational? {
             val sep = toks.getOrNull(i) ?: return null
             val isSep = sep.kind == Kind.DASH || word(i) == "to" || word(i) == "or"
-            if (!isSep || kind(i + 1) != Kind.NUM) return null
+            if (!isSep || kind(i + 1) != Kind.NUM && word(i + 1) !in COUNTS) return null
             val save = i
             i++
             val second = readNumber()
@@ -483,6 +492,19 @@ class RuleParser(
         }
 
         fun unitAt(at: Int): Pair<QtyUnit, Int>? = this@RuleParser.unitAt(toks, at)
+
+        /**
+         * R3.4: the container straight after a size ("400g tin"), read; null when there is none. A shape that is no
+         * container of ours ("125g ball mozzarella", "250g tub mascarpone") goes in the note, and the amount stands.
+         */
+        fun sizedContainer(size: QtyUnit?): QtyUnit? {
+            if (size == null || size.dimension == Dimension.COUNT) return null
+            val save = i
+            val unit = readUnit()
+            if (unit != null && unit in Lexicon.containers) return unit
+            if (unit == QtyUnit.OTHER) notes += toks[i - 1].text.lowercase() else i = save
+            return null
+        }
 
         fun amountIn(
             from: Int,
@@ -866,7 +888,10 @@ class RuleParser(
         val LEADING_QUALIFIERS = setOf("about", "approx", "approximately", "around", "roughly")
 
         val DOZEN: Rational = Rational.of(12)
-        val DECILITRE: Rational = Rational.of(100)
+
+        /** Numbers in words that can end a range. */
+        val COUNTS = Lexicon.numberWords.keys - setOf("a", "an", "half", "dozen")
+        val COLOURS = setOf("red", "yellow", "green", "orange", "white", "brown", "black", "purple")
 
         /** "long- or short-grain": a word, a hyphen, "or", and a hyphenated word sharing its tail. */
         val HYPHEN_OR = Regex("^([a-z]+)-or ([a-z]+)-([a-z]+)")
