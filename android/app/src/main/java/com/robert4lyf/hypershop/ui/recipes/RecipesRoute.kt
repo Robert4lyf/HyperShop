@@ -898,15 +898,23 @@ fun UseDetailContent(
                 }
             }
             items(lines.size, key = { j -> "l-$i-$j" }) { j ->
-                val (text, inStock) = lines[j]
+                val (text, inStock, partInStock) = lines[j]
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("•", color = if (inStock) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
-                    Text(
-                        text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (inStock) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (inStock) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (partInStock.isNotEmpty()) {
+                            Text(
+                                "At home: ${partInStock.joinToString(", ")}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
+                        }
+                    }
                     if (inStock) {
                         Text("At home", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
                     }

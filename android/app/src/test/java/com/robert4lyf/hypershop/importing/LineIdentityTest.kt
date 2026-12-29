@@ -271,6 +271,23 @@ class LineIdentityTest {
     }
 
     @Test
+    fun theRecipeAsWrittenHasALineOnceHoweverManyIngredientsItIsReadAs() {
+        fun shown(lines: List<ParsedIngredient>) = LineIdentity.written(lines).map { it.text to it.parts }
+        val toServe = "cooked rice or tortillas, coriander, feta, lime wedges and chopped red onion, to serve (optional)"
+        val served =
+            listOf("rice", "tortillas", "coriander", "feta", "lime", "red onion").map { ParsedIngredient(raw = toServe, name = it) }
+        assertEquals(listOf(toServe to (0..5).toList()), shown(served.map { it.copy(sourceLine = 9) }))
+        // Saved before lines were numbered.
+        assertEquals(listOf(toServe to (0..5).toList()), shown(served))
+        // A line the recipe really has twice is there twice, split or not.
+        assertEquals(listOf(listOf(0), listOf(1)), shown(numbered(sugar to 0, sugar to 1)).map { it.second })
+        assertEquals(listOf(listOf(0, 1), listOf(2, 3)), shown(listOf(salt, pepper, salt, pepper)).map { it.second })
+        // One part reworded on the review: its own words, beside the line it came from.
+        val reworded = listOf(salt.copy(raw = "2 tsp sea salt", sourceLine = 3), pepper.copy(sourceLine = 3))
+        assertEquals(listOf("2 tsp sea salt" to listOf(0), "salt and pepper" to listOf(1)), shown(reworded))
+    }
+
+    @Test
     fun aRuleParsedLineAndATypedOneKeepTheirOwnNumber() {
         val lines = com.robert4lyf.hypershop.core.parse.RuleParser().parseLines(listOf("For the cake:", "100 g sugar", "100 g sugar"))
         assertEquals(listOf(1, 2), lines.map { it.sourceLine })

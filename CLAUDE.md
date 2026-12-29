@@ -70,7 +70,8 @@ and retry; `verify.sh` already does.
   "100 g sugar" twice. Corrections and removals are filed by `LineOrigin`
   (source text + occurrence) and laid over Claude by `LineIdentity.reconcile`,
   which never moves a correction it cannot line up. `rawLines` is what Claude
-  reads and stays as the recipe wrote it.
+  reads and stays as the recipe wrote it. To show a recipe's lines use `LineIdentity.written`: several
+  ingredients can share one line, so a line per ingredient repeats it.
 - **A saved recipe's rating, notes, photo and method belong to its library entry**
   (`RecipeNote`, by `LibraryRecipe.key`), not to a copy: Edit and Add again
   make new copies. The method is the page's own text as imported (a step a

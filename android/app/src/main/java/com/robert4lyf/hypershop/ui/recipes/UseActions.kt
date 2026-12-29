@@ -37,16 +37,17 @@ class UseActions(
         scope.launch {
             if (use.recipeId == null) {
                 val lines = c.repository.manualLines(use.useId) ?: return@launch
-                _detail.value = UseDetail(use, null, listOf(null to lines.map { it to false }))
+                _detail.value = UseDetail(use, null, listOf(null to lines.map { UseLine(it) }))
                 return@launch
             }
             val src = c.repository.editSource(use.useId) ?: return@launch
             val inStock = src.inStockLines.toSet()
-            val sections = ArrayList<Pair<String?, MutableList<Pair<String, Boolean>>>>()
-            src.lines.forEachIndexed { i, l ->
-                if (sections.isEmpty() || sections.last().first != l.section) sections += l.section to mutableListOf()
-                sections.last().second += l.raw to (i in inStock)
-            }
+            val sections =
+                bySection(LineIdentity.written(src.lines)) { l ->
+                    val here = l.parts.filter { it in inStock }
+                    val all = here.size == l.parts.size
+                    UseLine(l.text, all, if (all) emptyList() else here.map { src.lines[it].name })
+                }
             val written = src.recipe.servingsOriginal?.takeIf { it != src.servings }
             _detail.value = UseDetail(use, written, sections)
         }

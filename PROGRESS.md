@@ -1057,3 +1057,17 @@ written by Claude, and guesses at what freezes well or when to use it by.)
     release builds and manifests, and the catalogue, parity, golden, sync-model and Monkey C limit checks (Robolectric's
     runtimes from Google's mirror, as above). Not run here: the emulator scenarios and the watch compile (CI), and
     anything on a phone.
+
+## Fix — a recipe's page repeated a line read as several ingredients (`claude/dreamy-fermat-li4g2o`, from 2638b6d)
+
+- [x] [fix] "1 pinch Salt and pepper" showed twice, and a line of six things to serve with six times: a recipe's page and
+  its cooking view had a line per ingredient, where Claude reads one line as several. They show the recipe's lines now
+  (`LineIdentity.written`, by the source line each ingredient already carries), so recipes saved before are right too. A
+  line the recipe really has twice is still there twice. The shopping list was never wrong: each part is its own item.
+  - The page of a recipe on the list had it too. There a line partly in stock now says which part: "At home: salt".
+  - "12 ingredients" still counts what there is to buy, so salt and pepper are two.
+  - Check: `LineIdentityTest.theRecipeAsWritten…`, `RecipesViewModelTest.aLineReadAsSeveral…`,
+    `RecipesScreenTest.aRecipeOnTheListShowsItsInStockLines` (`:app`)
+  - Run here: ktlint, every unit test of every module (1,080; the 3 live Claude checks skipped), the debug and release builds
+    and manifests, and the catalogue, parity, golden, sync-model and Monkey C limit checks. Not run here: the emulator
+    scenarios (CI), and anything on a phone.

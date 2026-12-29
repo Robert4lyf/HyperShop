@@ -408,8 +408,14 @@ class RecipesScreenTest {
                 writtenFor = 6,
                 sections =
                     listOf(
-                        null to listOf("500g beef mince" to false, "2 onions" to false, "1 tsp salt" to true),
-                        "To serve" to listOf("Soured cream" to true),
+                        null to
+                            listOf(
+                                UseLine("500g beef mince"),
+                                UseLine("2 onions"),
+                                UseLine("Salt and pepper", partInStock = listOf("salt")),
+                                UseLine("1 tsp cumin", inStock = true),
+                            ),
+                        "To serve" to listOf(UseLine("Soured cream", inStock = true)),
                     ),
             )
         compose.setContent {
@@ -417,6 +423,8 @@ class RecipesScreenTest {
         }
         compose.onNodeWithText("Serves 4 (written for 6)", substring = true).assertExists()
         compose.onAllNodesWithText("At home").assertCountEquals(2)
+        // Read as two things, one of them there: which.
+        compose.onNodeWithText("At home: salt").assertExists()
         compose.onNodeWithTag("use-detail-edit").performClick()
         assertEquals(1, edited)
         compose.onNodeWithTag("use-photo").assertExists()

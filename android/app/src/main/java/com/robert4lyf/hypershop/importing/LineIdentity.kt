@@ -99,6 +99,26 @@ object LineIdentity {
         return out to raw
     }
 
+    /** One line of a recipe as it is written, and which ingredients (indices) were read from it. */
+    data class WrittenLine(
+        val text: String,
+        val section: String?,
+        val parts: List<Int>,
+    )
+
+    /**
+     * The recipe as written, for showing it: a line once, however many ingredients were read from it ("salt and
+     * pepper", a line of things to serve with), and twice only when the recipe says it twice ([sourceKeys]). A part
+     * whose text was changed by hand is a line of its own.
+     */
+    fun written(lines: List<ParsedIngredient>): List<WrittenLine> {
+        val keys = sourceKeys(lines)
+        return lines.indices
+            .groupBy { keys[it] to normal(lines[it].raw) }
+            .values
+            .map { WrittenLine(lines[it.first()].raw, lines[it.first()].section, it) }
+    }
+
     /**
      * Claude's reading [lines] of the source lines [raw] it was sent, each line given the index of the source
      * line it came from. Matched by text, in order, one source occurrence per ingredient, except that within a
