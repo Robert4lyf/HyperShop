@@ -80,6 +80,17 @@ class BackupFileValidatorTest {
     }
 
     @Test
+    fun anIngredientNamedBeforeTheCatalogueHadItIsNoReasonToRefuseABackup() {
+        // An update of the app brought a bundled "onion": yours is found first, and the file still restores.
+        assertEquals(
+            emptyList<String>(),
+            problems(edit { copy(id = "user_onion", name = "onion", plural = "onions", synonyms = emptyList()) }),
+        )
+        // Its id was made from the whole of a long name until December 2026.
+        assertEquals(emptyList<String>(), problems(edit { copy(id = "user_" + "x".repeat(200)) }))
+    }
+
+    @Test
     fun duplicatesConflictsAndRings() {
         val z = ok.libraryEdits.single()
         refused(ok.copy(libraryEdits = listOf(z, z)), "duplicate ids")

@@ -591,6 +591,25 @@ interface ListDao {
     @Query("DELETE FROM Regular WHERE mergeKey = :key")
     suspend fun deleteRegular(key: String)
 
+    /** A preference already kept under [to] stays; [deleteRegular] then takes what is left under [from]. */
+    @Query("UPDATE OR IGNORE Regular SET mergeKey = :to WHERE mergeKey = :from")
+    suspend fun renameRegular(
+        from: String,
+        to: String,
+    )
+
+    @Query("SELECT mergeKey, MAX(displayName) AS displayName FROM TripItem GROUP BY mergeKey")
+    suspend fun tripKeys(): List<KeyAndName>
+
+    @Query("UPDATE OR IGNORE TripItem SET mergeKey = :to WHERE mergeKey = :from")
+    suspend fun renameTripItems(
+        from: String,
+        to: String,
+    )
+
+    @Query("DELETE FROM TripItem WHERE mergeKey = :key")
+    suspend fun deleteTripItems(key: String)
+
     @Query("DELETE FROM Regular")
     suspend fun clearRegulars()
 

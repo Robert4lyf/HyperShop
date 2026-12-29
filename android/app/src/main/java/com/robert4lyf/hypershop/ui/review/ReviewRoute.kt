@@ -207,6 +207,13 @@ fun ReviewRoute(
                     }
                 }
             }
+        ReviewState.Gone ->
+            LaunchedEffect(Unit) {
+                onMain {
+                    onDone()
+                    show(container, snackbar, UiMessage("Your data was restored, so this review was closed"))
+                }
+            }
         ReviewState.Cancelled ->
             LaunchedEffect(Unit) {
                 onMain {

@@ -103,18 +103,28 @@ class AppContainer(
 
     private val libraryWrites = kotlinx.coroutines.sync.Mutex()
 
-    /** Idempotent outbox replay. A failed file write stays queued, including across process death. */
+    /**
+     * Idempotent outbox replay. A failed file write stays queued, including across process death. An edit that is refused
+     * (its name is another ingredient's now) always will be: it is dropped and said, never kept to fail at every start.
+     */
     suspend fun flushLibraryEdits() {
         libraryWrites.lock()
         try {
             for (pending in repository.pendingLibraryEdits()) {
                 val edit =
-                    kotlinx.serialization.json.Json.decodeFromString(
-                        com.robert4lyf.hypershop.catalog.EntryEdit.serializer(),
-                        pending.payload,
-                    )
-                val result = library.save(edit)
-                check(result is com.robert4lyf.hypershop.catalog.SaveResult.Saved) { "Ingredient preferences could not be saved: $result" }
+                    try {
+                        kotlinx.serialization.json.Json.decodeFromString(
+                            com.robert4lyf.hypershop.catalog.EntryEdit.serializer(),
+                            pending.payload,
+                        )
+                    } catch (e: kotlinx.serialization.SerializationException) {
+                        Timber.e(e, "An ingredient edit could not be read")
+                        null
+                    }
+                val result = edit?.let { library.save(it, typed = false) }
+                if (result is com.robert4lyf.hypershop.catalog.SaveResult.Taken) {
+                    notice.value = "${result.name} is already ${result.by} in your ingredients, so its category wasn't changed"
+                }
                 repository.rekeyIfCatalogChanged()
                 repository.completeLibraryEdit(pending.id)
             }
@@ -342,7 +352,12 @@ class AppContainer(
                 }
                 null -> Unit
             }
-            flushLibraryEdits()
+            // Still queued if the file can't be written now: no reason to keep the list from its owner.
+            try {
+                flushLibraryEdits()
+            } catch (e: java.io.IOException) {
+                Timber.e(e, "Ingredient edits wait for the next start")
+            }
             repository.checkEpoch(marker)
             repository.rekeyIfCatalogChanged()
             // Only now: an interrupted restore is resolved, so the photos it brought are named by the database

@@ -1,5 +1,6 @@
 package com.robert4lyf.hypershop.catalog
 
+import com.robert4lyf.hypershop.backup.BackupFileValidator
 import com.robert4lyf.hypershop.core.catalog.Catalog
 import com.robert4lyf.hypershop.core.catalog.CatalogEntry
 import com.robert4lyf.hypershop.core.catalog.CatalogKey
@@ -130,10 +131,17 @@ class IngredientLibrary(
     /** The bundled version of an ingredient, for "Reset". */
     fun original(id: String): CatalogEntry? = base.byId[id]
 
-    /** Saves [edit] (a new ingredient when its id is blank). */
-    suspend fun save(edit: EntryEdit): SaveResult =
+    /**
+     * Saves [edit] (a new ingredient when its id is blank). [typed] false: made from an entry to change one thing about
+     * it (its category, how it is sold), so another word of it that has since become an ingredient of yours is left to
+     * that one, not a reason to refuse.
+     */
+    suspend fun save(
+        edit: EntryEdit,
+        typed: Boolean = true,
+    ): SaveResult =
         lock.withLock {
-            val name = edit.name.trim()
+            val name = edit.name.trim().take(BackupFileValidator.MAX_NAME).trim()
             if (name.isEmpty()) return@withLock SaveResult.NoName
             val id = edit.id.ifBlank { newId(name) }
             val custom = !isBundled(id)
@@ -141,10 +149,12 @@ class IngredientLibrary(
                 edit.copy(
                     id = id,
                     name = name,
-                    plural = edit.plural.trim().ifEmpty { name },
-                    synonyms = edit.synonyms.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { CatalogKey.of(it) },
-                    shoppingUnit = edit.shoppingUnit.trim(),
-                    packNote = edit.packNote?.trim()?.takeIf { it.isNotEmpty() },
+                    plural = edit.plural.trim().take(BackupFileValidator.MAX_NAME).ifEmpty { name },
+                    synonyms =
+                        edit.synonyms.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { CatalogKey.of(it) }
+                            .filter { n -> typed || catalog.lookup(n).let { it == null || it.id == id } },
+                    shoppingUnit = edit.shoppingUnit.trim().take(BackupFileValidator.MAX_UNIT),
+                    packNote = edit.packNote?.trim()?.take(BackupFileValidator.MAX_NOTE)?.takeIf { it.isNotEmpty() },
                     custom = custom,
                     // The form shows the weight in use, so none there means none is wanted.
                     noCupWeight = edit.gramsPerCup == null && base.byId[id]?.gramsPerCup != null,
@@ -274,7 +284,7 @@ class IngredientLibrary(
     }
 
     private fun newId(name: String): String {
-        val slug = CatalogKey.of(name).replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "item" }
+        val slug = CatalogKey.of(name).replace(Regex("[^a-z0-9]+"), "_").take(MAX_SLUG).trim('_').ifEmpty { "item" }
         var id = "user_$slug"
         var n = 2
         while (catalog.byId.containsKey(id) || id in _edits.value) id = "user_${slug}_${n++}"
@@ -282,6 +292,8 @@ class IngredientLibrary(
     }
 
     companion object {
+        private const val MAX_SLUG = 60
+
         /**
          * An edit holds every other word its ingredient had when it was made. One the catalogue has since given an
          * entry of its own ("chipotle paste", once chipotle in adobo's) is dropped from the edit: a word belongs to one

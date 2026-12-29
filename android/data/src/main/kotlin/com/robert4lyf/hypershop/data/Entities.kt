@@ -393,6 +393,12 @@ data class TripItemEntity(
     val unitHint: String?,
 )
 
+/** What a past trip's items were kept under, and one name each was called. */
+data class KeyAndName(
+    val mergeKey: String,
+    val displayName: String,
+)
+
 /** A Buy again preference: [pinned] always offered, or not, hidden from suggestions. */
 @Serializable
 @Entity(tableName = "Regular")

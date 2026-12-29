@@ -224,6 +224,9 @@ sealed interface ReviewState {
 
     data object Cancelled : ReviewState
 
+    /** The list and everything with it was replaced by a restore while this was open: it closes, with nothing to undo. */
+    data object Gone : ReviewState
+
     /** "Already on your list — add again?" */
     data class AlreadyOnList(
         val title: String,
@@ -248,6 +251,12 @@ class ReviewViewModel(
 
     private var result: ImportResult? = null
     private var stored: StoredRecipe? = null
+
+    /**
+     * The list this review was opened on. A restore replaces it, the recipe stored here and the job with it: there is
+     * nothing left to add this to, and the ids held here are other rows' now.
+     */
+    private var epoch: Long? = null
     private var preview: Preview? = null
     private var decisions: MutableMap<String, RowDecision> = mutableMapOf()
     private var servings: Int? = null
@@ -301,9 +310,26 @@ class ReviewViewModel(
      * the preview, the stored recipe and the decisions across suspensions). Once
      * Added or Cancelled, later actions do nothing.
      */
-    private fun act(block: suspend () -> Unit): Job = viewModelScope.launch { ops.withLock { if (!finished()) block() } }
+    private fun act(block: suspend () -> Unit): Job =
+        viewModelScope.launch {
+            ops.withLock {
+                if (finished()) return@withLock
+                if (listReplaced()) {
+                    stored = null
+                    _state.value = ReviewState.Gone
+                    return@withLock
+                }
+                block()
+            }
+        }
 
-    private fun finished() = _state.value is ReviewState.Added || _state.value == ReviewState.Cancelled
+    private suspend fun listReplaced(): Boolean {
+        val now = c.repository.listEpoch()
+        if (epoch == null) epoch = now
+        return epoch != now
+    }
+
+    private fun finished() = _state.value.let { it is ReviewState.Added || it == ReviewState.Cancelled || it == ReviewState.Gone }
 
     /** The Claude call in flight, or the last one: an answer that lands after Stop is laid over by [stopRetry]. */
     private var pendingAnswer: Deferred<ImportResult>? = null
@@ -826,7 +852,7 @@ class ReviewViewModel(
                     }
                 ops.withLock {
                     try {
-                        if (!finished()) {
+                        if (!finished() && !listReplaced()) {
                             // Laid over the review as it is now, not as it was when the call started: rows ticked
                             // and lines corrected meanwhile stand, and a second Ask Claude after Stop and an edit
                             // joins the first call (AppContainer.claudeParse).

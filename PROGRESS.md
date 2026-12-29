@@ -1152,3 +1152,17 @@ Five reviewers, each given one part to break: `:core`, `:data`, the app's screen
   - Searching "cookie" finds Chocolate Chip Cookies.
   - Check: `LineScalerTest`, `RuleParserTest`, `ShopAmountTest`, `JuiceAsFruitTest`, `SameThingTest`, `ShelfAndSlashTest`,
     `RecipeSearchTest` (`:core`)
+- [x] [hunt-3] Data, backup and start-up.
+  - Start-up could stick at "Couldn't open your list" for good: an ingredient's category edit whose name had since become
+    another ingredient's was replayed and refused at every start. It is dropped and said. A re-key of a row already merged
+    into another crashed the same way.
+  - A backup said "Backed up" and could never be restored: a second store arranged before its aisles were ordered, an
+    ingredient of yours the catalogue has since gained, or a name over about 95 letters. Each now writes and reads; a backup
+    that still wouldn't restore is refused with the reason. "Read every recipe with Claude" and the store being walked are in it.
+  - A review left open across a restore could delete one of the restored recipes; it closes. A restored recipe with no link
+    could hand its number, and so its stars and portions, to the next one saved.
+  - A recipe that never said what it serves, rewritten for fewer, relabelled the old amounts on the list.
+  - A deleted ingredient's row goes back to its name; "Always at home" and Buy again follow a name the catalogue learns; the
+    watch's number for a row merged twice still finds it.
+  - Check: `BugHuntDataTest`, `RecipeServingsTest` (`:data`), `RekeyTest` (`:core`), `LibraryOutboxTest`, `BackupManagerTest`,
+    `BackupFileValidatorTest`, `ReviewViewModelTest` (`:app`)

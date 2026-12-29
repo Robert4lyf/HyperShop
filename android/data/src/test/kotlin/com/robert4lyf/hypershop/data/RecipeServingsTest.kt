@@ -126,6 +126,20 @@ class RecipeServingsTest {
         }
 
     @Test
+    fun aRecipeThatNeverSaidAndIsRewrittenLeavesTheListsOldAmountsAlone() =
+        runBlocking {
+            val key = r.save("Dal", "4 onions", servings = null)
+            val use = add(key)
+            // Half of everything, and now said to be for two: the four onions on the list are not for two.
+            edit(key, 2, "2 onions")
+            assertNull(onList(use))
+            assertEquals(Rational.of(4), onions())
+            // Said again on the saved recipe it is still only the new amounts' number.
+            assertTrue(r.repo.setRecipeServings(key, 3))
+            assertNull(onList(use))
+        }
+
+    @Test
     fun aMealOffTheListSaysTheRightNumberAndAnImportSavedAgainChangesNothing() =
         runBlocking {
             val key = r.save("Dal", "2 onions", servings = 4)

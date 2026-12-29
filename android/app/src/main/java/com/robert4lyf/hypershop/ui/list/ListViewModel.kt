@@ -866,18 +866,20 @@ class ListViewModel(
                 val entry = targetId?.let { c.catalog.byId[it] }
                 val pending =
                     if (ch.groupChanged || ch.soldIn != null) {
+                        // An id of its own: the row's is reused when the row is renamed to something else.
+                        val key = java.util.UUID.randomUUID().toString()
                         val edit =
                             entry?.let { e ->
                                 EntryEdit.of(ch.soldIn?.let(e::soldIn) ?: e).let { if (ch.groupChanged) it.copy(group = ch.group) else it }
                             } ?: EntryEdit(
-                                "user_item_$id", ch.name ?: before.displayName, ch.name ?: before.displayName,
+                                "user_item_${key.replace("-", "")}", ch.name ?: before.displayName, ch.name ?: before.displayName,
                                 aisle = (ch.aisle ?: before.aisle).name, custom = true, group = ch.group.takeIf { ch.groupChanged },
                                 shoppingUnit = ch.soldIn.orEmpty(),
                                 // One jar of it, however little the recipe uses.
                                 displayPolicy = (if (ch.soldIn != null) DisplayPolicy.PRESENCE else DisplayPolicy.COUNT).name,
                             )
                         com.robert4lyf.hypershop.data.PendingLibraryEditEntity(
-                            java.util.UUID.randomUUID().toString(),
+                            key,
                             kotlinx.serialization.json.Json.encodeToString(EntryEdit.serializer(), edit),
                         )
                     } else {

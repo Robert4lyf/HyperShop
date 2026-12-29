@@ -37,6 +37,32 @@ class RekeyTest {
     }
 
     @Test
+    fun aRowMergedAwayBeforeItsOwnTurnIsPassedOver() {
+        // Crashed at every start: the second row is the first one's by the time its own old name is looked at.
+        fun g(k: Int) = QtyBase.of(Rational.of(k), QtyUnit.G, UnitLocale.METRIC)
+        var l = ShoppingList()
+        l = l.manualAdd(NewItem("name:beef", null, "beef", "beef", AisleCode.OTHER), g(100), null, 1).first
+        l = l.manualAdd(NewItem("cat:beef", "beef", "stewing beef", "stewing beef", AisleCode.MEAT_FISH), g(200), null, 2).first
+        val r = Rekey.rekey(l, Normaliser())
+        assertEquals(listOf("cat:beef"), r.list.liveItems.map { it.mergeKey })
+        assertEquals(Rational.of(300), r.list.total(r.list.liveItems.single().id)[BaseKey.MASS])
+    }
+
+    @Test
+    fun aDeletedIngredientsRowJoinsTheCataloguesOwn() {
+        fun n(k: Int) = QtyBase.of(Rational.of(k), null, UnitLocale.METRIC)
+        var l = ShoppingList()
+        l = l.manualAdd(NewItem("cat:courgette", "courgette", "courgette", "courgette", AisleCode.PRODUCE), n(2), null, 1).first
+        l = l.manualAdd(NewItem("cat:user_zucchini", "user_zucchini", "zucchini", "zucchini", AisleCode.OTHER), n(1), null, 2).first
+        l = l.manualAdd(NewItem("cat:user_zorblax", "user_zorblax", "zorblax", "zorblax", AisleCode.OTHER), n(1), null, 3).first
+        val r = Rekey.rekey(l, Normaliser())
+        assertEquals(setOf("cat:courgette", "name:zorblax"), r.list.liveItems.map { it.mergeKey }.toSet())
+        assertEquals(Rational.of(3), r.list.total(r.list.itemByKey("cat:courgette")!!.id)[BaseKey.ITEMS])
+        assertEquals(null, r.list.itemByKey("name:zorblax")!!.catalogId)
+        assertEquals(mapOf("cat:user_zucchini" to "cat:courgette", "cat:user_zorblax" to "name:zorblax"), r.renamed)
+    }
+
+    @Test
     fun aCatalogueItemWhoseNameMovedFollowsItAndPlainBeefStays() {
         // Before the quality pass, "stewing beef" was a synonym of beef; now it is braising steak.
         fun g(k: Int) = QtyBase.of(Rational.of(k), QtyUnit.G, UnitLocale.METRIC)
