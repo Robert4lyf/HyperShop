@@ -521,3 +521,26 @@ Plural forms are given where the recipe wrote a plural. The catalogue-side singu
 28. https://www.bonappetit.com/recipe/broiled-salmon-teriyaki
 29. https://www.bonappetit.com/recipe/cider-braised-sausage-lentils
 30. https://www.bonappetit.com/recipe/creamy-miso-mushroom-pasta
+
+## Pack sizes for the rest of the dried pastas (December 2026)
+
+Fourteen rows had no pack size, so the list said "Penne · 1kg bag" and "Farfalle" alone. Sizes are the supermarket's own
+brand where it has one, read on trolley.co.uk's product pages on 29 December 2026 (its `robots.txt` keeps automated
+clients out of `/search/`; the pages were found by web search).
+
+| id | packNote | source URL(s) | note |
+|---|---|---|---|
+| farfalle | 1 × 500 g bag | [Tesco Farfalle Pasta Bows 500g](https://www.trolley.co.uk/product/tesco-farfalle-pasta-bows/DJV006), [Sainsbury's Farfalle 500g](https://www.trolley.co.uk/product/sainsburys-farfalle/VWJ283) |  |
+| linguine | 1 × 500 g bag | [Sainsbury's Linguine 500g](https://www.trolley.co.uk/product/sainsburys-linguine/AZR539), [Tesco Finest Linguine 500g](https://www.trolley.co.uk/product/tesco-finest-linguine/VGO436) |  |
+| bucatini | 1 × 500 g bag | [Tesco Finest Spaghetti Bucatini 500g](https://www.trolley.co.uk/product/tesco-finest-spaghetti-bucatini/PVI416) |  |
+| fettuccine | 1 × 500 g bag | [Waitrose Fettuccine 500g](https://www.trolley.co.uk/product/waitrose-fettuccine/UND117), [Barilla Fettuccine 500g](https://www.trolley.co.uk/product/barilla-fettuccine-medie-pasta/GTM162) |  |
+| tagliatelle | 1 × 500 g bag | [Sainsbury's Tagliatelle 500g](https://www.trolley.co.uk/product/sainsburys-tagliatelle/VQY512), [ASDA Tagliatelle 500g](https://www.trolley.co.uk/product/asda-tagliatelle/OKO370) |  |
+| pappardelle | 1 × 500 g bag | [Sainsbury's Taste the Difference Pappardelle 500g](https://www.trolley.co.uk/product/sainsburys-pappardelle-taste-the-difference/RRK477) | Imported egg pappardelle is often 250 g |
+| angel_hair | 1 × 500 g bag | [Garofalo Capellini Angel Hair 500g](https://www.trolley.co.uk/product/garofalo-capellini-angel-hair-pasta/NFY842) | One listing: no supermarket own brand found under this name |
+| rigatoni | 1 × 500 g bag | [Sainsbury's Italian Rigatoni 500g](https://www.trolley.co.uk/product/sainsburys-rigatoni-tubes-italian/GIK459), [Tesco Finest Rigatoni 500g](https://www.trolley.co.uk/product/tesco-finest-rigatoni/COU626) |  |
+| fusilli | 1 × 500 g bag | [Tesco Fusilli 500g](https://www.trolley.co.uk/product/tesco-fusilli-pasta/RTH758), [Sainsbury's Fusilli 500g](https://www.trolley.co.uk/product/sainsburys-fusilli/ZOW772) | Own-brand 1 kg bags too; 500 g is what plain `pasta` has, and never leaves a shopper short |
+| macaroni | 1 × 500 g bag | [Tesco Macaroni 500g](https://www.trolley.co.uk/product/tesco-macaroni-pasta/KWY164), [Ocado Macaroni 500g](https://www.trolley.co.uk/product/ocado-macaroni-pasta/IBN696) | Own-brand 1 kg at Tesco too |
+| orecchiette | 1 × 500 g bag | [Tesco Finest Orecchiette 500g](https://www.trolley.co.uk/product/tesco-finest-orecchiette/JFH896), [Garofalo Orecchiette 500g](https://www.trolley.co.uk/product/garofalo-orecchiette-pasta/IQY049) |  |
+| conchiglie | 1 × 500 g bag | [Tesco Conchiglie Pasta Shells 500g](https://www.trolley.co.uk/product/tesco-conchiglie-pasta-shell/RWY087), [Sainsbury's Conchiglie 500g](https://www.trolley.co.uk/product/sainsburys-conchiglie-shells/RKP768) | Own-brand 1 kg at Tesco too |
+| orzo | 1 × 500 g bag | [Tesco Finest Orzo 500g](https://www.trolley.co.uk/product/tesco-finest-orzo-pasta/XPS517), [Napolina Orzo 500g](https://www.trolley.co.uk/product/napolina-orzo-pasta/CTL903) |  |
+| gf_pasta | 1 × 500 g bag | [Tesco Free From Penne 500g](https://www.trolley.co.uk/product/tesco-free-from-penne-pasta/ZGI077), [Sainsbury's Free From Fusilli 500g](https://www.trolley.co.uk/product/sainsburys-deliciously-free-from-fusilli/HXZ147) | Lentil and pea pastas are often 250 g |

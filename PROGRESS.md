@@ -1071,3 +1071,11 @@ written by Claude, and guesses at what freezes well or when to use it by.)
   - Run here: ktlint, every unit test of every module (1,080; the 3 live Claude checks skipped), the debug and release builds
     and manifests, and the catalogue, parity, golden, sync-model and Monkey C limit checks. Not run here: the emulator
     scenarios (CI), and anything on a phone.
+
+## Catalogue — pack sizes for the rest of the dried pastas (`claude/dreamy-fermat-li4g2o`)
+
+- [x] [catalogue] "Penne · 1kg bag" beside "Farfalle" alone: 13 pasta shapes and gluten-free pasta had no pack size. All
+  are "1 × 500 g bag" now, each from a UK supermarket listing (`catalog/SOURCES.md`, December 2026).
+  - Shown only: a recipe's "300g farfalle" stays 300g, with "500g bag" under it, as penne's does.
+  - Not done: 291 other things sold in packs still have no size (the owner asked for the pastas).
+  - Check: `CatalogTest.everyDriedPastaHasAPackSize`, `DisplayBuyTest.everyPastaShapeReadsLikePenne` (`:core`)
