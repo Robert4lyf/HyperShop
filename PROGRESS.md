@@ -1112,3 +1112,13 @@ written by Claude, and guesses at what freezes well or when to use it by.)
   - An edit made in the ingredient library before an entry had a cup weight takes the catalogue's.
   - Not done: things shown by weight keep a bare count beside it ("1 + 200g spinach"), as the count may be leaves.
   - Check: `DisplayBuyTest`, `IngredientLibraryTest.anEditKeepsWhatOneWeighs`
+- [x] [goes-well] "Goes well with": saved recipes worth cooking from the same shop, for batch cooking.
+  - Under the card of a recipe just put on the list from Recipes, up to two others with why ("1 tin of coconut milk does
+    both · shares coriander") and Add to list; on any recipe's page, up to three, those on the list first.
+  - A pack that does both is counted as the list counts packs, at the servings each is on the list for. What isn't known is
+    only "shares". Everyday and long-keeping things, staples, and meat alone are no reason.
+  - A card stays where it is when it is put on the list: "Most used" moved it away as it was tapped, taking its servings
+    with it. The order settles when the tab is left or another sort is picked.
+  - Nothing is stored; no schema change. Not after adding from the review: that goes to the list, not to Recipes.
+  - Check: `GoesWellTest` (`:core`), `RecipesViewModelTest.aRecipePutOnTheListNames…`, `…whatGoesWellWithARecipe…`,
+    `…aRecipeTakenBackOff…`, `RecipesScreenTest.whatGoesWellWith…`, `…aRecipesPageNames…` (`:app`)

@@ -529,6 +529,80 @@ class RecipesViewModelTest {
     }
 
     @Test
+    fun aRecipePutOnTheListNamesWhatGoesWellWithItUntilItIsClosedOrTheTabLeft() {
+        val c = TestContainer.create()
+        val curry = c.saved("Curry", "200ml coconut milk", "Fresh coriander, to serve", "2 onions")
+        val soup = c.saved("Soup", "200ml coconut milk", "2 onions")
+        val tacos = c.saved("Tacos", "Fresh coriander, to serve", "300g beef mince")
+        c.saved("Pasta", "300g penne", "2 onions")
+        val vm = RecipesViewModel(c).shown()
+        CoroutineScope(Dispatchers.Main).launch { vm.goesWell.collect {} }
+        val before = await(vm.ui) { it.library.size == 4 }.library
+        assertEquals(null, vm.goesWell.value.added)
+        vm.addToList(before.first { it.key == curry })
+        val added = await(vm.goesWell) { it.added != null }.added!!
+        assertEquals(curry to "Curry", added.key to added.title)
+        assertEquals(
+            listOf(soup to "1 tin of coconut milk does both", tacos to "Shares coriander"),
+            added.rows.map { it.row.key to it.why },
+        )
+        // Most used, and the card stays where it was tapped until the tab is left.
+        assertEquals(before.map { it.key }, await(vm.ui) { u -> u.library.any { it.onList } }.library.map { it.key })
+        // One of them added: the panel stays with the first, less that one. Nothing left to offer, it goes.
+        vm.addSuggested(before.first { it.key == soup })
+        assertEquals(listOf(tacos), await(vm.goesWell) { it.added?.rows?.size == 1 }.added!!.rows.map { it.row.key })
+        vm.addSuggested(before.first { it.key == tacos })
+        await(vm.goesWell) { it.added == null }
+        vm.settle()
+        await(vm.ui) { u -> u.library.last().title == "Pasta" }
+    }
+
+    @Test
+    fun whatGoesWellWithARecipeIsOnItsPageThoseOnTheListFirst() {
+        val c = TestContainer.create()
+        val curry = c.saved("Curry", "200ml coconut milk", "Fresh coriander, to serve")
+        val soup = c.saved("Soup", "200ml coconut milk")
+        val tacos = c.saved("Tacos", "Fresh coriander, to serve")
+        val vm = RecipesViewModel(c).shown()
+        CoroutineScope(Dispatchers.Main).launch { vm.goesWell.collect {} }
+        val rows = await(vm.ui) { it.library.size == 3 }.library.associateBy { it.key }
+        vm.openDetail(rows.getValue(curry))
+        val page = await(vm.goesWell) { it.page != null }.page!!
+        assertEquals(listOf(soup, tacos), page.rows.map { it.row.key })
+        // On the list for twice as many, the soup takes the tin whole; and what is on the list comes first.
+        vm.addToList(rows.getValue(tacos))
+        vm.addToList(rows.getValue(soup))
+        await(vm.ui) { u -> u.library.count { it.onList } == 2 }
+        vm.setServings(rows.getValue(soup), 8)
+        val then = await(vm.goesWell) { it.page?.rows?.size == 1 }.page!!
+        assertEquals(tacos to true, then.rows.single().row.let { it.key to it.onList })
+        vm.closeDetail()
+        await(vm.goesWell) { it.page == null }
+    }
+
+    @Test
+    fun aRecipeTakenBackOffTheListTakesItsSuggestionsWithIt() {
+        val c = TestContainer.create()
+        val curry = c.saved("Curry", "200ml coconut milk")
+        val soup = c.saved("Soup", "200ml coconut milk")
+        val vm = RecipesViewModel(c).shown()
+        CoroutineScope(Dispatchers.Main).launch { vm.goesWell.collect {} }
+        val rows = await(vm.ui) { it.library.size == 2 }.library.associateBy { it.key }
+        val got = java.util.concurrent.CopyOnWriteArrayList<UiMessage>()
+        CoroutineScope(Dispatchers.Main).launch { vm.events.collect { got += it } }
+        vm.addToList(rows.getValue(curry))
+        await(vm.goesWell) { it.added != null }
+        com.robert4lyf.hypershop.testutil.awaitTrue { got.isNotEmpty() }
+        runBlocking { got.last().undo!!.invoke() }
+        await(vm.goesWell) { it.added == null }
+        // And closed by hand.
+        vm.addToList(rows.getValue(soup))
+        assertEquals(curry, await(vm.goesWell) { it.added?.key == soup }.added!!.rows.single().row.key)
+        vm.closeGoesWell()
+        await(vm.goesWell) { it.added == null }
+    }
+
+    @Test
     fun aRecipeThatDoesNotSayWhatItServesIsGivenANumberFromItsCardOrItsEdit() {
         val c = TestContainer.create()
         val first = ReviewViewModel(c, runBlocking { c.readyJob("2 onions", "300g farfalle", servings = null) })

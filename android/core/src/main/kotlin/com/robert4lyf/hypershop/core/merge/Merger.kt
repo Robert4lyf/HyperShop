@@ -193,6 +193,21 @@ class Merger(
         return found?.replaceWith?.let { catalog.byId[it] } ?: found
     }
 
+    /** What a recipe's lines take of each of the catalogue's ingredients, as they would be bought: for [GoesWell]. */
+    fun uses(
+        lines: List<ParsedIngredient>,
+        locale: UnitLocale,
+    ): Map<String, GoesWell.Use> {
+        val out = LinkedHashMap<String, GoesWell.Use>()
+        for (p in lines) {
+            val line = juiceAsFruit(oneCountUnit(p), locale)
+            val entry = catalogEntry(line.name) ?: continue
+            val qty = line.shopBase(locale)
+            out[entry.id] = GoesWell.Use(entry, out[entry.id]?.let { it.qty + qty } ?: qty)
+        }
+        return out
+    }
+
     /**
      * Pre-ticked "in stock" rows: your staples, and nothing else. An optional or garnish line is not "at home"
      * (X.3): pre-ticking it read as random rows marked at home; the review says "optional" on it instead.

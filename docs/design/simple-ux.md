@@ -28,6 +28,7 @@ fewer modes and one word per idea. The data model is unchanged; every action cal
 | Delete a saved recipe | **Delete recipe** | Remove from your recipes |
 | The order of saved recipes | **Most used** (the default: added to the list most often, then most lately, then newest saved); **Recently saved**, **Highest rated**, **A–Z**. The sort control shows from 10 recipes | Your usual, Recently added |
 | A saved recipe's card (Step AD) | one compact card: a square thumbnail (its photo cropped, or its art), the title, one status line that never wraps (the site, else "Serves 4"), then **Add to list**, or **✓ On your list** ("twice" when it is there twice) with "− Serves 4 +", or **Set servings** when the recipe doesn't say. Every card is as tall. "last added 3 days ago" and the stars are on the recipe's page | added today, 12 ingredients, planned 3 times, cooked once, a photo band |
+| Saved recipes that share a shop | **Goes well with**, and why: "1 pot of double cream does both · shares coriander" | Pairs with, similar recipes, suggested, recommended |
 | Cooked food put away | **Freezer**, **portions** ("4 portions", "Frozen 4 Dec · 3 weeks ago") | Leftovers, stock, use by, best before |
 | A named group of saved recipes | **Collection** ("Batch cooking", "Summer", "Chicken") | Folder, tag, category, cookbook |
 | Something is already at home | **At home** (an unticked review row; staples in Settings start unticked) | Have it, Have some, I have some |
@@ -55,6 +56,7 @@ On the review, lines still to go on the list are counted as **N to add** ("4 to 
 | **✓ On your list** | A recipe on the list: its Recipes card (beside the servings) and sheet | says it is on the list (one TalkBack node); a recipe not on it shows **Add to list** and its servings as plain text instead |
 | **− Serves N +** | A recipe on the list: its Recipes card and sheet (in place of Add to list), and its card on the list (Group by recipe, ⋮) | `Planner.setUseServings` on each press (the meal and the use rescaled together; what was bought stays bought). On the list twice, the latest is changed and the card says "on the list twice" |
 | **Set servings** | In place of "− Serves N +" on a recipe that doesn't say how many it serves (its Recipes card and sheet), and on its **Edit** screen, which shows "Serves N" once there is one, to correct | how many it serves *as written*: `setRecipeServings`, or the edit's own save. No amount changes, on the recipe or on the list: what is on the list went on as written, so it is for that many. The review's "Serves ?" does the same for a new recipe. Never the stepper on Edit: that one changes what is bought |
+| **Goes well with** (up to two recipes under the card of the one just put on the list from Recipes, each with **Add to list**; ✕ puts it away; up to three on any recipe's page, those on the list first) | Recipes; a recipe's page | nothing stored: `GoesWell.matches` over what each saved recipe takes. A pack that does both comes first, counted as the list counts packs; then fresh things in common. Nothing everyday, nothing always at home, never meat alone. **Add to list** is the card's own; the panel stays with the first recipe until ✕, Undo, or leaving the tab. No match, no panel |
 | **Remove from list** | A recipe on the list: its Recipes card's ⋮, its card on the list (⋮), its ingredients sheet | `ListRepository.removeFromList` for each time it is on the list (the use goes only when nothing of it is bought; otherwise unbought shares are withdrawn); one Undo |
 | A **collection's chip** (tap it again for every recipe) | Recipes, under Search, once there is a collection | nothing stored: narrows Saved, and with it search, "4★ & up" and Pick for me. The title row says "3 in Batch cooking" |
 | **New collection** | The end of the collections' row (before the first, beside the sort, from 10 recipes); any recipe's page, which starts it with that recipe | `ListRepository.saveCollection`: its name (Batch cooking and the seasons offered), **Add every recipe with** (ingredients that fill it, recipes saved later too) and a tick per recipe. A tick changed by hand stands over the ingredients |
@@ -94,6 +96,11 @@ On the review, lines still to go on the list are counted as **N to add** ("4 to 
   when it differs from the amount ("700 ml milk" over "4 pint bottle"; "500 g beef mince" has none), "2 already
   bought", "150 ml needed", "200 g at home". The recipe it is for shows in Group by recipe and on its sheet; TalkBack
   reads it in store order too ("700 ml milk, for Weeknight chilli").
+- An amount in several kinds is added up where the pack's size allows: "1 + 350g + 500ml passata" is **"3 cartons passata"**
+  over "1 carton + 880g needed". A count that may not be its packs ("6 lasagne sheets", a jar of what is sold in cartons)
+  stays as written.
+- On Recipes, a card keeps its place when it is put on the list; the order settles when the tab is next opened or another
+  sort is picked.
 - An aisle's heading is one slim row (Step AC): its small icon, its name, "N to buy" and the collapse arrow, in the
   card's own colour. The review uses the same row (Step AD), counting **N to add** ("All at home", "Nothing to add"). Group labels (Vegetables, Salad…) show only in an aisle with six or more items, and always while
   arranging; the group order from Walking order applies either way.

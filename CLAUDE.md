@@ -83,6 +83,8 @@ and retry; `verify.sh` already does.
 - **What a recipe serves is a label, never a factor.** "Set servings", Edit's "Serves N" and the review where the recipe
   gives none say how many it serves as written (`servingsOriginal`): no amount moves, and its uses on the list are
   relabelled (`relabelUse`), not rescaled. Only "− Serves N +" on something already known scales (`rescaleUse`).
+- **"Goes well with" claims only what the list would say.** `GoesWell` says "1 pot does both" from `Display.whole`, the list's
+  own pack count, never from a guess: an amount or a pack size that isn't known is only "shares". Nothing of it is stored.
 - **The cooking view's amounts are for show.** "Cooking for N" (`LineScaler`) never writes: not the list, not the
   recipe. A line whose rewrite doesn't read back as exactly the old amount times the factor stays "As written".
 - **The freezer is not stock.** `FreezerEntry` never touches the list or a review, moves no rev, and outlives its recipe.

@@ -5,6 +5,7 @@ import com.robert4lyf.hypershop.core.catalog.Catalog
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.merge.ApplyResult
 import com.robert4lyf.hypershop.core.merge.Display
+import com.robert4lyf.hypershop.core.merge.GoesWell
 import com.robert4lyf.hypershop.core.merge.LineStatus
 import com.robert4lyf.hypershop.core.merge.ListItem
 import com.robert4lyf.hypershop.core.merge.Merger
@@ -1034,6 +1035,13 @@ class ListRepository(
         ids.distinct().chunked(MAX_ARGS).flatMap { dao.linesFor(it) }.groupBy({ it.recipeId }) {
             json.decodeFromString(ParsedIngredient.serializer(), it.parsedJson)
         }
+
+    /** What each recipe takes of the catalogue's ingredients, as it is written: what "Goes well with" compares. */
+    suspend fun usesOf(ids: List<Long>): Map<Long, Map<String, GoesWell.Use>> {
+        val lines = ingredientsOf(ids)
+        val recipes = ids.distinct().chunked(MAX_ARGS).flatMap { dao.recipes(it) }
+        return recipes.associate { it.id to merger.uses(lines[it.id].orEmpty(), UnitLocale.valueOf(it.unitLocale)) }
+    }
 
     /** "Add to list" from the library: the recipe and its lines, as stored. */
     suspend fun librarySource(recipeId: Long): Pair<RecipeEntity, List<ParsedIngredient>>? =
