@@ -548,13 +548,14 @@ class RecipesViewModelTest {
         )
         // Most used, and the card stays where it was tapped until the tab is left.
         assertEquals(before.map { it.key }, await(vm.ui) { u -> u.library.any { it.onList } }.library.map { it.key })
-        // One of them added: the panel stays with the first, less that one. Nothing left to offer, it goes.
+        // One of them added: it says so in its place, and the other stays in its own (bug hunt, December: the second
+        // tap of a double tap added whatever moved up under the finger).
         vm.addSuggested(before.first { it.key == soup })
-        assertEquals(listOf(tacos), await(vm.goesWell) { it.added?.rows?.size == 1 }.added!!.rows.map { it.row.key })
-        vm.addSuggested(before.first { it.key == tacos })
-        await(vm.goesWell) { it.added == null }
+        val then = await(vm.goesWell) { g -> g.added?.rows?.any { it.row.onList } == true }.added!!
+        assertEquals(listOf(soup to true, tacos to false), then.rows.map { it.row.key to it.row.onList })
         vm.settle()
-        await(vm.ui) { u -> u.library.last().title == "Pasta" }
+        await(vm.goesWell) { it.added == null }
+        await(vm.ui) { u -> u.library.take(2).map { it.key }.toSet() == setOf(curry, soup) }
     }
 
     @Test
@@ -576,6 +577,11 @@ class RecipesViewModelTest {
         vm.setServings(rows.getValue(soup), 8)
         val then = await(vm.goesWell) { it.page?.rows?.size == 1 }.page!!
         assertEquals(tacos to true, then.rows.single().row.let { it.key to it.onList })
+        // And so it is when it is on the list twice for as many as it is written for (bug hunt, December).
+        vm.setServings(rows.getValue(soup), 4)
+        await(vm.goesWell) { it.page?.rows?.size == 2 }
+        runBlocking { c.putRecipeOnList(soup) }
+        await(vm.goesWell) { it.page?.rows?.size == 1 }
         vm.closeDetail()
         await(vm.goesWell) { it.page == null }
     }

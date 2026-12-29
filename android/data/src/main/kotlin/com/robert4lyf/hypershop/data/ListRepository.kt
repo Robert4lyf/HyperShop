@@ -1729,7 +1729,7 @@ class ListRepository(
             val r = Rekey.rekey(old, Normaliser(snap), snap)
             // Every live item: a row's text can change with the catalogue (pack sizes,
             // densities) even when its key doesn't.
-            persist(old, r.list.catalogueChanged())
+            persist(old, recounted(r.list, snap).catalogueChanged())
             val overrides = dao.overrides().associateBy { it.key }
             for ((from, to) in r.renamed) {
                 val o = overrides[from] ?: continue
@@ -1748,6 +1748,33 @@ class ListRepository(
             dao.putMeta(dao.meta()!!.copy(catalogVersion = snap.version))
             true
         }
+
+    /**
+     * What is still to buy, counted as an import would count it now ([Merger.bought]): "1 carton passata" already on the
+     * list adds up with the rest of it, as one added today does. Only lines whose amount is still the recipe's own, and
+     * nothing bought or partly at home.
+     */
+    private suspend fun recounted(
+        l: ShoppingList,
+        snap: Catalog,
+    ): ShoppingList {
+        val open = l.contributions.filter { it.coveredBy == null && it.recipeLineId != null && l.items[it.itemId]?.onHand == null }
+        val lines = open.mapNotNull { it.recipeLineId }.distinct().chunked(MAX_ARGS).flatMap { dao.linesById(it) }.associateBy { it.id }
+        val recipes = lines.values.map { it.recipeId }.distinct().chunked(MAX_ARGS).flatMap { dao.recipes(it) }.associateBy { it.id }
+        val counting = Merger(snap)
+        val now =
+            open.mapNotNull { c ->
+                val line = lines[c.recipeLineId] ?: return@mapNotNull null
+                val locale = recipes[line.recipeId]?.let { UnitLocale.valueOf(it.unitLocale) } ?: return@mapNotNull null
+                val parsed = json.decodeFromString(ParsedIngredient.serializer(), line.parsedJson)
+                val was = parsed.shopBase(locale)
+                val bought = counting.bought(parsed, l.items[c.itemId]?.catalogId?.let { snap.byId[it] }, locale)
+                val (key, amount) = was.parts.entries.singleOrNull() ?: return@mapNotNull null
+                val has = c.qty.parts.entries.singleOrNull()?.takeIf { it.key == key }?.value
+                if (bought == was || has == null) null else c.id to c.copy(qty = bought.times(has / amount))
+            }.toMap()
+        return if (now.isEmpty()) l else l.copy(contributions = l.contributions.map { now[it.id] ?: it })
+    }
 
     // ---- watch ops (5.2d) ---------------------------------------------------------------
 

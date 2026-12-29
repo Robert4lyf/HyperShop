@@ -1,15 +1,19 @@
 package com.robert4lyf.hypershop.core.merge
 
 import com.robert4lyf.hypershop.core.catalog.Catalog
+import com.robert4lyf.hypershop.core.catalog.CatalogEntry
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.model.BaseKey
+import com.robert4lyf.hypershop.core.model.Dimension
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.parse.Normaliser
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.ln
 
 /** PARTIAL is no longer written (it was "I have some"); kept so stored decisions still read. */
 enum class LineStatus { ADDED, IN_STOCK, PARTIAL, EXCLUDED }
@@ -188,9 +192,63 @@ class Merger(
      * The catalogue entry [target] would file [name] under (after "Always use instead"),
      * without its key and aisle: the recipe search needs only this, for every line it indexes.
      */
-    fun catalogEntry(name: String): com.robert4lyf.hypershop.core.catalog.CatalogEntry? {
+    fun catalogEntry(name: String): CatalogEntry? {
         val found = normaliser.entry(name)
         return found?.replaceWith?.let { catalog.byId[it] } ?: found
+    }
+
+    /**
+     * What [p] asks to buy of [entry], so that packs can be counted ([Display.buy]):
+     * - a container of another size than the catalogue's pack is what it holds: "1 x 800g tin" is 800 g (two 400 g tins),
+     *   and a "700g bottle" of passata is not the 500 g carton, so counting it as one would buy too little;
+     * - one in the catalogue's own container, said with a word that is no unit of the app's ("1 carton passata"), is a
+     *   bare 1. Any other such word ("1 splash") stays apart, and is never a pack.
+     */
+    fun bought(
+        p: ParsedIngredient,
+        entry: CatalogEntry?,
+        locale: UnitLocale,
+    ): QtyBase {
+        val q = p.shopBase(locale)
+        val n = p.quantityMax ?: p.quantity
+        if (entry == null || n == null || p.unit !in HOLDERS) return q
+        val said = p.raw.lowercase()
+        val held = held(p, n, entry, said, locale)
+        if (held != null && held.first !in NEARLY) return held.second.times(n)
+        if (p.unit != QtyUnit.OTHER) return q
+        val own = entry.shoppingUnit.trim().lowercase()
+        val isPack = held != null || own in Display.CONTAINERS && Regex("\\b${own}s?\\b").containsMatchIn(said)
+        val key =
+            when {
+                !isPack -> null
+                Display.oneIsAPack(entry) -> BaseKey.ITEMS
+                else -> HOLDERS.firstOrNull { it != QtyUnit.OTHER && it?.serial == own }?.let { BaseKey(Dimension.COUNT, it) }
+            }
+        return if (key == null) q else QtyBase(mapOf(key.encode() to n))
+    }
+
+    /** What one of the containers [p] counts holds, when it says so: how many of [entry]'s packs that is, and the amount. */
+    private fun held(
+        p: ParsedIngredient,
+        n: Rational,
+        entry: CatalogEntry,
+        said: String,
+        locale: UnitLocale,
+    ): Pair<Rational, QtyBase>? {
+        val (pack, key) = entry.packNote?.let(Display::packSize) ?: return null
+        val size = p.altUnit?.takeIf { it in SIZES }?.let { QtyBase.of(p.altQuantity, it, locale) } ?: return null
+        val (from, amount) = size.parts.entries.singleOrNull()?.let { BaseKey.decode(it.key) to it.value } ?: return null
+        val inPack =
+            when {
+                from == key -> amount
+                entry.gramsPerCup == null -> return null
+                key == BaseKey.MASS -> amount * entry.gramsPerCup / Rational.of(240)
+                else -> amount * Rational.of(240) / entry.gramsPerCup
+            } / pack
+        // "2 x 400g tins" says what each holds; "2 tins (800g)" may be what both do: whichever is nearer the pack.
+        val perOne = n <= Rational.ONE || SIZE_FIRST.containsMatchIn(said)
+        val each = if (perOne) inPack else listOf(inPack, inPack / n).minBy { abs(ln(it.toDouble())) }
+        return each to size.times(each / inPack)
     }
 
     /** What a recipe's lines take of each of the catalogue's ingredients, as they would be bought: for [GoesWell]. */
@@ -202,7 +260,7 @@ class Merger(
         for (p in lines) {
             val line = juiceAsFruit(oneCountUnit(p), locale)
             val entry = catalogEntry(line.name) ?: continue
-            val qty = line.shopBase(locale)
+            val qty = bought(line, entry, locale)
             out[entry.id] = GoesWell.Use(entry, out[entry.id]?.let { it.qty + qty } ?: qty)
         }
         return out
@@ -241,7 +299,8 @@ class Merger(
                     continue
                 }
                 val noScale = l.parsed.noScale
-                val q = l.parsed.shopBase(incoming.locale).let { if (noScale) it else it.times(scale) }
+                val entry = l.target.catalogId?.let { catalog.byId[it] }
+                val q = bought(l.parsed, entry, incoming.locale).let { if (noScale) it else it.times(scale) }
                 status[l.recipeLineId] = LineStatus.ADDED
                 contributions += PreviewContribution(l.recipeLineId, key, q, noScale || q.isPresence, l.parsed.shopUnit)
                 adding += q
@@ -284,6 +343,24 @@ class Merger(
     }
 
     private companion object {
+        /** Units that are a container of something, or may be ("a bottle"). */
+        val HOLDERS = setOf(QtyUnit.TIN, QtyUnit.JAR, QtyUnit.PACKET, QtyUnit.OTHER)
+
+        /** What a container's size is said in: not spoons or cups, which say what it gives. */
+        val SIZES =
+            setOf(QtyUnit.G, QtyUnit.KG, QtyUnit.OZ, QtyUnit.LB, QtyUnit.ML, QtyUnit.L, QtyUnit.FL_OZ, QtyUnit.PINT, QtyUnit.QUART)
+
+        /** A size before its container ("2 x 800g tins", "2 (14 oz) cans"): what each one holds. */
+        val SIZE_FIRST =
+            Regex(
+                """\d\s*-?(?:g|kg|ml|l|oz|lb|grams?|ounces?|fl\.? oz|pints?|lit(?:re|er)s?)\b\.?\)?[\s-]*(?:sized? )?""" +
+                    """(?:tins?|cans?|jars?|packs?|packets?|sachets?|bottles?|cartons?|pots?|tubs?|blocks?|sheets?|bags?|box|""" +
+                    """boxes|tubes?|pouch|pouches)\b""",
+            )
+
+        /** A pack within a tenth of the catalogue's is that pack: a 390 g carton, a 14 oz can. */
+        val NEARLY = Rational.of(9, 10)..Rational.of(11, 10)
+
         /** Catalogue id → the fruit bought for it, and the juice one gives (ml). */
         val JUICE =
             mapOf(

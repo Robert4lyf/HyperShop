@@ -2,7 +2,9 @@ package com.robert4lyf.hypershop.core.merge
 
 import com.robert4lyf.hypershop.core.catalog.CatalogEntry
 import com.robert4lyf.hypershop.core.model.AisleCode
+import com.robert4lyf.hypershop.core.model.BaseKey
 import com.robert4lyf.hypershop.core.model.QtyBase
+import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 
 /**
@@ -85,9 +87,19 @@ object GoesWell {
         val both = if (a == null || b == null) null else Display.whole(mine.qty + theirs, entry)
         if (both != null && both < a!! + b!! && both <= FEW) return Reason(entry, ONE_PACK, both)
         if (entry.aisle !in FRESH) return null
-        // Bought loose there is nothing left over; a pack both need whole is no saving either. Still one thing fewer to find.
-        return Reason(entry, if (both == null && unit(entry) != "each") PART_PACK else SHARED)
+        // Bought whole (a head of broccoli) there is nothing left over; a pack both need whole is no saving either. Still
+        // one thing fewer to find.
+        val part = both == null && unit(entry) != "each" && !(wholeOnes(mine.qty, entry) && wholeOnes(theirs, entry))
+        return Reason(entry, if (part) PART_PACK else SHARED)
     }
+
+    /** Whether [q] asks for whole ones of what [entry] is sold as: "1 head of broccoli", not "2 sticks" of celery or 4 spring onions. */
+    private fun wholeOnes(
+        q: QtyBase,
+        entry: CatalogEntry,
+    ): Boolean =
+        !q.isPresence &&
+            q.keys.all { it.countUnit in WHOLE || it == BaseKey.ITEMS && unit(entry) !in Display.CONTAINERS }
 
     /** Fresh and not everyday, or in a tin or carton that does not keep once it is open. */
     private fun counts(
@@ -126,6 +138,7 @@ object GoesWell {
 
     private val FRESH = setOf(AisleCode.PRODUCE, AisleCode.DAIRY_EGGS, AisleCode.CHILLED, AisleCode.BAKERY, AisleCode.MEAT_FISH)
     private val OPENED = setOf("tin", "carton")
+    private val WHOLE = setOf(QtyUnit.HEAD, QtyUnit.BUNCH, QtyUnit.TIN, QtyUnit.JAR, QtyUnit.PACKET, QtyUnit.OTHER)
 
     /** "a head of celery", not "of celeries". */
     private val NAMED_SINGLY = setOf("head", "bulb", "piece", "ball", "block")

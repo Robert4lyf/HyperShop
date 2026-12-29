@@ -85,6 +85,14 @@ internal fun GoesWellPanel(
             }
             for (r in with.rows) {
                 Suggestion(r, onOpen = { actions.onOpen(r.row) }) {
+                    // Added from here: said in the button's place, so nothing moves under the finger.
+                    if (r.row.onList) {
+                        return@Suggestion OnYourList(
+                            r.row.listCount,
+                            Modifier.padding(end = 12.dp),
+                            LocalContentColor.current,
+                        )
+                    }
                     TextButton(
                         onClick = { actions.onAdd(r.row) },
                         // The theme's green is too faint on this panel's own.

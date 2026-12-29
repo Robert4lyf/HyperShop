@@ -40,6 +40,9 @@ class GoesWellTest {
         // How much of the pack goes is not said, so it is only shared.
         assertEquals("Shares coriander", why(listOf("Fresh coriander, to serve"), listOf("30g coriander")))
         assertEquals("Shares celery", why(listOf("2 sticks celery"), listOf("3 sticks celery")))
+        // A whole one each leaves nothing over (bug hunt, December).
+        assertEquals(null, why(listOf("1 head broccoli"), listOf("1 head broccoli")))
+        assertEquals(null, why(listOf("1 fennel bulb"), listOf("1 fennel bulb")))
     }
 
     @Test

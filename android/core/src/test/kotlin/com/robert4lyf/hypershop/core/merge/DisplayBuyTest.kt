@@ -1,7 +1,10 @@
 package com.robert4lyf.hypershop.core.merge
 
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
+import com.robert4lyf.hypershop.core.model.QtyBase
+import com.robert4lyf.hypershop.core.model.Rational
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** W.2: a row in the way the thing is bought, never less than the recipes need, and the recipes' amount beside it. */
@@ -107,7 +110,7 @@ class DisplayBuyTest {
         )
         // A recipe's "400g tin" of coconut milk is the 400 ml one.
         assertEquals(RowText("1 tin coconut milk", "400g needed"), row("400g coconut milk", key = "coconut_milk"))
-        assertEquals(RowText("2 packs halloumi", "1 + 200g needed"), row("1 halloumi", "200g halloumi", key = "halloumi"))
+        assertEquals(RowText("2 packs halloumi", "1 pack + 200g needed"), row("1 halloumi", "200g halloumi", key = "halloumi"))
         assertEquals("2 tins chickpeas", row("1 chickpeas", "240g chickpeas", key = "chickpeas").main)
     }
 
@@ -123,6 +126,70 @@ class DisplayBuyTest {
         // "As written" never counts packs, though a weight and a volume are still one amount.
         val asWritten = row("1 passata", "350g passata", "500ml passata", key = "passata", units = UnitsSetting.AS_WRITTEN)
         assertEquals(RowText("1 + 840ml passata", "500g carton"), asWritten)
+    }
+
+    @Test
+    fun aContainerOfAnotherSizeIsWhatItHolds() {
+        // Bug hunt, December: a 700 g bottle was one 500 g carton, so the row said to buy 200 g too little.
+        assertEquals(RowText("3 cartons passata", "1.2kg needed"), row("1 (700g) bottle passata", "500g passata", key = "passata"))
+        assertEquals(
+            RowText("3 pots double cream", "750ml needed"),
+            row("1 x 600ml pot double cream", "150ml double cream", key = "double_cream"),
+        )
+        assertEquals(RowText("2 tins chopped tomatoes", "800g needed"), row("1 x 800g tin chopped tomatoes", key = "chopped_tomatoes"))
+        assertEquals("4 tins chopped tomatoes", row("2 x 800g tins chopped tomatoes", key = "chopped_tomatoes").main)
+        assertEquals(
+            "3 tins chopped tomatoes",
+            row("1 (28 oz) can crushed tomatoes", "300g chopped tomatoes", key = "chopped_tomatoes").main,
+        )
+        // The catalogue's own size, near enough, is one of them; "2 tins (800g)" is what both hold.
+        for (same in listOf("2 x 400g tins chopped tomatoes", "2 (14 oz) cans chopped tomatoes", "2 tins (800g) chopped tomatoes")) {
+            assertEquals(RowText("2 tins chopped tomatoes", "400g tin"), row(same, key = "chopped_tomatoes"), same)
+        }
+        assertEquals(
+            "2 tins chopped tomatoes",
+            row("1 x 390g carton chopped tomatoes", "1 tin chopped tomatoes", key = "chopped_tomatoes").main,
+        )
+        // Two small ones are one: a sachet of yeast is not the pack of eight.
+        assertEquals("1 pack", row("1 x 7g sachet fast-action dried yeast", "1 tsp fast-action dried yeast", key = "yeast").main.take(6))
+    }
+
+    @Test
+    fun aWordTheAppHasNoUnitForIsNeverThatManyPacks() {
+        // Bug hunt, December: "1 splash" and "500ml" of milk were two bottles, "4 sheets" and "320g" of pastry five packs.
+        assertEquals("1 + 500ml milk", row("1 splash milk", "500ml milk", key = "milk").main)
+        assertEquals("4 + 320g puff pastry", row("4 sheets puff pastry", "320g puff pastry", key = "puff_pastry").main)
+        assertEquals("12 + 100g tofu", row("12 cubes tofu", "100g tofu", key = "tofu").main)
+        // One said to be what it is sold in is one.
+        assertEquals(RowText("2 packs tofu", "1 pack + 100g needed"), row("1 tofu", "100g tofu", key = "tofu"))
+        // A teaspoon beside a jar of a spice is not a second jar.
+        assertEquals("ground cumin", row("1 jar ground cumin", "1 tsp ground cumin", key = "cumin").main)
+    }
+
+    @Test
+    fun addingMoreNeverMeansFewerPacks() {
+        // Bug hunt, December: 510 g was two cartons, and with a teaspoon more, one.
+        assertEquals("2 cartons passata", row("510g passata", key = "passata").main)
+        assertEquals("2 cartons passata", row("510g passata", "1 tsp passata", key = "passata").main)
+        // And half a litre in two recipes was three, though each alone is one.
+        assertEquals(RowText("2 cartons passata", "1l needed"), row("500ml passata", "500ml passata", key = "passata"))
+        assertEquals("2 pots soured cream", row("300g sour cream", "300g sour cream", key = "sour_cream").main)
+        assertEquals("1 tin chopped tomatoes", row("400ml chopped tomatoes", key = "chopped_tomatoes").main)
+        val steps = listOf(0L, 5, 50, 250, 480, 510, 550).map { Rational.of(it) }
+        for (e in cat.entries.filter { it.gramsPerCup != null && it.packNote != null }) {
+            fun packs(
+                g: Rational,
+                ml: Rational,
+            ) = Display.whole(QtyBase(mapOf("mass" to g, "volume" to ml)), e)
+            for (g in steps) {
+                for (ml in steps) {
+                    val now = packs(g, ml) ?: continue
+                    for (more in listOfNotNull(packs(g + Rational.of(5), ml), packs(g, ml + Rational.of(5)))) {
+                        assertTrue(more >= now, "${e.id}: $g g + $ml ml is $now, and with 5 more $more")
+                    }
+                }
+            }
+        }
     }
 
     @Test

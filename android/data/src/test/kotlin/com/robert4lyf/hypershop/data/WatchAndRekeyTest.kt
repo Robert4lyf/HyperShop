@@ -84,6 +84,25 @@ class WatchAndRekeyTest {
         }
 
     @Test
+    fun aNewCatalogueCountsWhatIsAlreadyOnTheListAsAnImportWould() =
+        runBlocking {
+            r.import("1 carton passata")
+            r.import("350g passata", url = "https://example.com/2")
+            val key = "cat:passata"
+            val dao = r.db.dao()
+            // As the list held it before: the carton in a unit of its own, beside the weight.
+            val carton = dao.contributions().first { it.qtyBase.contains("count") }
+            dao.upsertContributions(listOf(carton.copy(qtyBase = carton.qtyBase.replace("\"count\"", "\"count:other\""))))
+            dao.putMeta(dao.meta()!!.copy(catalogVersion = "older"))
+            val before = r.repo.snapshot()
+            assertTrue(before.total(before.itemByKey(key)!!.id).parts.containsKey("count:other"))
+            assertTrue(r.repo.rekeyIfCatalogChanged())
+            val after = r.repo.snapshot()
+            assertEquals(setOf("count", "mass"), after.total(after.itemByKey(key)!!.id).parts.keys)
+            assertTrue(after.itemByKey(key)!!.rev > before.itemByKey(key)!!.rev)
+        }
+
+    @Test
     fun rekeyMergesAndRedirectsWatchOps() =
         runBlocking {
             // A name-keyed item from an older catalogue that did not know "zucchini".

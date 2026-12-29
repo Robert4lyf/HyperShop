@@ -1122,3 +1122,20 @@ written by Claude, and guesses at what freezes well or when to use it by.)
   - Nothing is stored; no schema change. Not after adding from the review: that goes to the list, not to Recipes.
   - Check: `GoesWellTest` (`:core`), `RecipesViewModelTest.aRecipePutOnTheListNames…`, `…whatGoesWellWithARecipe…`,
     `…aRecipeTakenBackOff…`, `RecipesScreenTest.whatGoesWellWith…`, `…aRecipesPageNames…` (`:app`)
+
+## Bug hunt with adversarial review (`claude/dreamy-fermat-li4g2o`)
+
+Five reviewers, each given one part to break: `:core`, `:data`, the app's screens, everything that touches the outside
+(pages, backups' files, the watch, photos), and the two steps above. 56 findings; each traced or run before it was fixed.
+
+- [x] [hunt-1] The two steps above.
+  - A tin or bottle of another size than the catalogue's pack counted as one of it: "1 x 800g tin" was one 400 g tin. It is
+    what it holds now (`Merger.bought`), and what is on the list already is counted again with the new catalogue.
+  - "1 splash" beside "500ml", or a pinch beside a sachet, never made a pack more. "1 carton passata" now adds up too.
+  - A pack over was let go for more than the converted part: 510 g of passata read as one 500 g carton once anything was
+    added to it.
+  - "Goes well with" said two whole heads of broccoli went further together. It rearranged itself as a recipe was added from
+    it; the rows stay put now and the added one says "On your list".
+  - A cup weight cleared by hand in the ingredient library came back; an edited pack note kept the old weight of one.
+  - Check: `DisplayBuyTest`, `GoesWellTest`, `BasketEvalTest` (`:core`), `WatchAndRekeyTest.aNewCatalogueCounts…` (`:data`),
+    `RecipesViewModelTest`, `IngredientLibraryTest` (`:app`)

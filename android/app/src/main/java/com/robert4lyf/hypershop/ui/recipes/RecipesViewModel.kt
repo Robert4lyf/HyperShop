@@ -145,6 +145,8 @@ data class LibraryRow(
     val servings: Int? = null,
     /** How many times it is on the list now (a share added again makes two). */
     val listCount: Int = 0,
+    /** How many it is on the list for altogether, when it is on it more than once; null when one of them doesn't say. */
+    val listServings: Int? = null,
     /** What it was last shopped for, while that is likely what is being cooked; null: the recipe's own servings. */
     val cookingFor: Int? = null,
     /** Portions of it in the freezer, and when the oldest of them was frozen (null: none); [frozenSince]: others later. */
@@ -237,8 +239,12 @@ class RecipesViewModel(
     /** The recipe last put on the list from its card or page: what goes well with it shows under its card. */
     private val justAdded = MutableStateFlow<String?>(null)
 
+    /** Times the tab has been left (main thread): an add still under way then shows no suggestions on the next visit. */
+    private var visits = 0
+
     /** The tab is left: its cards settle into their order, and the suggestions go. */
     fun settle() {
+        visits++
         placed.value = emptyMap()
         justAdded.value = null
     }
@@ -308,6 +314,7 @@ class RecipesViewModel(
                         // On the list more than once: the stepper shows and changes the latest (AA.1).
                         servings = live[it.key]?.maxByOrNull { u -> u.useId }?.servings,
                         listCount = live[it.key]?.size ?: 0,
+                        listServings = live[it.key]?.map { u -> u.servings }?.takeIf { null !in it }?.sumOf { n -> n!! },
                         cookingFor = added[it.key]?.takeIf { a -> c.clock() - a.lastAt < COOKED_WITHIN_MS }?.servings,
                         frozen = frozen[it.key]?.sumOf { f -> f.portions } ?: 0,
                         frozenOn = frozen[it.key]?.minOf { f -> f.frozenOn },
@@ -371,11 +378,28 @@ class RecipesViewModel(
                 val stillOn = added?.takeIf { k -> all.any { it.key == k && it.onList } }
                 GoesWellUi(
                     page = open?.let { goesWellWith(it, all, PAGE_SUGGESTIONS) },
-                    // Something new to add: what is on the list already is no suggestion.
-                    added = stillOn?.let { k -> goesWellWith(k, all, CARD_SUGGESTIONS) { !it.onList } },
+                    added = stillOn?.let { suggestions(it, all) }.also { panel = it },
                 )
             }.flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GoesWellUi())
+    }
+
+    /** What the panel under a card last showed (the flow above only). */
+    @Volatile private var panel: GoesWellWith? = null
+
+    /**
+     * Under [key]'s card: something new to add, so nothing that was on the list already. Once shown, the same recipes in
+     * the same places until it is closed: with an added one gone the next took its place, under a finger that had just
+     * tapped "Add to list".
+     */
+    private suspend fun suggestions(
+        key: String,
+        all: List<LibraryRow>,
+    ): GoesWellWith? {
+        val shown = panel?.takeIf { it.key == key }?.rows?.map { it.row.key }
+        if (shown == null) return goesWellWith(key, all, CARD_SUGGESTIONS) { !it.onList }
+        val now = goesWellWith(key, all, shown.size) { it.key in shown } ?: return null
+        return now.copy(rows = now.rows.sortedBy { shown.indexOf(it.row.key) })
     }
 
     private suspend fun goesWellWith(
@@ -390,8 +414,9 @@ class RecipesViewModel(
         // On the list, for as many as it is on the list for.
         fun recipe(r: LibraryRow): GoesWell.Recipe {
             val written = GoesWell.Recipe(r.key, kitchen[r.recipeId].orEmpty())
-            if (r.servings == null || r.writtenFor == null) return written
-            return written.times(Rational.of(r.servings.toLong(), r.writtenFor.toLong()))
+            if (!r.onList) return written
+            if (r.listServings == null || r.writtenFor == null) return written.times(Rational.of(r.listCount.coerceAtLeast(1).toLong()))
+            return written.times(Rational.of(r.listServings.toLong(), r.writtenFor.toLong()))
         }
         val byKey = all.associateBy { it.key }
         // Most used first among equals, whatever the tab is sorted by.
@@ -485,7 +510,7 @@ class RecipesViewModel(
      */
     fun addToList(row: LibraryRow) = addToList(row, suggest = true)
 
-    /** "Add to list" in the "Goes well with" panel: it stays where it is, with what else goes well with the first. */
+    /** "Add to list" in the "Goes well with" panel, which stays as it is. */
     fun addSuggested(row: LibraryRow) = addToList(row, suggest = false)
 
     private fun addToList(
@@ -495,6 +520,7 @@ class RecipesViewModel(
         // Review 2026-11-23, G: a double tap added the recipe twice, every ingredient doubled. The card only
         // changes once the list has told it so, a moment after the add itself, so the key is held a little longer.
         if (!addingToList.add(row.key)) return@launch
+        val visit = visits
         placed.update { if (row.key in it) it else it + (row.key to row.facts) }
         val added =
             try {
@@ -505,7 +531,7 @@ class RecipesViewModel(
                     addingToList.remove(row.key)
                 }
             } ?: return@launch messages.send(UiMessage("Couldn't add ${row.title} to the list"))
-        if (suggest) justAdded.value = row.key
+        if (suggest && visit == visits) justAdded.value = row.key
         val now = android.os.SystemClock.uptimeMillis()
         val joined = adds?.takeIf { it.message === lastShown && now - it.at < it.message.seconds * 1000L }
         val uses = joined?.uses.orEmpty() + added.useId
