@@ -1098,3 +1098,17 @@ written by Claude, and guesses at what freezes well or when to use it by.)
   - Run here: ktlint, every unit test of every module (1,094; the 3 live Claude checks skipped), the debug and release builds
     and manifests, and the catalogue, parity, golden, sync-model and Monkey C limit checks. Not run here: the emulator
     scenarios (CI), and anything on a phone.
+
+## Mixed amounts, and what goes well together (`claude/dreamy-fermat-li4g2o`, from 6fa1bba)
+
+- [x] [amounts] "1 + 350g + 500ml passata" was left to be added up in the shop. It is "3 cartons passata" now, over
+  "1 carton + 880g needed".
+  - The catalogue had no cup weight for any liquid. 21 have one, with tinned coconut milk and tomatoes, from USDA's own files
+    (`catalog/SOURCES.md`, December 2026). 500 ml of passata (521 g) is still one 500 g carton: a cup weight is not exact
+    to the gram, so up to a twentieth of a pack over is let go. An amount in the pack's own unit is counted strictly.
+  - A count of a thing's own packs beside a measure ("1 tin" and "300g") is counted in packs, and so is a bare count of a
+    liquid, or of halloumi, tofu, pastry and tinned beans. "1 jar" of what is sold in cartons, or "6" lasagne sheets, stay
+    as written: nothing says how much that is.
+  - An edit made in the ingredient library before an entry had a cup weight takes the catalogue's.
+  - Not done: things shown by weight keep a bare count beside it ("1 + 200g spinach"), as the count may be leaves.
+  - Check: `DisplayBuyTest`, `IngredientLibraryTest.anEditKeepsWhatOneWeighs`

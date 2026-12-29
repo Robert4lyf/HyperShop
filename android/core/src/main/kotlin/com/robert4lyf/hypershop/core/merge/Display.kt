@@ -43,8 +43,8 @@ object Display {
         val solid = policy != null && policy != DisplayPolicy.VOLUME
         val spoons = hint == QtyUnit.TSP || hint == QtyUnit.TBSP
         if (gramsPerCup != null && !spoons && parts.containsKey(BaseKey.VOLUME) && (solid || parts.containsKey(BaseKey.MASS))) {
-            val g = parts.getValue(BaseKey.VOLUME) * gramsPerCup / Rational.of(240)
-            parts = parts - BaseKey.VOLUME + (BaseKey.MASS to (parts[BaseKey.MASS] ?: Rational.ZERO) + g)
+            // "350g" and "500ml" of a liquid are one amount, in the way a liquid is measured.
+            parts = parts.addedUp(if (policy == DisplayPolicy.VOLUME) BaseKey.VOLUME else BaseKey.MASS, gramsPerCup)
         }
         if (parts.isEmpty()) return null
         // A cup of something solid the catalogue has no density for: millilitres of chickpeas
@@ -153,8 +153,20 @@ object Display {
             }
             // Counted as things ("2 chicken breasts", sold in packs of no fixed number): as written. Counted things
             // mixed with a measure ("2 + 1 cup" spring onions) are weighed together, below, when each has a weight.
-            if (parts.keys.any { it.dimension == Dimension.COUNT && it != BaseKey.ITEMS }) return null
             if (parts.keys == setOf(BaseKey.ITEMS)) return null
+            // Packs of it beside a measure ("1 tin" and "300g", "1" and "350g" of passata): so many packs, and what
+            // the measure fills on top.
+            val packed = parts.filterKeys { isPackOf(it, entry) }
+            val loose = parts - packed.keys
+            if (loose.keys.any { it.dimension == Dimension.COUNT && it != BaseKey.ITEMS }) return null
+            if (packed.isNotEmpty()) {
+                val whole = packed.values.fold(Rational.ZERO) { a, v -> a + v }
+                val fill = if (loose.isEmpty()) null else fill(loose, entry) ?: return null
+                val n = wholePacks(whole + (fill?.packs ?: Rational.ZERO), fill?.slack ?: Rational.ZERO)
+                val also = if (fill == null) null else needed(loose, fill, entry, units, hint)
+                val need = also?.let { "${fraction(whole)} ${if (whole > Rational.ONE) pluralOf(unit) else unit} + $it needed" }
+                return Buy("${fraction(n)} ${if (n > Rational.ONE) pluralOf(unit) else unit}", n, false, need, true, unit)
+            }
             // A presence item (herbs, spirits, a paste) is one of whatever it comes in when the amount cannot be
             // counted: the catalogue's word that a recipe's use rarely needs more, with the amount on the sub-line.
             // Only while the pack's size is unknown: with one known, an amount that may not fit it (two cups of
@@ -165,34 +177,103 @@ object Display {
             // (or a weight measured) with the catalogue's density. Without one, only "one pack" is safe to say, and
             // only when the amount fits it even at an extreme density ("60ml yoghurt" in a 500 g pot); otherwise a
             // count could come out short ("700ml passata" against a 500 g carton) and the row stays as written.
+            val fill = if (parts.isEmpty()) null else fill(parts, entry)
             val n =
-                if (parts.isEmpty()) {
-                    Rational.ONE
-                } else {
-                    countIn(parts, entry) ?: fallback ?: return null
+                when {
+                    parts.isEmpty() -> Rational.ONE
+                    fill != null -> wholePacks(fill.packs, fill.slack)
+                    else -> fallback ?: return null
                 }
             val word = if (n > Rational.ONE) pluralOf(unit) else unit
-            return Buy("${fraction(n)} $word", n, false, asWritten?.let { "$it needed" }, pluralName = true, container = unit)
+            val need = if (fill == null) asWritten else needed(parts, fill, entry, units, hint)
+            return Buy("${fraction(n)} $word", n, false, need?.let { "$it needed" }, pluralName = true, container = unit)
         }
         return null
     }
 
-    /** How many packs [parts] fill, rounded up; null when that cannot be said without risking too few. */
-    private fun countIn(
-        parts: Map<BaseKey, Rational>,
+    /**
+     * Whether a count of [key] is a count of the catalogue's own packs of [entry]: "1 tin" of what is sold in tins, and a
+     * bare "1" of a liquid, which nobody counts any other way ("1 carton passata" is kept as a bare 1).
+     */
+    private fun isPackOf(
+        key: BaseKey,
+        entry: CatalogEntry,
+    ): Boolean =
+        when (key.countUnit) {
+            null -> key == BaseKey.ITEMS && entry.displayPolicy == DisplayPolicy.VOLUME
+            QtyUnit.PACKET -> entry.shoppingUnit.trim().lowercase() == "pack"
+            in COUNTED_CONTAINERS -> entry.shoppingUnit.trim().lowercase() == key.countUnit?.serial
+            else -> false
+        }
+
+    /**
+     * How many whole ones, or whole packs, [q] takes, even of what its row shows by weight (a bag of spinach). Null when
+     * the amount or the pack's size doesn't say: nothing is claimed from a guess.
+     */
+    fun whole(
+        q: QtyBase,
         entry: CatalogEntry,
     ): Rational? {
+        val parts = shown(q).parts.mapKeys { BaseKey.decode(it.key) }.filterValues { it > Rational.ZERO }
+        if (parts.isEmpty()) return null
+        if (entry.shoppingUnit.trim().lowercase() in EACH_UNITS) return buy(q, entry, UnitsSetting.METRIC, null)?.count
+        val packed = parts.filterKeys { isPackOf(it, entry) }
+        val loose = parts - packed.keys
+        val fill = if (loose.isEmpty()) null else fill(loose, entry) ?: return null
+        val packs = packed.values.fold(fill?.packs ?: Rational.ZERO) { a, v -> a + v }
+        return wholePacks(packs, fill?.slack ?: Rational.ZERO)
+    }
+
+    /** An amount against a pack's size: the packs it fills, not rounded; the amount in the pack's own unit; how far over is still that many. */
+    private class Fill(
+        val packs: Rational,
+        val total: Rational,
+        val key: BaseKey,
+        val slack: Rational,
+    )
+
+    /** [packs] as whole ones: up, unless no more than [slack] of one over. */
+    private fun wholePacks(
+        packs: Rational,
+        slack: Rational,
+    ): Rational {
+        val n = roundUp(packs, Rational.ONE)
+        return (if (n > Rational.ONE && packs <= n - Rational.ONE + slack) n - Rational.ONE else n).coerceAtLeastOne()
+    }
+
+    /** What [parts] come to beside packs: one amount in the pack's own unit when a weight and a volume were added up, else as it was given. */
+    private fun needed(
+        parts: Map<BaseKey, Rational>,
+        fill: Fill,
+        entry: CatalogEntry,
+        units: UnitsSetting,
+        hint: QtyUnit?,
+    ): String? {
+        val produce = entry.aisle == AisleCode.PRODUCE
+        val addedUp = entry.gramsPerCup != null && parts.keys == setOf(BaseKey.MASS, BaseKey.VOLUME)
+        return if (addedUp) {
+            amount(QtyBase(mapOf(fill.key.encode() to fill.total)), units, produce)
+        } else {
+            amount(QtyBase(parts.mapKeys { it.key.encode() }), units, produce, hint, entry.gramsPerCup, entry.displayPolicy)
+        }
+    }
+
+    /** How many packs [parts] fill; null when that cannot be said without risking too few. */
+    private fun fill(
+        parts: Map<BaseKey, Rational>,
+        entry: CatalogEntry,
+    ): Fill? {
         val (base, key) = entry.packNote?.let(::packSize) ?: return null
         val perCup = entry.gramsPerCup
         var total = Rational.ZERO
         var guessed = false
+        var converted = false
         for ((k, v) in parts) {
             total +=
                 when {
                     k == key -> v
                     key == BaseKey.MASS && k == BaseKey.ITEMS && entry.gramsEach != null -> v * entry.gramsEach
-                    key == BaseKey.MASS && k == BaseKey.VOLUME && perCup != null -> v * perCup / Rational.of(240)
-                    key == BaseKey.VOLUME && k == BaseKey.MASS && perCup != null -> v * Rational.of(240) / perCup
+                    perCup != null && k.isMeasure() -> measured(k, v, key, perCup).also { converted = true }
                     // Heavier than honey (1.4 g/ml), lighter than flour (0.5): the worst either way.
                     key == BaseKey.MASS && k == BaseKey.VOLUME -> v * Rational.of(3, 2).also { guessed = true }
                     key == BaseKey.VOLUME && k == BaseKey.MASS -> v * Rational.of(2).also { guessed = true }
@@ -200,12 +281,41 @@ object Display {
                 }
         }
         if (guessed && total > base) return null
-        // A herb, spice or paste measured by the cup is not exact to the gram: half a cup of parsley (31 g in a
-        // 250 ml cup) is one 30 g pack, not two. Anything else is counted strictly (X.5).
-        val packs = total / base
-        val slack = if (entry.displayPolicy == DisplayPolicy.PRESENCE) Rational.of(1, 10) else Rational.ZERO
-        val n = roundUp(packs, Rational.ONE)
-        return (if (n > Rational.ONE && packs <= n - Rational.ONE + slack) n - Rational.ONE else n).coerceAtLeastOne()
+        val slack =
+            when {
+                // A herb, spice or paste measured by the cup is not exact to the gram: half a cup of parsley (31 g in a
+                // 250 ml cup) is one 30 g pack, not two. Anything else is counted strictly (X.5).
+                entry.displayPolicy == DisplayPolicy.PRESENCE -> Rational.of(1, 10)
+                // Nor is a liquid's weight: 500 ml of passata (521 g) is the 500 g carton, not two.
+                converted && entry.displayPolicy == DisplayPolicy.VOLUME -> Rational.of(1, 20)
+                else -> Rational.ZERO
+            }
+        return Fill(total / base, total, key, slack)
+    }
+
+    private fun BaseKey.isMeasure() = this == BaseKey.MASS || this == BaseKey.VOLUME
+
+    /** [v] g or ml ([from]) of something as g or ml ([to]), at [gramsPerCup]. */
+    private fun measured(
+        from: BaseKey,
+        v: Rational,
+        to: BaseKey,
+        gramsPerCup: Rational,
+    ): Rational =
+        when {
+            from == to -> v
+            to == BaseKey.MASS -> v * gramsPerCup / Rational.of(240)
+            else -> v * Rational.of(240) / gramsPerCup
+        }
+
+    /** The weight and the volume of these as one amount in [key]. */
+    private fun Map<BaseKey, Rational>.addedUp(
+        key: BaseKey,
+        gramsPerCup: Rational,
+    ): Map<BaseKey, Rational> {
+        val measures = filterKeys { it.isMeasure() }
+        val sum = measures.entries.fold(Rational.ZERO) { a, (k, v) -> a + measured(k, v, key, gramsPerCup) }
+        return this - measures.keys + (key to sum)
     }
 
     /**
@@ -229,7 +339,7 @@ object Display {
             // fit into a pack of known size is not one: the list row says the name alone, so does this (review C.24).
             val parts = shown(q).parts.mapKeys { BaseKey.decode(it.key) }.filterValues { it > Rational.ZERO }
             val counted = parts.keys.any { it.dimension == Dimension.COUNT }
-            val unsure = parts.isNotEmpty() && entry.packNote?.let(::packSize) != null && countIn(parts, entry) == null
+            val unsure = parts.isNotEmpty() && entry.packNote?.let(::packSize) != null && fill(parts, entry) == null
             return (if (counted || unsure) null else packs(q, entry.shoppingUnit)) to name
         }
         return amount(q, units, produce, hint, entry?.gramsPerCup, entry?.displayPolicy) to name
@@ -249,7 +359,7 @@ object Display {
 
     private fun Rational.coerceAtLeastOne() = if (this < Rational.ONE) Rational.ONE else this
 
-    private fun pluralOf(word: String) = if (listOf("ch", "sh", "x", "s").any { word.endsWith(it) }) word + "es" else word + "s"
+    internal fun pluralOf(word: String) = if (listOf("ch", "sh", "x", "s").any { word.endsWith(it) }) word + "es" else word + "s"
 
     /** A pack note's size: "1 × 300 ml pot" is 300 ml; null when it gives none. */
     private fun packSize(note: String): Pair<Rational, BaseKey>? {

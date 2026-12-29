@@ -61,11 +61,78 @@ class DisplayBuyTest {
 
     @Test
     fun aPackSizedInAnotherDimensionIsNeverGuessedShort() {
-        // W.5 review: a 500 g carton cannot hold "700ml" without a density, so the row stays as written.
-        assertEquals("700ml passata", row("700ml passata", key = "passata").main)
+        // W.5 review: a 320 g pack may not hold "300ml" without a density, so the row stays as written.
+        assertEquals("300ml puff pastry", row("300ml puff pastry", key = "puff_pastry").main)
+        // Passata has a cup weight now (250 g), so both are counted.
+        assertEquals(RowText("2 cartons passata", "700ml needed"), row("700ml passata", key = "passata"))
         assertEquals(RowText("2 cartons passata", "700g needed"), row("700g passata", key = "passata"))
         // Weighed with its cup weight (24 g, X.5): four cups is four 30 g packs.
         assertEquals("4 packs basil", row("4 cups basil leaves", key = "basil").main)
+    }
+
+    @Test
+    fun aLiquidInThreeKindsOfAmountIsOneCountOfCartons() {
+        // From the phone: "1 + 350g + 500ml passata", left to be added up in the shop. 500 + 350 + 521 g is three cartons.
+        assertEquals(
+            RowText("3 cartons passata", "1 carton + 880g needed"),
+            row("1 carton passata", "350g passata", "500ml passata", key = "passata"),
+        )
+        assertEquals(RowText("2 cartons passata", "1 carton + 350g needed"), row("1 passata", "350g passata", key = "passata"))
+        assertEquals(RowText("2 cartons passata", "880g needed"), row("350g passata", "500ml passata", key = "passata"))
+        // Sold by the millilitre, so added up in millilitres.
+        assertEquals(RowText("2 pots double cream", "460ml needed"), row("200g double cream", "250ml double cream", key = "double_cream"))
+        assertEquals(RowText("1 pot greek yogurt", "340g needed"), row("300g greek yogurt", "2 tbsp greek yogurt", key = "greek_yogurt"))
+        // No size to count in: one amount all the same.
+        assertEquals("850ml chicken stock", row("350g chicken stock", "500ml chicken stock", key = "chicken_stock").main)
+    }
+
+    @Test
+    fun aLiquidsWeightIsNotExactButNeverLeavesYouMuchShort() {
+        // 500 ml is 521 g: the 500 g carton. 550 ml is 573 g: two.
+        assertEquals(RowText("1 carton passata", "500ml needed"), row("500ml passata", key = "passata"))
+        assertEquals("2 cartons passata", row("550ml passata", key = "passata").main)
+        // In the pack's own unit it is exact: 310 ml of cream is two 300 ml pots.
+        assertEquals("2 pots double cream", row("310ml double cream", key = "double_cream").main)
+    }
+
+    @Test
+    fun aTinBesideAWeightIsCountedInTins() {
+        assertEquals(
+            RowText("2 tins chopped tomatoes", "1 tin + 300g needed"),
+            row("1 tin chopped tomatoes", "300g chopped tomatoes", key = "chopped_tomatoes"),
+        )
+        assertEquals(
+            RowText("4 tins coconut milk", "2 tins + 600ml needed"),
+            row("2 tins coconut milk", "600ml coconut milk", key = "coconut_milk"),
+        )
+        // A recipe's "400g tin" of coconut milk is the 400 ml one.
+        assertEquals(RowText("1 tin coconut milk", "400g needed"), row("400g coconut milk", key = "coconut_milk"))
+        assertEquals(RowText("2 packs halloumi", "1 + 200g needed"), row("1 halloumi", "200g halloumi", key = "halloumi"))
+        assertEquals("2 tins chickpeas", row("1 chickpeas", "240g chickpeas", key = "chickpeas").main)
+    }
+
+    @Test
+    fun aCountThatMayNotBeItsPacksStaysAsWritten() {
+        // A jar of unknown size is not a 500 g carton, six sheets are not six boxes, and cartons of no size hold no known amount.
+        assertEquals("1 jar + 350g passata", row("1 jar passata", "350g passata", key = "passata").main)
+        assertEquals("6 + 250g lasagne sheets", row("6 lasagne sheets", "250g lasagne sheets", key = "lasagne_sheets").main)
+        assertEquals("1 + 500ml chicken stock", row("1 carton chicken stock", "500ml chicken stock", key = "chicken_stock").main)
+        // On its own a count is the count it was.
+        assertEquals(RowText("1 passata", "500g carton"), row("1 carton passata", key = "passata"))
+        assertEquals("2 tins chopped tomatoes", row("2 tins chopped tomatoes", key = "chopped_tomatoes").main)
+        // "As written" never counts packs, though a weight and a volume are still one amount.
+        val asWritten = row("1 passata", "350g passata", "500ml passata", key = "passata", units = UnitsSetting.AS_WRITTEN)
+        assertEquals(RowText("1 + 840ml passata", "500g carton"), asWritten)
+    }
+
+    @Test
+    fun aPartlyBoughtMixCountsOnlyWhatIsLeft() {
+        var l = add(ShoppingList(), listOf("1 carton passata")).first
+        val passata = l.itemByKey("cat:passata")!!
+        l = l.tick(passata.id, 1)!!
+        l = add(l, listOf("350g passata", "500ml passata")).first
+        val row = Display.row(l, l.items.getValue(passata.id), cat.byId["passata"])
+        assertEquals(RowText("2 cartons more passata", "1 already bought"), row)
     }
 
     @Test

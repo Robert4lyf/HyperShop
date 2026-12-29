@@ -237,8 +237,11 @@ class IngredientLibrary(
 
     private fun apply(edits: Map<String, EntryEdit>) {
         // What one weighs is not on the form, so an edit doesn't hold it: the bundled weight still counts 450 g of onions.
+        // Nor does an edit made before the bundled entry had a cup weight: that one is used until it has its own.
         val entries =
-            base.entries.map { edits[it.id]?.toEntry()?.copy(gramsEach = it.gramsEach) ?: it } +
+            base.entries.map { b ->
+                edits[b.id]?.toEntry()?.let { it.copy(gramsEach = b.gramsEach, gramsPerCup = it.gramsPerCup ?: b.gramsPerCup) } ?: b
+            } +
                 edits.values.filter { !isBundled(it.id) }.map { it.toEntry() }
         catalog.replace(versionFor(edits), entries)
     }

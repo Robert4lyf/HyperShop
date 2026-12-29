@@ -1,4 +1,4 @@
-#version	68fb0b9bb6d3
+#version	09b583f91f5b
 #id	name	plural	synonyms	aisleCode	staple	shoppingUnit	displayPolicy	gramsPerCup	packNote	group	gramsEach
 onion	onion	onions	yellow onion|brown onion|white onion|spanish onion	PRODUCE	false	each	count	160		Vegetables	150
 red_onion	red onion	red onions	purple onion	PRODUCE	false	each	count	160		Vegetables	170
@@ -188,16 +188,16 @@ lobster	lobster	lobsters		MEAT_FISH	false	each	count			Fish & seafood
 anchovy	anchovies	anchovies	anchovy|anchovy fillet|anchovy fillets	TINS_JARS	false	tin	count		1 × 50 g tin	Fish	
 oyster	oysters	oysters	oyster	MEAT_FISH	false	each	count			Fish & seafood	
 egg	egg	eggs	large egg|free-range egg|free-range eggs|egg yolk|egg white|egg yolks|egg whites|soft-boiled eggs	DAIRY_EGGS	false	box	count		1 × box of 6	Butter & eggs	68
-milk	milk	milk	whole milk|semi-skimmed milk|skimmed milk|low-fat milk|2% milk|full-fat milk	DAIRY_EGGS	false	bottle	volume		1 × 4 pint (2.27 l) bottle	Milk & cream	
+milk	milk	milk	whole milk|semi-skimmed milk|skimmed milk|low-fat milk|2% milk|full-fat milk	DAIRY_EGGS	false	bottle	volume	244	1 × 4 pint (2.27 l) bottle	Milk & cream	
 butter	unsalted butter	unsalted butter	butter|sweet butter|cold butter	DAIRY_EGGS	false	block	mass	227	1 × 250 g block	Butter & eggs	
 salted_butter	salted butter	salted butter	table butter|lightly salted butter	DAIRY_EGGS	false	block	mass	227	1 × 250 g block	Butter & eggs	
-double_cream	double cream	double cream	heavy cream|whipping cream|heavy whipping cream|cream|whipped cream	DAIRY_EGGS	false	pot	volume		1 × 300 ml pot	Milk & cream	
-single_cream	single cream	single cream	light cream|half-and-half	DAIRY_EGGS	false	pot	volume		1 × 300 ml pot	Milk & cream	
-creme_fraiche	crème fraîche	crème fraîche	cr me fra che|lighter crème fraîche|half-fat crème fraîche	DAIRY_EGGS	false	pot	volume		1 × 300 ml pot	Milk & cream	
-sour_cream	soured cream	soured cream	sour cream	DAIRY_EGGS	false	pot	volume		1 × 300 ml pot	Milk & cream	
-yogurt	natural yogurt	natural yogurt	yogurt|plain yogurt|yoghurt|whole-milk yogurt|full-fat yogurt|full-fat natural yogurt|natural yoghurt|full-fat yoghurt	DAIRY_EGGS	false	pot	volume		1 × 500 g pot	Yogurt	
-greek_yogurt	greek yogurt	greek yogurt	greek-style yogurt|strained yogurt|greek yoghurt|greek-style yoghurt|plain greek yogurt|whole-milk greek yogurt|full-fat greek yogurt	DAIRY_EGGS	false	pot	volume		1 × 500 g pot	Yogurt	
-buttermilk	buttermilk	buttermilk		DAIRY_EGGS	false	pot	volume		1 × 300 ml pot	Milk & cream	
+double_cream	double cream	double cream	heavy cream|whipping cream|heavy whipping cream|cream|whipped cream	DAIRY_EGGS	false	pot	volume	238	1 × 300 ml pot	Milk & cream	
+single_cream	single cream	single cream	light cream|half-and-half	DAIRY_EGGS	false	pot	volume	240	1 × 300 ml pot	Milk & cream	
+creme_fraiche	crème fraîche	crème fraîche	cr me fra che|lighter crème fraîche|half-fat crème fraîche	DAIRY_EGGS	false	pot	volume	240	1 × 300 ml pot	Milk & cream	
+sour_cream	soured cream	soured cream	sour cream	DAIRY_EGGS	false	pot	volume	230	1 × 300 ml pot	Milk & cream	
+yogurt	natural yogurt	natural yogurt	yogurt|plain yogurt|yoghurt|whole-milk yogurt|full-fat yogurt|full-fat natural yogurt|natural yoghurt|full-fat yoghurt	DAIRY_EGGS	false	pot	volume	245	1 × 500 g pot	Yogurt	
+greek_yogurt	greek yogurt	greek yogurt	greek-style yogurt|strained yogurt|greek yoghurt|greek-style yoghurt|plain greek yogurt|whole-milk greek yogurt|full-fat greek yogurt	DAIRY_EGGS	false	pot	volume	245	1 × 500 g pot	Yogurt	
+buttermilk	buttermilk	buttermilk		DAIRY_EGGS	false	pot	volume	245	1 × 300 ml pot	Milk & cream	
 cheddar	cheddar	cheddar	cheddar cheese|mature cheddar|sharp cheddar|mature cheddar cheese|mild cheddar|mild cheddar cheese|extra mature cheddar|vintage cheddar|grated cheddar	DAIRY_EGGS	false	block	mass	113	1 × 400 g block	Cheese	
 parmesan	parmesan	parmesan	parmesan cheese|parmigiano-reggiano|parmigiano reggiano	DAIRY_EGGS	false	block	mass	100		Cheese	
 grana_padano	grana padano	grana padano	grana padano cheese	DAIRY_EGGS	false	block	mass	100		Cheese	
@@ -214,17 +214,17 @@ blue_cheese	blue cheese	blue cheese		DAIRY_EGGS	false	pack	mass	135		Cheese
 stilton	stilton	stilton	stilton cheese	DAIRY_EGGS	false	pack	mass	135		Cheese	
 gorgonzola	gorgonzola	gorgonzola	gorgonzola cheese|gorgonzola dolce	DAIRY_EGGS	false	pack	mass	135		Cheese	
 roquefort	roquefort	roquefort	roquefort cheese	DAIRY_EGGS	false	pack	mass	135		Cheese	
-halloumi	halloumi	halloumi		DAIRY_EGGS	false	pack	count		1 × 225 g pack	Cheese	
+halloumi	halloumi	halloumi		DAIRY_EGGS	false	pack	count		1 × 225 g pack	Cheese	225
 cheese	cheese	cheese	grated cheese	DAIRY_EGGS	false	pack	mass	113		Cheese	
-tofu	tofu	tofu	firm tofu|silken tofu	CHILLED	false	pack	count		1 × 300 g pack		
+tofu	tofu	tofu	firm tofu|silken tofu	CHILLED	false	pack	count		1 × 300 g pack		300
 hummus	houmous	houmous	hummus	CHILLED	false	tub	count				
 pesto	pesto	pesto	basil pesto|green pesto	TINS_JARS	false	jar	count		1 × 190 g jar	Jars & pickles	
 fresh_pasta	fresh pasta	fresh pasta	fresh tagliatelle|fresh lasagne sheets|fresh lasagna sheets|fresh egg lasagne sheets|fresh egg lasagna sheets|fresh lasagne	CHILLED	false	pack	count			Pastry & pasta	
-puff_pastry	puff pastry	puff pastry	ready-rolled puff pastry|lighter puff pastry|light puff pastry|ready-rolled lighter puff pastry	CHILLED	false	pack	count		1 × 320 g pack (ready-rolled)	Pastry & pasta	
-shortcrust_pastry	shortcrust pastry	shortcrust pastry	pie crust|pie dough	CHILLED	false	pack	count		1 × 320 g pack (ready-rolled)	Pastry & pasta	
+puff_pastry	puff pastry	puff pastry	ready-rolled puff pastry|lighter puff pastry|light puff pastry|ready-rolled lighter puff pastry	CHILLED	false	pack	count		1 × 320 g pack (ready-rolled)	Pastry & pasta	320
+shortcrust_pastry	shortcrust pastry	shortcrust pastry	pie crust|pie dough	CHILLED	false	pack	count		1 × 320 g pack (ready-rolled)	Pastry & pasta	320
 filo_pastry	filo pastry	filo pastry	phyllo|phyllo dough|filo	CHILLED	false	pack	count			Pastry & pasta	
 dumpling_wrappers	dumpling wrappers	dumpling wrappers	dumpling skins|gyoza wrappers|wonton wrappers|gyoza skins	WORLD_FOODS	false	pack	count			Asian	
-fresh_stock	fresh stock	fresh stock		CHILLED	false	pot	volume				
+fresh_stock	fresh stock	fresh stock		CHILLED	false	pot	volume	240			
 frozen_peas	frozen peas	frozen peas	peas|petits pois|garden peas	FROZEN	false	bag	mass	145	1 × 910 g bag		
 frozen_sweetcorn	frozen sweetcorn	frozen sweetcorn	corn kernels|frozen corn	FROZEN	false	bag	mass	165	1 × 1 kg bag		
 frozen_spinach	frozen spinach	frozen spinach		FROZEN	false	bag	mass	190			
@@ -234,23 +234,23 @@ edamame	edamame beans	edamame beans	edamame|soya beans	FROZEN	false	bag	mass	155
 broad_beans	broad beans	broad beans	fava beans|fava bean|broad bean	FROZEN	false	bag	mass	150			
 ice_cream	ice cream	ice cream	vanilla ice cream	FROZEN	false	tub	count				
 ice	ice	ice	ice cubes	FROZEN	false	bag	presence				
-chopped_tomatoes	chopped tomatoes	chopped tomatoes	canned tomatoes|tinned tomatoes|diced tomatoes|crushed tomatoes|whole peeled tomatoes|canned plum tomatoes|tinned plum tomatoes|tinned whole tomatoes|canned whole tomatoes|plum tomatoes in juice|crushed tomato	TINS_JARS	false	tin	count		1 × 400 g tin	Tomatoes	
-passata	passata	passata	tomato sauce|strained tomatoes|sieved tomatoes|tomato passata	TINS_JARS	false	carton	volume		1 × 500 g carton	Tomatoes	
+chopped_tomatoes	chopped tomatoes	chopped tomatoes	canned tomatoes|tinned tomatoes|diced tomatoes|crushed tomatoes|whole peeled tomatoes|canned plum tomatoes|tinned plum tomatoes|tinned whole tomatoes|canned whole tomatoes|plum tomatoes in juice|crushed tomato	TINS_JARS	false	tin	count	242	1 × 400 g tin	Tomatoes	
+passata	passata	passata	tomato sauce|strained tomatoes|sieved tomatoes|tomato passata	TINS_JARS	false	carton	volume	250	1 × 500 g carton	Tomatoes	
 tomato_puree	tomato purée	tomato purée	tomato paste|double concentrated tomato puree|double-concentrated tomato paste	TINS_JARS	false	tube	presence	262	1 × 200 g tube	Tomatoes	
 sundried_tomato	sun-dried tomatoes	sun-dried tomatoes	sundried tomatoes|sun dried tomatoes	TINS_JARS	false	jar	count			Tomatoes	
-chickpeas	chickpeas	chickpeas	chickpea|garbanzo beans|garbanzo bean|canned chickpeas	TINS_JARS	false	tin	count		1 × 400 g tin	Beans & pulses	
-kidney_beans	kidney beans	kidney beans	red kidney beans	TINS_JARS	false	tin	count		1 × 400 g tin	Beans & pulses	
-black_beans	black beans	black beans	black bean	TINS_JARS	false	tin	count		1 × 400 g tin	Beans & pulses	
-cannellini_beans	cannellini beans	cannellini beans	white beans|white bean|great northern beans|cannellini bean	TINS_JARS	false	tin	count		1 × 400 g tin	Beans & pulses	
+chickpeas	chickpeas	chickpeas	chickpea|garbanzo beans|garbanzo bean|canned chickpeas	TINS_JARS	false	tin	count		1 × 400 g tin	Beans & pulses	400
+kidney_beans	kidney beans	kidney beans	red kidney beans	TINS_JARS	false	tin	count		1 × 400 g tin	Beans & pulses	400
+black_beans	black beans	black beans	black bean	TINS_JARS	false	tin	count		1 × 400 g tin	Beans & pulses	400
+cannellini_beans	cannellini beans	cannellini beans	white beans|white bean|great northern beans|cannellini bean	TINS_JARS	false	tin	count		1 × 400 g tin	Beans & pulses	400
 haricot_beans	haricot beans	haricot beans	haricot bean|navy beans|navy bean	TINS_JARS	false	tin	count			Beans & pulses	
-butter_beans	butter beans	butter beans	butter bean|lima beans|lima bean	TINS_JARS	false	tin	count		1 × 400 g tin	Beans & pulses	
+butter_beans	butter beans	butter beans	butter bean|lima beans|lima bean	TINS_JARS	false	tin	count		1 × 400 g tin	Beans & pulses	400
 baked_beans	baked beans	baked beans		TINS_JARS	false	tin	count			Beans & pulses	
-beans_tin	tinned beans	tinned beans	canned beans|tin of beans|mixed beans|tinned mixed beans|canned mixed beans	TINS_JARS	false	tin	count		1 × 400 g tin	Beans & pulses	
+beans_tin	tinned beans	tinned beans	canned beans|tin of beans|mixed beans|tinned mixed beans|canned mixed beans	TINS_JARS	false	tin	count		1 × 400 g tin	Beans & pulses	400
 lentils_tin	tinned lentils	tinned lentils		TINS_JARS	false	tin	count			Beans & pulses	
-coconut_milk	coconut milk	coconut milk	unsweetened coconut milk|light coconut milk	TINS_JARS	false	tin	count		1 × 400 ml tin		
+coconut_milk	coconut milk	coconut milk	unsweetened coconut milk|light coconut milk	TINS_JARS	false	tin	volume	240	1 × 400 ml tin		
 coconut_cream	coconut cream	coconut cream		TINS_JARS	false	tin	count				
-sweetcorn_tin	tinned sweetcorn	tinned sweetcorn	canned corn	TINS_JARS	false	tin	count		1 × 198 g tin	Beans & pulses	
-tuna_tin	tinned tuna	tinned tuna	tuna|canned tuna|tuna in oil	TINS_JARS	false	tin	count		1 × 145 g tin	Fish	
+sweetcorn_tin	tinned sweetcorn	tinned sweetcorn	canned corn	TINS_JARS	false	tin	count		1 × 198 g tin	Beans & pulses	198
+tuna_tin	tinned tuna	tinned tuna	tuna|canned tuna|tuna in oil	TINS_JARS	false	tin	count		1 × 145 g tin	Fish	145
 olive	olives	olives	olive|black olive|black olives	TINS_JARS	false	jar	count	135	1 × 330 g jar	Jars & pickles	
 green_olive	green olive	green olives		TINS_JARS	false	jar	count	135		Jars & pickles	
 kalamata_olive	kalamata olive	kalamata olives	kalamata	TINS_JARS	false	jar	count	135		Jars & pickles	
@@ -270,10 +270,10 @@ chocolate_spread	chocolate spread	chocolate spread	nutella|chocolate hazelnut sp
 tahini	tahini	tahini	tahini paste	WORLD_FOODS	false	jar	presence		1 × 300 g jar	Middle Eastern & Indian	
 stock_cube	stock cubes	stock cubes	bouillon cube|stock cube|bouillon|chicken stock cube|chicken stock cubes|chicken bouillon cube|lamb stock cube|mushroom stock cube|mushroom stock cubes|chicken stock pot|stock pot	TINS_JARS	false	pack	presence		1 × pack of 10 cubes (100 g)	Stock	
 beef_stock_cube	beef stock cubes	beef stock cubes	beef stock cube|beef bouillon cube|beef bouillon cubes|beef bouillon|beef stock pot	TINS_JARS	false	pack	presence		1 × pack of 10 cubes (100 g)	Stock	
-chicken_stock	chicken stock	chicken stock	chicken broth|low-sodium chicken broth	TINS_JARS	false	carton	volume			Stock	
-vegetable_stock	vegetable stock	vegetable stock	vegetable broth|veg stock|stock|broth|low-sodium vegetable broth|reduced-salt vegetable stock	TINS_JARS	false	carton	volume			Stock	
-beef_stock	beef stock	beef stock	beef broth	TINS_JARS	false	carton	volume			Stock	
-fish_stock	fish stock	fish stock	seafood stock|seafood broth	TINS_JARS	false	carton	volume			Stock	
+chicken_stock	chicken stock	chicken stock	chicken broth|low-sodium chicken broth	TINS_JARS	false	carton	volume	240		Stock	
+vegetable_stock	vegetable stock	vegetable stock	vegetable broth|veg stock|stock|broth|low-sodium vegetable broth|reduced-salt vegetable stock	TINS_JARS	false	carton	volume	240		Stock	
+beef_stock	beef stock	beef stock	beef broth	TINS_JARS	false	carton	volume	240		Stock	
+fish_stock	fish stock	fish stock	seafood stock|seafood broth	TINS_JARS	false	carton	volume	240		Stock	
 pasta	pasta	pasta	dry pasta|dried pasta|short pasta|ziti|acini di pepe|mafaldine	PASTA_RICE_GRAINS	false	bag	mass	100	1 × 500 g bag	Pasta	
 spaghetti	spaghetti	spaghetti	dried spaghetti	PASTA_RICE_GRAINS	false	bag	mass	100	1 × 1 kg bag	Pasta	
 linguine	linguine	linguine	linguini	PASTA_RICE_GRAINS	false	bag	mass	100	1 × 500 g bag	Pasta	
@@ -482,21 +482,21 @@ gin	gin	gin		DRINKS	false	bottle	presence			Wine & spirits
 whisky	whisky	whisky	bourbon|whiskey|scotch	DRINKS	false	bottle	presence			Wine & spirits	
 orange_liqueur	orange liqueur	orange liqueur	grand marnier|cointreau|triple sec	DRINKS	false	bottle	presence			Wine & spirits	
 bitters	angostura bitters	angostura bitters	bitters|lemon bitters	DRINKS	false	bottle	presence			Wine & spirits	
-orange_juice	orange juice	orange juice	fresh orange juice	DRINKS	false	carton	volume		1 × 1 l carton	Juice & soft drinks	
-apple_juice	apple juice	apple juice		DRINKS	false	carton	volume			Juice & soft drinks	
+orange_juice	orange juice	orange juice	fresh orange juice	DRINKS	false	carton	volume	248	1 × 1 l carton	Juice & soft drinks	
+apple_juice	apple juice	apple juice		DRINKS	false	carton	volume	248		Juice & soft drinks	
 lemon_juice	lemon juice	lemon juice	bottled lemon juice	DRINKS	false	bottle	presence		1 × 250 ml bottle	Juice & soft drinks	
 lime_juice	lime juice	lime juice	bottled lime juice	DRINKS	false	bottle	presence			Juice & soft drinks	
 tonic	tonic water	tonic water		DRINKS	false	bottle	count			Juice & soft drinks	
 soda_water	soda water	soda water	sparkling water|club soda|carbonated water|seltzer	DRINKS	false	bottle	count			Juice & soft drinks	
 coffee	coffee	coffee	ground coffee|espresso|ground espresso|brewed coffee	DRINKS	false	pack	presence			Tea & coffee	
 tea	tea bags	tea bags	tea|black tea|green tea	DRINKS	false	box	presence			Tea & coffee	
-coconut_water	coconut water	coconut water		DRINKS	false	carton	volume			Juice & soft drinks	
+coconut_water	coconut water	coconut water		DRINKS	false	carton	volume	245		Juice & soft drinks	
 rosewater	rose water	rose water	rosewater	WORLD_FOODS	false	bottle	presence			Middle Eastern & Indian	
 orange_blossom_water	orange blossom water	orange blossom water	orange flower water	WORLD_FOODS	false	bottle	presence			Middle Eastern & Indian	
 gf_flour	gluten-free flour	gluten-free flour	gluten free flour	FREE_FROM	false	bag	mass	125			
-oat_milk	oat milk	oat milk	oat drink	FREE_FROM	false	carton	volume				
-almond_milk	almond milk	almond milk	almond drink	FREE_FROM	false	carton	volume				
-soy_milk	soya milk	soya milk	soy milk|soya drink	FREE_FROM	false	carton	volume				
+oat_milk	oat milk	oat milk	oat drink	FREE_FROM	false	carton	volume	244			
+almond_milk	almond milk	almond milk	almond drink	FREE_FROM	false	carton	volume	244			
+soy_milk	soya milk	soya milk	soy milk|soya drink	FREE_FROM	false	carton	volume	243			
 vegan_butter	dairy-free spread	dairy-free spread	vegan butter|margarine	FREE_FROM	false	tub	mass	227			
 gf_pasta	gluten-free pasta	gluten-free pasta		FREE_FROM	false	bag	mass	100	1 × 500 g bag		
 foil	kitchen foil	kitchen foil	aluminium foil|aluminum foil|foil	HOUSEHOLD	false	roll	presence				
@@ -532,7 +532,7 @@ harissa_seasoning	harissa seasoning	harissa seasoning	harissa spice blend|hariss
 mooli	mooli	mooli	daikon|daikon radish|white radish|mouli	PRODUCE	false	each	count			Vegetables	
 udon_noodles	udon noodles	udon noodles	udon|thick udon noodles	WORLD_FOODS	false	pack	count		1 × 300 g pack (2 × 150 g)	Asian	
 pear_cider	pear cider	pear cider	perry	DRINKS	false	bottle	count		1 × 500 ml bottle	Wine & spirits	
-kefir	kefir	kefir	kefir drink|kefir milk drink|milk kefir	DAIRY_EGGS	false	bottle	volume		1 × 500 ml bottle	Yogurt	
+kefir	kefir	kefir	kefir drink|kefir milk drink|milk kefir	DAIRY_EGGS	false	bottle	volume	243	1 × 500 ml bottle	Yogurt	
 massaman_curry_paste	massaman curry paste	massaman curry paste	thai massaman curry paste|massaman paste	WORLD_FOODS	false	jar	presence		1 × 190 g jar	Asian	
 chilli_crisp	crispy chilli oil	crispy chilli oil	chilli crisp|chili crisp|crispy chili oil|chilli oil crunch|crispy chilli in oil	WORLD_FOODS	false	jar	presence		1 × 210 g jar	Asian	
 chilli_oil	chilli oil	chilli oil	chili oil|chile oil	WORLD_FOODS	false	jar	presence		1 × 170 g jar	Asian	

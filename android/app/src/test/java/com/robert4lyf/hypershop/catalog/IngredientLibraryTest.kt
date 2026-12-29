@@ -68,6 +68,12 @@ class IngredientLibraryTest {
             val (lib, catalog) = library()
             lib.save(EntryEdit.of(catalog.byId.getValue("onion")).copy(group = "Salad"))
             assertEquals(base.byId.getValue("onion").gramsEach, catalog.byId.getValue("onion").gramsEach)
+            // Passata moved to another aisle before the catalogue knew what a cup of it weighs: the catalogue's is used.
+            val passata = EntryEdit.of(catalog.byId.getValue("passata"))
+            lib.save(passata.copy(group = "Mine", gramsPerCup = null))
+            assertEquals(base.byId.getValue("passata").gramsPerCup, catalog.byId.getValue("passata").gramsPerCup)
+            lib.save(passata.copy(group = "Mine", gramsPerCup = 260.0))
+            assertEquals(260.0, catalog.byId.getValue("passata").gramsPerCup!!.toDouble(), 0.0)
         }
 
     @Test
