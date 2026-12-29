@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.robert4lyf.hypershop.catalog.EntryEdit
 import com.robert4lyf.hypershop.catalog.SaveResult
 import com.robert4lyf.hypershop.core.merge.UseState
+import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.parse.RuleParser
 import com.robert4lyf.hypershop.importing.ImportInput
@@ -605,14 +606,47 @@ class RecipesViewModelTest {
         vm.openUse(uses.first { it.recipeId != null })
         val d = await(vm.useDetail) { it != null }!!
         val lines = d.sections.flatMap { it.second }
-        assertEquals(CHILLI.toList(), lines.map { it.first })
+        assertEquals(CHILLI.toList(), lines.map { it.text })
         // Salt and olive oil (staples) were left out as in stock; the soured-cream garnish went on (X.3).
-        assertEquals(2, lines.count { it.second })
+        assertEquals(2, lines.count { it.inStock })
         vm.closeUse()
         // Hand-added: the items as they are.
         vm.openUse(uses.first { it.recipeId == null })
         val hand = await(vm.useDetail) { it?.use?.recipeId == null && it != null }!!
-        assertEquals(listOf("bin bags"), hand.sections.single().second.map { it.first.lowercase() })
+        assertEquals(listOf("bin bags"), hand.sections.single().second.map { it.text.lowercase() })
+    }
+
+    @Test
+    fun aLineReadAsSeveralIngredientsShowsOnceOnBothItsPages() {
+        val c = TestContainer.create()
+        val pinch = "1 pinch Salt and pepper"
+        val salad = "salt, feta and coriander, to finish"
+
+        fun part(
+            raw: String,
+            name: String,
+            from: Int,
+        ) = c.ruleParser.parse(name).copy(raw = raw, sourceLine = from)
+        val lines =
+            listOf(c.ruleParser.parse("2 onions").copy(sourceLine = 0), part(pinch, "salt", 1), part(pinch, "black pepper", 1)) +
+                listOf("salt", "feta", "coriander").map { part(salad, it, 2) }
+        runBlocking {
+            val url = "https://example.com/casserole"
+            val s = c.repository.storeRecipe(url, "Casserole", 4, UnitLocale.METRIC, "WEB", ParsedBy.RULES, null, false, lines)
+            c.repository.saveToLibrary(s.recipe.id, null)
+        }
+        val vm = RecipesViewModel(c).shown()
+        val row = await(vm.ui) { it.library.isNotEmpty() }.library.single()
+        vm.openDetail(row)
+        assertEquals(listOf("2 onions", pinch, salad), await(vm.detail) { it != null }!!.sections.flatMap { it.second })
+        vm.closeDetail()
+        // On the list: salt and pepper are staples, so one line is all at home and one only in part.
+        vm.addToList(row)
+        vm.openUse(await(vm.ui) { it.uses.isNotEmpty() }.uses.single())
+        assertEquals(
+            listOf(UseLine("2 onions"), UseLine(pinch, inStock = true), UseLine(salad, partInStock = listOf("salt"))),
+            await(vm.useDetail) { it != null }!!.sections.flatMap { it.second },
+        )
     }
 
     @Test

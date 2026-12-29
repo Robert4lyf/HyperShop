@@ -275,20 +275,20 @@ beef_stock,beef stock,beef stock,beef broth,TINS_JARS,false,carton,volume,,,Stoc
 fish_stock,fish stock,fish stock,seafood stock|seafood broth,TINS_JARS,false,carton,volume,,,Stock,,agent-estimate
 pasta,pasta,pasta,dry pasta|dried pasta|short pasta|ziti|acini di pepe|mafaldine,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
 spaghetti,spaghetti,spaghetti,dried spaghetti,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 1 kg bag,Pasta,,sourced
-linguine,linguine,linguine,linguini,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
-bucatini,bucatini,bucatini,,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
-fettuccine,fettuccine,fettuccine,fettuccini,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
-tagliatelle,tagliatelle,tagliatelle,,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
-pappardelle,pappardelle,pappardelle,,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
-angel_hair,angel hair pasta,angel hair pasta,angel hair|capellini,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
+linguine,linguine,linguine,linguini,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
+bucatini,bucatini,bucatini,,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
+fettuccine,fettuccine,fettuccine,fettuccini,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
+tagliatelle,tagliatelle,tagliatelle,,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
+pappardelle,pappardelle,pappardelle,,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
+angel_hair,angel hair pasta,angel hair pasta,angel hair|capellini,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
 penne,penne,penne,,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 1 kg bag,Pasta,,sourced
-rigatoni,rigatoni,rigatoni,,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
-fusilli,fusilli,fusilli,,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
-macaroni,macaroni,macaroni,elbow macaroni,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
-orecchiette,orecchiette,orecchiette,,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
-farfalle,farfalle,farfalle,bow-tie pasta|bow tie pasta,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
-conchiglie,conchiglie,conchiglie,pasta shells|shell pasta,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
-orzo,orzo,orzo,orzo pasta|risoni,PASTA_RICE_GRAINS,false,bag,mass,100,,Pasta,,agent-estimate
+rigatoni,rigatoni,rigatoni,,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
+fusilli,fusilli,fusilli,,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
+macaroni,macaroni,macaroni,elbow macaroni,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
+orecchiette,orecchiette,orecchiette,,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
+farfalle,farfalle,farfalle,bow-tie pasta|bow tie pasta,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
+conchiglie,conchiglie,conchiglie,pasta shells|shell pasta,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
+orzo,orzo,orzo,orzo pasta|risoni,PASTA_RICE_GRAINS,false,bag,mass,100,1 × 500 g bag,Pasta,,sourced
 lasagne_sheets,lasagne sheets,lasagne sheets,lasagna noodles|lasagne|egg lasagne sheets|lasagna sheets|lasagne noodles|dried lasagne sheets,PASTA_RICE_GRAINS,false,box,count,,1 × 500 g box,Pasta,,sourced
 egg_noodles,egg noodles,egg noodles,noodles|noodle|dried egg noodles,WORLD_FOODS,false,pack,count,,1 × 300 g pack,Asian,,sourced
 rice_noodles,rice noodles,rice noodles,vermicelli rice noodles|rice vermicelli,WORLD_FOODS,false,pack,count,,1 × 300 g pack,Asian,,sourced
@@ -497,7 +497,7 @@ oat_milk,oat milk,oat milk,oat drink,FREE_FROM,false,carton,volume,,,,,agent-est
 almond_milk,almond milk,almond milk,almond drink,FREE_FROM,false,carton,volume,,,,,agent-estimate
 soy_milk,soya milk,soya milk,soy milk|soya drink,FREE_FROM,false,carton,volume,,,,,agent-estimate
 vegan_butter,dairy-free spread,dairy-free spread,vegan butter|margarine,FREE_FROM,false,tub,mass,227,,,,agent-estimate
-gf_pasta,gluten-free pasta,gluten-free pasta,,FREE_FROM,false,bag,mass,100,,,,agent-estimate
+gf_pasta,gluten-free pasta,gluten-free pasta,,FREE_FROM,false,bag,mass,100,1 × 500 g bag,,,sourced
 foil,kitchen foil,kitchen foil,aluminium foil|aluminum foil|foil,HOUSEHOLD,false,roll,presence,,,,,agent-estimate
 baking_paper,baking paper,baking paper,parchment paper|greaseproof paper|parchment,HOUSEHOLD,false,roll,presence,,,,,agent-estimate
 cling_film,cling film,cling film,plastic wrap,HOUSEHOLD,false,roll,presence,,,,,agent-estimate

@@ -69,6 +69,15 @@ class DisplayBuyTest {
     }
 
     @Test
+    fun everyPastaShapeReadsLikePenne() {
+        assertEquals(RowText("penne", "1kg bag"), row("penne", key = "penne"))
+        assertEquals(RowText("farfalle", "500g bag"), row("farfalle", key = "farfalle"))
+        // A weight stays a weight, with the bag's size under it.
+        assertEquals(RowText("300g penne", "1kg bag"), row("300g penne", key = "penne"))
+        assertEquals(RowText("300g farfalle", "500g bag"), row("300g farfalle", key = "farfalle"))
+    }
+
+    @Test
     fun aContainerNamesThePlural() {
         assertEquals("1 punnet cherry tomatoes", row("200g cherry tomatoes", key = "cherry_tomato").main)
         assertEquals("2 sprigs rosemary", row("2 sprigs rosemary", key = "rosemary").main)

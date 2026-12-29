@@ -84,9 +84,30 @@ data class UseDetail(
     val use: UseSummary,
     /** What the recipe is written for, when the list holds it at a different size. */
     val writtenFor: Int?,
-    /** Heading (null for none) and its lines, each with whether it was left out as in stock. */
-    val sections: List<Pair<String?, List<Pair<String, Boolean>>>>,
+    /** Heading (null for none) and its lines. */
+    val sections: List<Pair<String?, List<UseLine>>>,
 )
+
+/** A line of a recipe on the list, as written, and whether it was left out as in stock. */
+data class UseLine(
+    val text: String,
+    val inStock: Boolean = false,
+    /** Of a line read as several ingredients, the ones in stock when not all are: "salt" of "salt and pepper". */
+    val partInStock: List<String> = emptyList(),
+)
+
+/** A recipe's lines under their headings: a heading (null for none) and what follows it, in recipe order. */
+internal fun <T> bySection(
+    lines: List<LineIdentity.WrittenLine>,
+    line: (LineIdentity.WrittenLine) -> T,
+): List<Pair<String?, List<T>>> {
+    val out = ArrayList<Pair<String?, MutableList<T>>>()
+    for (l in lines) {
+        if (out.isEmpty() || out.last().first != l.section) out += l.section to mutableListOf()
+        out.last().second += line(l)
+    }
+    return out
+}
 
 /** One recipe in "Your recipes". */
 data class LibraryRow(
@@ -529,12 +550,7 @@ class RecipesViewModel(
     fun openDetail(row: LibraryRow) =
         viewModelScope.launch {
             val (r, lines) = c.repository.librarySource(row.recipeId) ?: return@launch
-            val sections = ArrayList<Pair<String?, MutableList<String>>>()
-            for (l in lines) {
-                if (sections.isEmpty() || sections.last().first != l.section) sections += l.section to mutableListOf()
-                sections.last().second += l.raw
-            }
-            _detail.value = RecipeDetail(row, r.servingsOriginal, sections)
+            _detail.value = RecipeDetail(row, r.servingsOriginal, bySection(LineIdentity.written(lines)) { it.text })
         }
 
     /** Stars out of 5; the same star again takes the rating away. */

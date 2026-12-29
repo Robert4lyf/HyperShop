@@ -115,6 +115,14 @@ class CatalogTest {
         for (n in notes) assertTrue(Regex("""\d""").containsMatchIn(n), n)
     }
 
+    /** The list said "Penne, 1kg bag" beside "Farfalle" alone: a shape without a size reads as if something is missing. */
+    @Test
+    fun everyDriedPastaHasAPackSize() {
+        val pastas = catalog.entries.filter { it.group == "Pasta" || it.id == "gf_pasta" }
+        assertEquals(18, pastas.size)
+        assertEquals(emptyList<String>(), pastas.filter { it.packNote == null }.map { it.id })
+    }
+
     @Test
     fun lookupBySynonymPluralAndAccent() {
         assertEquals("aubergine", catalog.lookup("Eggplant")?.id)
