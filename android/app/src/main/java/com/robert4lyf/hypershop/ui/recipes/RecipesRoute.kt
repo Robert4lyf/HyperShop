@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,7 +81,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.ui.common.EmptyHero
 import com.robert4lyf.hypershop.ui.common.PillShape
+import com.robert4lyf.hypershop.ui.common.SET_SERVINGS
 import com.robert4lyf.hypershop.ui.common.ScreenHeader
+import com.robert4lyf.hypershop.ui.common.ServingsDialog
+import com.robert4lyf.hypershop.ui.common.ServingsStepper
 import com.robert4lyf.hypershop.ui.common.cardLift
 import com.robert4lyf.hypershop.ui.common.fieldLift
 import com.robert4lyf.hypershop.ui.common.label
@@ -130,6 +134,7 @@ fun RecipesRoute(
                 onSort = vm::sortBy,
                 onHighlyRated = vm::showHighlyRated,
                 onServings = { row, n -> vm.setServings(row, n) },
+                onSetServings = { row, n -> vm.setRecipeServings(row, n) },
                 onRemoveFromList = vm::removeFromList,
                 onRoll = vm::rollDice,
                 onFreezer = onFreezer,
@@ -163,7 +168,7 @@ fun RecipesRoute(
         }
     detail?.let { snap ->
         // The sheet follows the library as it changes (stars, notes, a photo arriving), not the moment it opened.
-        val d = ui.libraryRow(snap.row.key)?.let { snap.copy(row = it) } ?: snap
+        val d = ui.libraryRow(snap.row.key)?.let { snap.copy(row = it, servings = it.writtenFor) } ?: snap
         RecipeDetailSheet(
             d,
             onAdd = {
@@ -176,6 +181,7 @@ fun RecipesRoute(
                 vm.removeFromLibrary(d.row)
             },
             onServings = { vm.setServings(d.row, it) },
+            onSetServings = { vm.setRecipeServings(d.row, it) },
             onDismiss = vm::closeDetail,
             notes =
                 RecipeNoteActions(
@@ -344,6 +350,7 @@ fun RecipesScreen(
                             onRename = { renamingSaved = row.key },
                             onEdit = { library.onEdit(row) },
                             onServings = { library.onServings(row, it) },
+                            onSetServings = { library.onSetServings(row, it) },
                             onRemoveFromList = { library.onRemoveFromList(row) },
                         )
                     }
@@ -499,6 +506,8 @@ data class LibraryActions(
     val onHighlyRated: (Boolean) -> Unit = {},
     /** Step AA: "Serves N" on a recipe that is on the list, and taking it off. */
     val onServings: (LibraryRow, Int) -> Unit = { _, _ -> },
+    /** "Set servings" on one on the list that doesn't say how many it serves. */
+    val onSetServings: (LibraryRow, Int) -> Unit = { _, _ -> },
     val onRemoveFromList: (LibraryRow) -> Unit = {},
     /** "Pick for me": the dice. */
     val onRoll: () -> Unit = {},
@@ -519,7 +528,8 @@ data class RecipeNoteActions(
 /**
  * One saved recipe, as one compact card (Step AD.5): a square thumbnail (its photo cropped, or its art), the title, one
  * status line that never wraps (the site, else "Serves N"; "Uses …" while searching), then "Add to list", or the
- * "On your list" tick with the servings stepper; ⋮ for the rest. "Last added" is on the recipe's own page.
+ * "On your list" tick with the servings stepper ("Set servings" when it doesn't say); ⋮ for the rest. "Last added" is
+ * on the recipe's own page.
  */
 @Composable
 private fun LibraryCard(
@@ -530,6 +540,7 @@ private fun LibraryCard(
     onRename: () -> Unit,
     onEdit: () -> Unit,
     onServings: (Int) -> Unit = {},
+    onSetServings: (Int) -> Unit = {},
     onRemoveFromList: () -> Unit = {},
 ) {
     Surface(
@@ -594,12 +605,11 @@ private fun LibraryCard(
                 }
             }
             // Step AA/AC: on the list, the tick and how many it is for, changed in place; off it, "Add to list".
-            Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // As tall whichever it holds, so every card is.
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (row.onList) {
                     OnYourList(row.listCount, Modifier.weight(1f).testTag("lib-on-list-${row.key}"))
-                    row.servings?.let {
-                        com.robert4lyf.hypershop.ui.common.ServingsStepper(it, onServings, tag = "lib-serves-${row.key}")
-                    }
+                    ServingsOnList(row, onServings, onSetServings, tag = "lib-serves-${row.key}")
                 } else {
                     FilledTonalButton(onClick = onAdd, modifier = Modifier.testTag("lib-add-${row.key}")) { Text("Add to list") }
                 }
@@ -629,12 +639,13 @@ private fun RecipeDetailSheet(
     onDismiss: () -> Unit,
     notes: RecipeNoteActions,
     onServings: (Int) -> Unit = {},
+    onSetServings: (Int) -> Unit = {},
     collections: List<CollectionRow> = emptyList(),
     onCollections: CollectionActions = CollectionActions(),
     today: LocalDate = LocalDate.now(),
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        RecipeDetailContent(detail, onAdd, onRemove, notes, onServings, collections, onCollections, today)
+        RecipeDetailContent(detail, onAdd, onRemove, notes, onServings, onSetServings, collections, onCollections, today)
     }
 }
 
@@ -648,6 +659,7 @@ fun RecipeDetailContent(
     notes: RecipeNoteActions = RecipeNoteActions(),
     /** Step AA: "Serves N" while it is on the list, in place of Add to list. */
     onServings: (Int) -> Unit = {},
+    onSetServings: (Int) -> Unit = {},
     collections: List<CollectionRow> = emptyList(),
     onCollections: CollectionActions = CollectionActions(),
     today: LocalDate = LocalDate.now(),
@@ -704,7 +716,7 @@ fun RecipeDetailContent(
         }
         item(key = "buttons") {
             Column {
-                DetailButtons(onAdd, url?.let { { open(it) } }, row = detail.row, onServings = onServings)
+                DetailButtons(onAdd, url?.let { { open(it) } }, row = detail.row, onServings = onServings, onSetServings = onSetServings)
                 FlowRow {
                     TextButton(onClick = { cooking = true }, modifier = Modifier.testTag("cook-recipe")) { Text("Cooking view") }
                     TextButton(onClick = { freezing = true }, modifier = Modifier.testTag("freeze-recipe")) { Text(PUT_IN_FREEZER) }
@@ -779,6 +791,23 @@ private fun OnYourList(
     }
 }
 
+/** A recipe on the list: "− Serves N +", or "Set servings" when it doesn't say, since nothing can be scaled until it does. */
+@Composable
+private fun ServingsOnList(
+    row: LibraryRow,
+    onServings: (Int) -> Unit,
+    onSetServings: (Int) -> Unit,
+    tag: String,
+) {
+    var asking by rememberSaveable(row.key) { mutableStateOf(false) }
+    if (asking) ServingsDialog(row.writtenFor, asWritten = true, onDismiss = { asking = false }, onSet = onSetServings)
+    if (row.servings != null) {
+        ServingsStepper(row.servings, onServings, tag = tag)
+    } else {
+        TextButton(onClick = { asking = true }, modifier = Modifier.testTag("$tag-set")) { Text(SET_SERVINGS) }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DetailButtons(
@@ -786,6 +815,7 @@ private fun DetailButtons(
     onOpen: (() -> Unit)?,
     row: LibraryRow,
     onServings: (Int) -> Unit,
+    onSetServings: (Int) -> Unit,
 ) {
     FlowRow(
         Modifier.padding(top = 8.dp),
@@ -802,7 +832,7 @@ private fun DetailButtons(
             else ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OnYourList(modifier = Modifier.testTag("detail-on-list"))
-                    row.servings?.let { com.robert4lyf.hypershop.ui.common.ServingsStepper(it, onServings, tag = "detail-serves") }
+                    ServingsOnList(row, onServings, onSetServings, tag = "detail-serves")
                 }
         }
         onOpen?.let {

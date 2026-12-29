@@ -181,6 +181,43 @@ class RecipesScreenTest {
     }
 
     @Test
+    fun onTheListWithoutServingsTheCardAsksForThemAndIsAsTallAsTheOthers() {
+        // Its last row was as low as its text: "On your list" sat against the photo, and there was no way to scale it.
+        val pasta =
+            LibraryRow(
+                12, "r:12", "Sausage pasta", null, 9, 1_760_000_000_001, onList = true, bookRef = "Whoogys Tome 2 · p. 56", listCount = 1,
+            )
+        val got = mutableListOf<String>()
+        var rows by mutableStateOf(listOf(pasta) + USES.library)
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) {
+                RecipesScreen(
+                    USES.copy(library = rows),
+                    library =
+                        LibraryActions(
+                            onSetServings = { r, n ->
+                                got += "set ${r.key} $n"
+                                rows = rows.map { if (it.key == r.key) it.copy(servings = n, writtenFor = n) else it }
+                            },
+                        ),
+                )
+            }
+        }
+
+        fun height(key: String) = compose.onNodeWithTag("lib-$key").getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        assertEquals(height("r:1"), height("r:12"))
+        assertEquals(height("r:9"), height("r:12"))
+        compose.onRoot().captureRoboImage(Shots.path("recipes-set-servings-light.png"))
+        compose.onNodeWithTag("lib-serves-r:12-set").assertTextEquals("Set servings").performClick()
+        compose.onNodeWithText("As the recipe is written. Its amounts stay the same.").assertExists()
+        compose.onNodeWithTag("servings-field").performTextInput("4")
+        compose.onNodeWithTag("servings-save").performClick()
+        assertEquals(listOf("set r:12 4"), got)
+        compose.onNodeWithTag("lib-serves-r:12").assertTextEquals("Serves 4")
+        compose.onNodeWithTag("servings-field").assertDoesNotExist()
+    }
+
+    @Test
     fun anEmptyListWithSavedRecipesSaysSo() {
         compose.setContent {
             HyperShopTheme(dynamicColor = false) { RecipesScreen(USES.copy(uses = emptyList())) }

@@ -514,7 +514,7 @@ class RecipesViewModelTest {
         // On the list already, but an edit adds nothing: no "add again?".
         val ready = await(edit.state) { it is ReviewState.Ready } as ReviewState.Ready
         assertTrue(ready.ui.editing)
-        // Nothing goes on the list from here, so no in-stock or servings: just the ingredients.
+        // Nothing goes on the list from here, so no in-stock: just the ingredients and what it serves.
         assertTrue(ready.ui.savedOnly)
         assertTrue(ready.ui.summary, ready.ui.summary.endsWith(" ingredients"))
         edit.addLine("1 lime")
@@ -526,6 +526,37 @@ class RecipesViewModelTest {
         // The list is as it was, and nothing waits to be reviewed.
         assertEquals(items, runBlocking { c.repository.snapshot() }.liveItems.size)
         assertTrue(runBlocking { c.importJobs.ready.first() }.isEmpty())
+    }
+
+    @Test
+    fun aRecipeThatDoesNotSayWhatItServesIsGivenANumberFromItsCardOrItsEdit() {
+        val c = TestContainer.create()
+        val first = ReviewViewModel(c, runBlocking { c.readyJob("2 onions", "300g farfalle", servings = null) })
+        await(first.state) { it is ReviewState.Ready }
+        first.confirm()
+        await(first.state) { it is ReviewState.Added }
+        val vm = RecipesViewModel(c).shown()
+        val row = await(vm.ui) { it.library.singleOrNull()?.onList == true }.library.single()
+        assertEquals(null, row.servings)
+        val list = runBlocking { c.repository.snapshot() }.contributions
+        // From its card: the stepper takes the place of "Set servings", and nothing on the list moves.
+        vm.setRecipeServings(row, 4)
+        val given = await(vm.ui) { it.library.single().servings == 4 }.library.single()
+        assertEquals(4, given.writtenFor)
+        assertEquals(list, runBlocking { c.repository.snapshot() }.contributions)
+        // From Edit, corrected: the amounts shown there stay as the recipe has them.
+        vm.editSaved(given)
+        val edit = ReviewViewModel(c, nextReview(vm))
+        val ready = await(edit.state) { it is ReviewState.Ready } as ReviewState.Ready
+        assertEquals(4, ready.ui.servings)
+        edit.setServings(6)
+        val changed = await(edit.state) { it is ReviewState.Ready && it.ui.servings == 6 } as ReviewState.Ready
+        assertEquals(ready.ui.aisles, changed.ui.aisles)
+        edit.confirm()
+        await(edit.state) { it is ReviewState.Added }
+        val after = await(vm.ui) { it.library.single().servings == 6 }.library.single()
+        assertEquals(6, after.writtenFor)
+        assertEquals(list, runBlocking { c.repository.snapshot() }.contributions)
     }
 
     @Test

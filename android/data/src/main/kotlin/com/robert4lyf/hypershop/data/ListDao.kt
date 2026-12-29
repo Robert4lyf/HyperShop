@@ -152,6 +152,12 @@ interface ListDao {
     @Query("SELECT * FROM Recipe WHERE libraryKey = :key")
     suspend fun recipesByKey(key: String): List<RecipeEntity>
 
+    @Query("UPDATE Recipe SET servingsOriginal = :servings WHERE id = :id")
+    suspend fun setServingsOriginal(
+        id: Long,
+        servings: Int,
+    )
+
     @Query("SELECT * FROM Recipe WHERE libraryKey IN (:keys)")
     suspend fun recipesByKeys(keys: List<String>): List<RecipeEntity>
 
@@ -510,6 +516,9 @@ interface ListDao {
 
     @Query("SELECT * FROM PlannedMeal WHERE useId = :useId")
     suspend fun mealsOfUse(useId: Long): List<PlannedMealEntity>
+
+    @Query("SELECT * FROM PlannedMeal WHERE libraryKey = :key")
+    suspend fun mealsOfRecipe(key: String): List<PlannedMealEntity>
 
     @Query("SELECT COALESCE(MAX(position), -1) + 1 FROM PlannedMeal WHERE weekStart = :week")
     suspend fun nextMealPosition(week: Long): Int

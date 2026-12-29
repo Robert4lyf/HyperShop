@@ -487,6 +487,15 @@ class RecipesViewModel(
         if (!c.planner.setUseServings(use.useId, servings)) messages.send(UiMessage("${row.title} doesn't say how many it serves"))
     }
 
+    /** "Set servings" on a recipe that doesn't say: how many it serves as written. What is on the list keeps its amounts. */
+    fun setRecipeServings(
+        row: LibraryRow,
+        servings: Int,
+    ) = viewModelScope.launch {
+        c.awaitReady()
+        if (!c.repository.setRecipeServings(row.key, servings)) messages.send(UiMessage("${row.title} isn't saved any more"))
+    }
+
     /**
      * Step AA "Remove from list" on a recipe's card: every time it is on the list comes off, each through
      * `removeFromList` (only what is unbought goes). One message, one Undo for all of them.

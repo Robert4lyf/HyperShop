@@ -26,6 +26,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -135,6 +136,25 @@ class ReviewViewModelTest {
         vm.setServings(8)
         val ui = (await(vm.state) { it is ReviewState.Ready && it.ui.servings == 8 } as ReviewState.Ready).ui
         assertEquals("4", ui.aisles.flatMap { it.second }.single().quantity)
+    }
+
+    @Test
+    fun servingsTypedWhereTheRecipeGivesNoneAreKeptWithIt() {
+        // A photo of a cookbook page: "Serves ?" took a number, scaled nothing by it, and dropped it on saving.
+        val c = TestContainer.create()
+        val vm = ReviewViewModel(c, runBlocking { c.readyJob("2 onions", servings = null) })
+        assertNull(ready(vm).servings)
+        vm.setServings(1)
+        vm.setServings(4)
+        val ui = (await(vm.state) { it is ReviewState.Ready && it.ui.servings == 4 } as ReviewState.Ready).ui
+        // On the way to four nothing was scaled: it is what the recipe serves, not how many to shop for.
+        assertEquals("2", ui.aisles.flatMap { it.second }.single().quantity)
+        assertNull(ui.originalServings)
+        vm.confirm()
+        await(vm.state) { it is ReviewState.Added }
+        assertEquals(4, runBlocking { c.repository.observeLibrary().first() }.single().servings)
+        assertEquals(4, runBlocking { c.repository.usesOnList() }.single().servings)
+        assertEquals(4, runBlocking { c.planner.week(c.planner.currentWeek()) }.single().servings)
     }
 
     @Test

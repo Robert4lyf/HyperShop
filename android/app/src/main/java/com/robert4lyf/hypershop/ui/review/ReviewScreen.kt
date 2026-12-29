@@ -84,7 +84,6 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,7 +92,9 @@ import com.robert4lyf.hypershop.data.bookRef
 import com.robert4lyf.hypershop.ui.common.AisleHeading
 import com.robert4lyf.hypershop.ui.common.BottomActionBar
 import com.robert4lyf.hypershop.ui.common.InfoBanner
+import com.robert4lyf.hypershop.ui.common.SET_SERVINGS
 import com.robert4lyf.hypershop.ui.common.SectionPosition
+import com.robert4lyf.hypershop.ui.common.ServingsDialog
 import com.robert4lyf.hypershop.ui.common.Tone
 import com.robert4lyf.hypershop.ui.common.rememberOpenLink
 import com.robert4lyf.hypershop.ui.common.sectionItem
@@ -387,7 +388,11 @@ private fun Hero(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (!ui.byHand && !ui.savedOnly) Servings(ui.servings, ui.originalServings, onServings)
+            when {
+                ui.byHand -> Unit
+                ui.savedOnly -> RecipeServes(ui.servings, onServings)
+                else -> Servings(ui.servings, ui.originalServings, onServings)
+            }
         }
         if (ui.cookbook) {
             TextButton(
@@ -570,7 +575,23 @@ private fun AddLine(
     }
 }
 
-/** − Serves 4 +, with the number tappable to type one; "Serves ?" when the recipe gives none. */
+/** Editing a saved recipe: how many it serves as written, typed. Not "− Serves 4 +", which scales what is bought. */
+@Composable
+private fun RecipeServes(
+    s: Int?,
+    onServings: (Int) -> Unit,
+) {
+    var typing by rememberSaveable { mutableStateOf(false) }
+    if (typing) ServingsDialog(s, asWritten = true, onDismiss = { typing = false }, onSet = onServings)
+    TextButton(onClick = { typing = true }, modifier = Modifier.testTag("recipe-serves")) {
+        Text(if (s == null) SET_SERVINGS else "Serves $s")
+    }
+}
+
+/**
+ * − Serves 4 +, with the number tappable to type one; "Serves ?" when the recipe gives none: the number set is then
+ * what the recipe serves, and is kept with it.
+ */
 @Composable
 private fun Servings(
     s: Int?,
@@ -579,7 +600,7 @@ private fun Servings(
     modifier: Modifier = Modifier,
 ) {
     var typing by rememberSaveable { mutableStateOf(false) }
-    if (typing) ServingsDialog(s, onDismiss = { typing = false }, onSet = onServings)
+    if (typing) ServingsDialog(s, asWritten = original == null, onDismiss = { typing = false }, onSet = onServings)
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
             shape = RoundedCornerShape(50),
@@ -611,45 +632,6 @@ private fun Servings(
             Text("(recipe: $original)", Modifier.testTag("servings-original"), style = MaterialTheme.typography.labelMedium)
         }
     }
-}
-
-@Composable
-private fun ServingsDialog(
-    current: Int?,
-    onDismiss: () -> Unit,
-    onSet: (Int) -> Unit,
-) {
-    var text by rememberSaveable { mutableStateOf(current?.toString().orEmpty()) }
-    val value = text.trim().toIntOrNull()?.takeIf { it in 1..99 }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    val save = {
-        value?.let {
-            onSet(it)
-            onDismiss()
-        }
-        Unit
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Servings") },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.filter { ch -> ch.isDigit() }.take(2) },
-                label = { Text("Serves") },
-                supportingText = { Text("1 to 99") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { save() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("servings-field"),
-            )
-        },
-        confirmButton = {
-            TextButton(enabled = value != null, onClick = save, modifier = Modifier.testTag("servings-save")) { Text("Set") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }
 
 /**

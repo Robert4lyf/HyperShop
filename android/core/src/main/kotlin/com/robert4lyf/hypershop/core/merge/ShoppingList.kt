@@ -630,6 +630,18 @@ data class ShoppingList(
         return copy(items = items, contributions = contributions, ticks = ticks, nextId = nextId).bumped(touched)
     }
 
+    /**
+     * The same amounts, now known to be for [servings]: the recipe said nothing about servings, or said it wrong. Not a
+     * [rescaleUse]: nothing to buy changes.
+     */
+    fun relabelUse(
+        useId: Long,
+        servings: Int,
+    ): ShoppingList {
+        val use = uses[useId] ?: return this
+        return if (servings <= 0 || servings == use.servings) this else copy(uses = uses + (useId to use.copy(servings = servings)))
+    }
+
     /** Rescales a recipe use to new servings; `noScale` contributions stay. */
     fun rescaleUse(
         useId: Long,
