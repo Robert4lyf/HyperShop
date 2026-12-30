@@ -104,7 +104,7 @@ class ListViewModelTest {
         await(vm.ui) { names(it) == listOf("dill", "basil", "mint", "carrot", "lemon") }
     }
 
-    /** Bought rows sink, but not while arranging: the order shown is the order saved, and a move past one is seen. */
+    /** A tick moves nothing: the order shown is the order saved, and a move past something bought is seen. */
     @Test
     fun arrangingWithSomethingBoughtSavesTheOrderShown() {
         val c = TestContainer.create()
@@ -114,7 +114,8 @@ class ListViewModelTest {
         fun names(u: ListUi) = u.aisles.single().second.map { it.name }
         var ui = await(vm.ui) { it.loaded && it.aisles.isNotEmpty() }
         runBlocking { c.repository.toggle(ui.row("onion").id) }
-        await(vm.ui) { names(it) == listOf("potato", "carrot", "onion") }
+        ui = await(vm.ui) { it.row("onion").state == TickState.DONE }
+        assertEquals("ticked, and still where it was", listOf("onion", "potato", "carrot"), names(ui))
         vm.arrange(true)
         ui = await(vm.ui) { it.arranging }
         assertEquals(listOf("onion", "potato", "carrot"), names(ui))
@@ -123,10 +124,8 @@ class ListViewModelTest {
         vm.moveItem(ui.row("carrot"), -1)
         await(vm.ui) { names(it) == listOf("carrot", "onion", "potato") }
         vm.arrange(false)
-        await(vm.ui) { names(it) == listOf("carrot", "potato", "onion") }
-        // To buy again: back in its place, not last.
-        runBlocking { c.repository.toggle(ui.row("onion").id) }
-        await(vm.ui) { names(it) == listOf("carrot", "onion", "potato") }
+        ui = await(vm.ui) { !it.arranging }
+        assertEquals(listOf("carrot", "onion", "potato"), names(ui))
     }
 
     @Test
@@ -160,7 +159,7 @@ class ListViewModelTest {
     }
 
     @Test
-    fun groupedByAisleInStoreOrderAndDoneSinks() {
+    fun groupedByAisleInStoreOrderAndATickMovesNothing() {
         val c = TestContainer.create()
         c.add("2 onions", "1 carrot", "500g beef mince", "1 tsp ground cumin")
         val vm = tracked(ListViewModel(c))
@@ -172,7 +171,8 @@ class ListViewModelTest {
         assertEquals("Weeknight chilli", ui.row("onion").from)
         vm.toggle(ui.row("onion"))
         ui = await(vm.ui) { it.row("onion").state == TickState.DONE }
-        assertEquals(listOf("carrot", "onion"), ui.aisles.first().second.map { it.name })
+        // Under the finger that may untick it, until the screen puts it under "Bought".
+        assertEquals(listOf("onion", "carrot"), ui.aisles.first().second.map { it.name })
         assertEquals(3, ui.left)
     }
 

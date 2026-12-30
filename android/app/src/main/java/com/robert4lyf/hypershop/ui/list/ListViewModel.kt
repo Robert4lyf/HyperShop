@@ -190,7 +190,7 @@ data class RecipeSection(
     enum class Kind { RECIPE, SHARED, BY_HAND }
 }
 
-/** The shopping list (PLAN §3.5): grouped by aisle in store order, DONE rows sink within their aisle. */
+/** The shopping list (PLAN §3.5): grouped by aisle in store order. What is bought is under one "Bought" at the end. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ListViewModel(
     private val c: AppContainer,
@@ -307,7 +307,6 @@ class ListViewModel(
                 v.layout,
                 src,
                 v.shelf,
-                boughtSink = !v.arranging,
             ).let { ui ->
                 ui.copy(
                     readyJobs = ready.map { it.id },
@@ -411,7 +410,7 @@ class ListViewModel(
     /**
      * The recipe view: a card per recipe in the order they were added, then the
      * items more than one recipe needs (each naming them), then those added by
-     * hand. Within a card, aisles in walking order, ticked rows last.
+     * hand. Within a card, aisles in walking order.
      */
     private fun recipeSections(
         list: ShoppingList,
@@ -420,7 +419,7 @@ class ListViewModel(
         src: Sources,
     ): List<RecipeSection> {
         fun aisleRank(a: AisleCode) = ord.indexOf(a).let { if (it < 0) Int.MAX_VALUE else it }
-        val order = compareBy<Pair<ListRow, Int>>({ it.first.state == TickState.DONE }, { aisleRank(it.first.aisle) }, { it.second })
+        val order = compareBy<Pair<ListRow, Int>>({ aisleRank(it.first.aisle) }, { it.second })
         val recipe = { use: Long -> list.uses[use]?.kind == UseKind.RECIPE }
         val byKey =
             rows.groupBy { (row, _) ->
@@ -473,7 +472,6 @@ class ListViewModel(
         view: ListView = ListView.STORE,
         src: Sources = Sources(emptyMap(), emptyMap(), emptyMap()),
         shelf: ShelfOrder = ShelfOrder(),
-        boughtSink: Boolean = true,
     ): ListUi {
         val from = fromTitles(list, src)
         val rows =
@@ -500,12 +498,11 @@ class ListViewModel(
                 ) to item.position
             }
         // X.9: groups keep together in every view (the herbs, the salad), as arranged or in the catalogue's
-        // order; within a group what was arranged first, then the rest as added. Bought rows sink in their group, but
-        // not while arranging: what is moved is the order shown, and that is what is saved.
+        // order; within a group what was arranged first, then the rest as added. A bought row keeps its place: the
+        // screen shows it under "Bought", and one just ticked must not move from under the finger that may untick it.
         val order =
             compareBy<Pair<ListRow, Int>>(
                 { shelf.groupSort(it.first.aisle, it.first.group, c.catalog.groupRank(it.first.aisle, it.first.group)) },
-                { boughtSink && it.first.state == TickState.DONE },
                 { shelf.itemSort(it.first.slot()) },
                 { it.second },
             )

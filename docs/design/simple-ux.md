@@ -82,8 +82,9 @@ On the review, lines still to go on the list are counted as **N to add** ("4 to 
 
 ## On the list
 
-- Bought rows fold under one **"N bought"** row per aisle; a row just ticked stays in place for 2.5 s, so a second tap
-  undoes it. The screen stays awake while anything is ticked.
+- What is bought goes to one **"Bought"** section below everything still to buy (shut until tapped); an aisle with nothing
+  left to buy goes from the list. A row just ticked stays in place for 2.5 s, so a second tap undoes it. While arranging,
+  everything is in its aisle. The screen stays awake while anything is ticked.
 - Once the list has items, its top is one row: **"N to buy · M bought"** ("N to buy" before anything is ticked, "All
   bought" at the end), the progress bar under it, the gear and ⋮; "1 set aside" and "Watch not connected" in small text when
   there are any (Step AD: "Watch synced" and "Watch updating…" are only in Settings › Watch). The **Add item** field is pinned under that row.

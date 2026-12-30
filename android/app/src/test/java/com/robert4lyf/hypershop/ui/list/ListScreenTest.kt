@@ -9,10 +9,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -23,10 +26,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.robert4lyf.hypershop.core.model.AisleCode
@@ -98,9 +104,9 @@ class ListScreenTest {
         assertEquals(Role.Checkbox, tick.config.getOrNull(SemanticsProperties.Role))
         compose.onNodeWithTag("item-1").performClick()
         compose.onNodeWithTag("tick-1").performClick()
-        // The bought carrot is folded under its aisle's "1 bought" row until that is opened.
+        // The bought carrot is under "Bought", below everything still to buy, until that is opened.
         compose.onNodeWithTag("tick-3").assertDoesNotExist()
-        compose.onNodeWithTag("bought-PRODUCE").performClick()
+        compose.onNodeWithTag("bought").performClick()
         assertEquals("Bought", compose.onNodeWithTag("tick-3").fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
         // "Finish shopping" sits in the bar at the bottom, in reach, once something is ticked.
         compose.onNodeWithText("Finish shopping").performClick()
@@ -279,23 +285,63 @@ class ListScreenTest {
     }
 
     @Test
-    fun boughtRowsFoldUnderOneRowPerAisleAndComeBackOnTap() {
-        // Step Z: from the old shop screen, now on the one list.
+    fun whatIsBoughtIsInOneSectionBelowWhatIsToBuy() {
         show()
         compose.onNodeWithTag("item-3").assertDoesNotExist()
         compose.onNodeWithTag("item-1").assertExists()
-        val toggle = compose.onNodeWithTag("bought-PRODUCE")
+        val toggle = compose.onNodeWithTag("bought")
         assertEquals("Collapsed", toggle.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
-        compose.onNodeWithText("1 bought").assertExists()
+        compose.onNodeWithText("1 item", useUnmergedTree = true).assertExists()
+        assertTrue(toggle.getBoundsInRoot().top > compose.onNodeWithTag("item-6").getBoundsInRoot().bottom)
         toggle.performClick()
-        compose.onNodeWithTag("item-3").assertExists()
+        assertTrue(compose.onNodeWithTag("item-3").getBoundsInRoot().top >= toggle.getBoundsInRoot().bottom - 1.dp)
         // Unticking from the shown bought rows is the same tick target as always.
         compose.onNodeWithTag("tick-3").performClick()
         assertEquals(listOf("toggle 3"), events)
-        compose.onNodeWithTag("bought-PRODUCE").performClick()
+        compose.onNodeWithTag("bought").performClick()
         compose.onNodeWithTag("item-3").assertDoesNotExist()
-        // An aisle with nothing bought has no such row.
-        compose.onNodeWithTag("bought-DAIRY_EGGS").assertDoesNotExist()
+    }
+
+    private fun ListUi.bought(vararg ids: Long) =
+        copy(aisles = aisles.map { (a, rs) -> a to rs.map { if (it.id in ids) it.copy(state = TickState.DONE) else it } })
+
+    /** "Pasta · Bought ✓ · 4 bought", aisle after aisle, stood between the shopper and the one thing left. */
+    @Test
+    fun anAisleWithNothingLeftToBuyGoesAndArrangingShowsItAll() {
+        var ui by mutableStateOf(SAMPLE_LIST.bought(3, 4, 5, 6))
+        compose.setContent { HyperShopTheme(dynamicColor = false) { ListScreen(ui, actions) } }
+        compose.onNodeWithTag("aisle-PRODUCE").assertExists()
+        compose.onNodeWithTag("aisle-DAIRY_EGGS").assertDoesNotExist()
+        compose.onNodeWithTag("aisle-TINS_JARS").assertDoesNotExist()
+        compose.onNodeWithText("4 items", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("bought").performClick()
+        // In the order they are walked past, from every aisle.
+        val tops = listOf(3, 4, 5, 6).map { compose.onNodeWithTag("item-$it").getBoundsInRoot().top }
+        assertEquals(tops.sorted(), tops)
+        compose.onRoot().captureRoboImage(Shots.path("list-bought-light.png"))
+        ui = ui.copy(arranging = true)
+        compose.onNodeWithTag("bought").assertDoesNotExist()
+        compose.onNodeWithTag("aisle-DAIRY_EGGS").assertExists()
+        // All of it bought: only "Bought" is left.
+        ui = SAMPLE_LIST.bought(1, 2, 3, 4, 5, 6)
+        compose.onNodeWithTag("aisle-PRODUCE").assertDoesNotExist()
+        compose.onNodeWithText("All bought").assertExists()
+        compose.onNodeWithTag("bought").assertExists()
+    }
+
+    /** The list keeps its first row in view: when that row is ticked, it must not be followed down to "Bought". */
+    @Test
+    fun tickingTheTopRowDoesNotTakeTheListWithIt() {
+        val rows = (1L..30L).map { ListRow(it, "thing $it", "thing $it", null, TickState.OPEN, AisleCode.PRODUCE) }
+        var ui by mutableStateOf(ListUi(listOf(AisleCode.PRODUCE to rows), loaded = true).bought(30))
+        compose.setContent { HyperShopTheme(dynamicColor = false) { ListScreen(ui, actions) } }
+        compose.onNodeWithTag("list").performScrollToNode(hasTestTag("bought"))
+        compose.onNodeWithTag("bought").performClick()
+        compose.onNodeWithTag("list").performScrollToIndex(5)
+        compose.onNodeWithTag("item-5").assertIsDisplayed()
+        ui = ui.bought(5)
+        compose.onNodeWithTag("item-6").assertIsDisplayed()
+        compose.onNodeWithTag("bought").assertDoesNotExist()
     }
 
     @Test
@@ -330,7 +376,7 @@ class ListScreenTest {
         compose.onNodeWithTag("tick-4").assertExists()
         assertEquals(listOf("toggle 4", "toggle 4"), events)
         // Ticked, unticked and ticked again inside the moment: the moment runs from the last tap, and left ticked,
-        // the row then folds into the aisle's "bought" row.
+        // the row then goes to "Bought".
         compose.onNodeWithTag("tick-4").performClick()
         compose.mainClock.advanceTimeBy(LINGER_MS - 1000)
         compose.onNodeWithTag("tick-4").performClick()
@@ -340,7 +386,7 @@ class ListScreenTest {
         compose.onNodeWithTag("tick-4").assertExists()
         compose.mainClock.advanceTimeBy(1000)
         compose.onNodeWithTag("tick-4").assertDoesNotExist()
-        compose.onNodeWithTag("bought-DAIRY_EGGS").assertExists()
+        compose.onNodeWithTag("bought").assertExists()
     }
 
     @Test
@@ -415,6 +461,12 @@ class ListScreenTest {
         compose.onNodeWithTag("recipe-use-1").assertExists()
         compose.onNodeWithTag("aisle-PRODUCE").assertDoesNotExist()
         compose.onNodeWithTag("item-${rows.first().id}").assertExists()
+        // What is bought is below, as in store order, and says which recipe it was for.
+        compose.onNodeWithTag("item-3").assertDoesNotExist()
+        compose.onNodeWithTag("bought").performClick()
+        compose.onNodeWithTag("item-3").assertExists()
+        compose.onNodeWithTag("item-3").assertTextContains("Weeknight chilli")
+        compose.onNodeWithTag("bought").performClick()
         // A card closes like an aisle.
         compose.onNodeWithTag("recipe-use-1").performClick()
         compose.onNodeWithTag("item-${rows.first().id}").assertDoesNotExist()

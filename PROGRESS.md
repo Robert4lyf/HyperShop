@@ -1366,3 +1366,10 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - Ingredients given as one piece of HTML were one ingredient. A photo of your own may be over 50 megapixels. A page's photo with a
     space in its address, or sent as `image/jpg`, is fetched.
   - Check: `ReviewLeavingTest`, `AskedOnceTest`, `PhotoRetentionTest`, `LocaleForTest`, `ExtractorTest`, `RepositoryTest`.
+- [x] [bought-1] What is bought goes to one "Bought" section below everything still to buy (owner: "in the way").
+  - Each aisle had its own "N bought" row, and an aisle that was done stayed as "Bought ✓": 43 bought hid the 1 to buy. An aisle (or,
+    in Group by recipe, a recipe) with nothing left to buy now goes. "Bought · 43 items" is shut until tapped, in walking order.
+  - A ticked row moved to the end of its group at once, from under the finger that might untick it. It stays put for its 2.5 seconds.
+  - Arrange items still shows everything in its aisle.
+  - A recipe's name in Group by recipe has the count under it where there is no room beside ("Creamy chicken and leek pie" was "Cre").
+  - Check: `ListScreenTest`, `ListViewModelTest`, `docs/screenshots/list-bought-light.png`.
