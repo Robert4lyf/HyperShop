@@ -10,11 +10,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.File
 
 @Serializable
 data class ImportInput(
     val url: String,
     val subject: String? = null,
+    /** What else the share said, when it was more than a link: offered to pick from if the page gives nothing. */
+    val lines: List<String> = emptyList(),
 )
 
 data class Job(
@@ -100,8 +103,22 @@ class ImportJobs(
         dao.finishJob(id, stateFor(result).name, json.encodeToString(ImportResult.serializer(), result), result.error?.name)
     }
 
-    private fun stateFor(result: ImportResult) =
-        if (result.error != null && result.lines.isEmpty() && result.pageText == null) JobState.FAILED else JobState.READY
+    /**
+     * Failed: nothing to come back for. A photo Claude still has to read (offline, busy) is ready: it may be the only copy.
+     * So is a page that could not be had, or had no recipe: the review may have been left while it loaded, and a share
+     * that then failed went without a word. Opened from the card it says why, and offers to try again or take the lines.
+     */
+    private fun stateFor(result: ImportResult): JobState {
+        val waits = result.lines.isNotEmpty() || result.pageText != null || (result.photo != null && result.claudePending)
+        return if (result.error in FOR_GOOD && !waits) JobState.FAILED else JobState.READY
+    }
+
+    /** The photos of recipes still to be read, by file name: [PhotoStore] keeps those however old they are. */
+    suspend fun photosHeld(): Set<String> =
+        listOf(JobState.READY, JobState.DISCARDING)
+            .flatMap { dao.observeJobs(it.name).first() }
+            .mapNotNull { j -> j.resultJson?.let(::read)?.photo?.let { File(it).name } }
+            .toSet()
 
     /**
      * The worker's result: kept only while the job is still its to finish. A fetch
@@ -112,7 +129,8 @@ class ImportJobs(
         id: Long,
         result: ImportResult,
     ) {
-        // One guarded UPDATE: a job the review has already moved on from (READY, DISCARDING, DONE) keeps its state.
+        // One guarded UPDATE: a job the review has already moved on from (READY, DONE) is left alone, and one being
+        // discarded takes the result, for Undo, and stays discarded.
         dao.finishRunningJob(id, stateFor(result).name, json.encodeToString(ImportResult.serializer(), result), result.error?.name)
     }
 
@@ -132,9 +150,8 @@ class ImportJobs(
     }
 
     /**
-     * Undo: back on the ready card. A job cancelled while its page was still being fetched has nothing to show
-     * (the worker's result is refused once the job is being discarded), and came back as "No ingredient list
-     * found" (KNOWN_ISSUES #50): it is fetched again instead.
+     * Undo: back on the ready card. A job cancelled while its page was still being fetched, and not fetched since,
+     * has nothing to show, and came back as "No ingredient list found" (KNOWN_ISSUES #50): it is fetched again instead.
      */
     suspend fun restore(id: Long) {
         if (cutShort.remove(id) && dao.job(id)?.resultJson == null) {
@@ -160,13 +177,28 @@ class ImportJobs(
         result: ImportResult,
     ) = dao.updateJobResult(id, json.encodeToString(ImportResult.serializer(), result))
 
+    /** [change] made to the result the job holds, with nothing landing in between. */
+    suspend fun change(
+        id: Long,
+        change: (ImportResult?) -> ImportResult,
+    ) = dao.changeJobResult(id) { held -> json.encodeToString(ImportResult.serializer(), change(held?.let(::read))) }
+
+    private fun read(resultJson: String): ImportResult? =
+        runCatching { json.decodeFromString(ImportResult.serializer(), resultJson) }.getOrNull()
+
+    /**
+     * Before anything reads the jobs: one too big for Android to read back (a page whose title was megabytes long) is
+     * let go. Reading it threw, and the Shopping tab, which lists what is ready to review, closed the app at every start.
+     */
+    suspend fun dropUnreadable() = dao.dropJobsOver(MAX_STORED_BYTES)
+
     /**
      * Start-up: edits and library re-adds left with Back before this was caught
      * (or by a process killed mid-review) leave the "ready to review" card.
      */
     suspend fun finishThrowaways() {
         for (e in dao.observeJobs(JobState.READY.name).first()) {
-            val r = e.resultJson?.let { runCatching { json.decodeFromString(ImportResult.serializer(), it) }.getOrNull() }
+            val r = e.resultJson?.let(::read)
             if (r?.throwaway == true) done(e.id)
         }
     }
@@ -187,4 +219,12 @@ class ImportJobs(
         e.resultJson?.takeIf { withResult }?.let { json.decodeFromString(ImportResult.serializer(), it) },
         e.createdAt,
     )
+
+    private companion object {
+        /** Trying again, or later, changes nothing. */
+        val FOR_GOOD = setOf(ImportError.BLOCKED, ImportError.NOT_A_RECIPE, ImportError.PHOTO_NEEDS_KEY)
+
+        /** Android reads a row into a window of 2 MB; an import is at most a few hundred KB. */
+        const val MAX_STORED_BYTES = 1_500_000
+    }
 }

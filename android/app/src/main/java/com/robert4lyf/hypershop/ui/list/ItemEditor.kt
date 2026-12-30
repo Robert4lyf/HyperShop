@@ -247,8 +247,13 @@ internal fun ItemEditor(
                 OutlinedTextField(
                     value = pack,
                     enabled = !sheet.saving,
-                    onValueChange = { pack = it },
+                    onValueChange = {
+                        pack = it
+                        bad = false
+                    },
                     label = { Text("Usual pack at ${sheet.storeName}, e.g. 400 g") },
+                    isError = bad,
+                    supportingText = if (bad) ({ Text("Enter a size, like 400 g or 1 l") }) else null,
                     modifier = Modifier.fillMaxWidth().testTag("preferred-pack"),
                 )
                 SectionLabel("Category")

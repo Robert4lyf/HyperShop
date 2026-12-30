@@ -1,5 +1,6 @@
 package com.robert4lyf.hypershop.ui.review
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -108,7 +109,8 @@ data class ReviewEdits(
     val onTitle: (String) -> Unit = {},
     /** A cookbook recipe's book and page. */
     val onBook: (String, String) -> Unit = { _, _ -> },
-    val onAddLine: (String) -> Unit = {},
+    /** An ingredient typed; false when it can't be read as one ("250g"), so that it stays in the field. */
+    val onAddLine: (String) -> Boolean = { true },
     /** Step AA: the other side of an "A or B" line (the sheet's swap). */
     val onChoose: (Long) -> Unit = {},
     /** Step AC: one reading of a line's amount chosen on its row (a backwards range). */
@@ -118,8 +120,9 @@ data class ReviewEdits(
 /**
  * Step AD.4: the readings of one line as one row of chips, the one in use selected and the same way in every case: a
  * check mark and the selected colour, and TalkBack reads "Selected" or "Not selected" on each. Choosing the selected
- * one does nothing.
+ * one does nothing. The second goes below where the first leaves it no room (large text).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Readings(
     options: List<String>,
@@ -128,7 +131,7 @@ internal fun Readings(
     tag: (Int) -> String,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEachIndexed { i, label ->
             val selected = i == chosen
             FilterChip(
@@ -176,7 +179,8 @@ fun ReviewScreen(
     onRow: (String) -> Unit,
     onServings: (Int) -> Unit,
     onAdd: () -> Unit,
-    onCancel: () -> Unit,
+    /** True with something typed and not added. */
+    onCancel: (Boolean) -> Unit,
     onRetryClaude: () -> Unit,
     onAisleInStock: (AisleCode) -> Unit,
     onClearInStock: () -> Unit,
@@ -184,13 +188,22 @@ fun ReviewScreen(
     onStopRetry: () -> Unit = {},
     /** X.11: keep the recipe without planning it; only for a new recipe (not an edit, not typed-in items). */
     onSaveForLater: () -> Unit = {},
-    /** "Later": back to the tab with the import kept on the ready card; null for an edit, where there is no card. */
-    onLater: (() -> Unit)? = null,
+    /**
+     * "Later": back to the tab with the import kept on the ready card; null for an edit, where there is no card. True when
+     * an ingredient in the field was added to it just now.
+     */
+    onLater: ((Boolean) -> Unit)? = null,
 ) {
     val list = rememberLazyListState()
     val addFocus = remember { FocusRequester() }
     // "Add an ingredient" in the menu: the field is the last item, so scroll it in, then focus it.
     var focusAdd by remember { mutableIntStateOf(0) }
+    // What is typed in the field goes with the recipe, though its own Add was not tapped: it was dropped without a word.
+    var typed by rememberSaveable { mutableStateOf("") }
+    val addTyped = { (typed.isBlank() || edits.onAddLine(typed)).also { if (it) typed = "" } }
+    // Leaving the recipe on its card, what is typed goes with it; leaving an edit, it is something to ask about.
+    val later = onLater?.let { leave -> { leave(typed.isNotBlank() && addTyped()) } }
+    BackHandler(enabled = typed.isNotBlank()) { if (later != null) later() else onCancel(true) }
     val itemCount = 1 + (if (ui.notice != null) 1 else 0) + ui.aisles.sumOf { it.second.size + 1 } + 1
     LaunchedEffect(focusAdd) {
         if (focusAdd == 0) return@LaunchedEffect
@@ -200,11 +213,12 @@ fun ReviewScreen(
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().imePadding()) {
             TopBar(
-                onCancel,
+                { onCancel(typed.isNotBlank()) },
                 onClearInStock.takeUnless { ui.savedOnly },
                 onAddIngredient = { focusAdd++ },
-                onLater = onLater,
-                onSaveOnly = onSaveForLater.takeIf { !ui.editing && !ui.byHand && !ui.savedOnly && !ui.busy },
+                onLater = later,
+                onSaveOnly =
+                    { if (addTyped()) onSaveForLater() }.takeIf { !ui.editing && !ui.byHand && !ui.savedOnly && !ui.busy },
             )
             val card = MaterialTheme.colorScheme.card
             LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -241,14 +255,14 @@ fun ReviewScreen(
                         )
                     }
                 }
-                item(key = "add-line") { AddLine(edits.onAddLine, enabled = !ui.busy, focus = addFocus) }
+                item(key = "add-line") { AddLine(typed, { typed = it }, { addTyped() }, enabled = !ui.busy, focus = addFocus) }
             }
             BottomActionBar {
                 // Step Z: one button; "Save recipe only" is in the menu.
                 Button(
-                    onClick = onAdd,
+                    onClick = { if (addTyped()) onAdd() },
                     // An edit can be saved with nothing to add (everything now in stock).
-                    enabled = (ui.addCount > 0 || ui.editing) && !ui.busy,
+                    enabled = (ui.addCount > 0 || ui.editing || typed.isNotBlank()) && !ui.busy,
                     modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("add"),
                 ) {
                     Icon(
@@ -380,11 +394,11 @@ private fun Hero(
                 }
             }
         }
-        // Step AD.3: what it adds and the servings on one line, so the ingredients start higher.
-        Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Step AD.3: what it adds and the servings on one line, so the ingredients start higher. Two at large text.
+        FlowRow(Modifier.fillMaxWidth().padding(end = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 ui.summary,
-                Modifier.weight(1f).testTag("summary"),
+                Modifier.align(Alignment.CenterVertically).testTag("summary"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -540,17 +554,12 @@ private fun BookDialog(
 /** "Add an ingredient": typed as a recipe line ("2 tbsp honey"), read like the others. */
 @Composable
 private fun AddLine(
-    onAdd: (String) -> Unit,
+    text: String,
+    onText: (String) -> Unit,
+    onAdd: () -> Unit,
     enabled: Boolean,
     focus: FocusRequester,
 ) {
-    var text by rememberSaveable { mutableStateOf("") }
-    val submit = {
-        if (text.isNotBlank()) {
-            onAdd(text)
-            text = ""
-        }
-    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -558,17 +567,17 @@ private fun AddLine(
     ) {
         OutlinedTextField(
             value = text,
-            onValueChange = { text = it },
+            onValueChange = onText,
             label = { Text("Add an ingredient") },
             placeholder = { Text("e.g. 2 tbsp honey") },
             singleLine = true,
             shape = RoundedCornerShape(50),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
+            keyboardActions = KeyboardActions(onDone = { onAdd() }),
             modifier = Modifier.weight(1f).focusRequester(focus).testTag("add-line"),
         )
         FilledTonalButton(
-            onClick = submit,
+            onClick = onAdd,
             enabled = enabled && text.isNotBlank(),
             modifier = Modifier.testTag("add-line-go"),
         ) { Text("Add") }

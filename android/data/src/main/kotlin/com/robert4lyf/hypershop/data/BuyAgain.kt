@@ -24,8 +24,6 @@ data class Regular(
 /** Buy again's view: the suggestions. */
 data class BuyAgainView(
     val regulars: List<Regular> = emptyList(),
-    /** When the last trip finished; null with no history. */
-    val lastShopAt: Long? = null,
     val hasHistory: Boolean = false,
 )
 
@@ -84,7 +82,7 @@ class BuyAgain(
                     .distinct()
                     .map { k -> regular(k, latest[k]?.displayName ?: prefs.getValue(k).displayName, latest[k]) }
                     .sortedWith(compareByDescending<Regular> { it.pinned }.thenByDescending { it.trips }.thenBy { it.name })
-            BuyAgainView(suggested, trips.firstOrNull()?.finishedAt, trips.isNotEmpty())
+            BuyAgainView(suggested, trips.isNotEmpty())
         }
 
     private fun decode(qty: String): QtyBase? = runCatching { repo.json.decodeFromString(QtyBase.serializer(), qty) }.getOrNull()

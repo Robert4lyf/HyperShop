@@ -167,6 +167,9 @@ class SafeFetcherTest {
         val r = runBlocking { fetcher.fetchImage(server.url("/p.jpg").toString()) } as FetchResult.Image
         assertEquals("image/jpeg", r.contentType)
         assertTrue(r.bytes.contentEquals(jpeg))
+        // Some servers' own word for it.
+        server.enqueue(MockResponse().setHeader("Content-Type", "image/jpg").setBody(Buffer().write(jpeg)))
+        assertTrue(runBlocking { fetcher.fetchImage(server.url("/p.jpg").toString()) } is FetchResult.Image)
         // A page is not a photo, a photo is not a page.
         server.enqueue(html())
         assertTrue(runBlocking { fetcher.fetchImage(server.url("/page").toString()) } is FetchResult.WrongType)

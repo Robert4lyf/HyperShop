@@ -34,6 +34,14 @@ class CookingNotesTurnTest {
         assertEquals(emptyList<String>(), got)
     }
 
+    /** Android may close an app in the background without a word to it. */
+    @Test
+    fun anotherAppOverItSavesThemOnce() {
+        type()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        assertEquals(listOf("Simmer, then"), got)
+    }
+
     @Test
     fun closingThePageSavesThem() {
         type()

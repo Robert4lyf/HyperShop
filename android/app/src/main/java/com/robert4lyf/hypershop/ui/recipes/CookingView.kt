@@ -3,6 +3,7 @@ package com.robert4lyf.hypershop.ui.recipes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -57,6 +60,8 @@ internal fun CookingView(
     detail: RecipeDetail,
     today: LocalDate,
     onFreeze: (Int, LocalDate) -> Unit,
+    /** "Mark as cooked" (true), offered while it is ready to cook, and its Undo (false). */
+    onCooked: (Boolean) -> Unit = {},
     onClose: () -> Unit,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -152,6 +157,13 @@ internal fun CookingView(
                     // Last, for when it is cooked: what isn't eaten today.
                     item(key = "freeze") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            var cooked by rememberSaveable(detail.row.key) { mutableStateOf(false) }
+                            if (detail.row.ready || cooked) {
+                                Cooked(cooked, onCooked = {
+                                    cooked = it
+                                    onCooked(it)
+                                })
+                            }
                             InTheFreezer(detail.row, today)
                             FilledTonalButton(
                                 onClick = { freezing = true },
@@ -165,6 +177,24 @@ internal fun CookingView(
                     }
                 }
             }
+        }
+    }
+}
+
+/** "Mark as cooked", and once tapped that it is, with Undo: the message below is behind this screen. */
+@Composable
+private fun Cooked(
+    cooked: Boolean,
+    onCooked: (Boolean) -> Unit,
+) {
+    if (!cooked) {
+        Button(onClick = { onCooked(true) }, modifier = Modifier.heightIn(min = 48.dp).testTag("cooking-cooked")) {
+            Text(MARK_COOKED)
+        }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("✓ Cooked", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            TextButton(onClick = { onCooked(false) }, modifier = Modifier.testTag("cooking-cooked-undo")) { Text("Undo") }
         }
     }
 }

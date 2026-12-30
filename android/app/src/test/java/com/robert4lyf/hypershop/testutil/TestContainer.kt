@@ -35,13 +35,15 @@ object TestContainer {
         ready: Boolean = true,
         /** Every SQL statement as it runs (QueryBudgetTest). */
         onQuery: ((String) -> Unit)? = null,
+        /** The database on threads of its own, as on a phone: a step of the view model's then really waits for it. */
+        background: Boolean = false,
     ): AppContainer {
         // A second container in the same test (a backup and its restore): the earlier one's own background work
         // stops, as it always has; its database stays usable. Between tests [windDown] has already run.
         last?.let { previous ->
             runBlocking { withTimeoutOrNull(5_000) { previous.applicationScope.coroutineContext[kotlinx.coroutines.Job]?.cancelAndJoin() } }
         }
-        val gate = GatedExecutor()
+        val gate = GatedExecutor(if (background) java.util.concurrent.Executors.newFixedThreadPool(4) else null)
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dir = File(context.cacheDir, "ds-${System.nanoTime()}").apply { mkdirs() }
         lateinit var container: AppContainer
@@ -150,13 +152,15 @@ fun ticking(start: Long = 1_760_000_000_000L): () -> Long {
  * `{ it.run() }` did, and knows who is inside: [shutWhenQuiet] waits for them and turns away everything that comes later.
  * Work turned away belongs to a test that has ended (a cancelled coroutine's last step); it is dropped, not failed.
  */
-class GatedExecutor : java.util.concurrent.Executor {
+class GatedExecutor(private val threads: java.util.concurrent.ExecutorService? = null) : java.util.concurrent.Executor {
     private val lock = java.util.concurrent.locks.ReentrantReadWriteLock()
 
     @Volatile private var shut = false
     private val holders = java.util.concurrent.ConcurrentHashMap.newKeySet<Thread>()
 
-    override fun execute(task: Runnable) {
+    override fun execute(task: Runnable) = threads?.execute { run(task) } ?: run(task)
+
+    private fun run(task: Runnable) {
         // Shared and re-entrant: a transaction runs its steps through this executor again on its own thread.
         val inside = lock.readLock()
         inside.lock()

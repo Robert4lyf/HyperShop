@@ -656,13 +656,15 @@ private fun GroupOrder(
 private const val NO_GROUP = "\u0000none"
 
 /** Back up to a file the user picks, or restore from one; what travels and what never does. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DataGroup(
     ui: SettingsUi,
     actions: SettingsActions,
 ) {
     Hint(ui.backupHealth ?: "No successful manual backup recorded on this installation.")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Under each other where they don't fit beside: at large text "Restore" had no room for its own name.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton(
             onClick = actions.onBackup,
             enabled = !ui.dataBusy,
@@ -679,7 +681,7 @@ private fun DataGroup(
             "${if (ui.wrongNotes == 1) "1 note" else "${ui.wrongNotes} notes"} of things read wrong, on this phone only " +
                 "until you share them.",
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = actions.onShareWrongNotes, modifier = Modifier.testTag("share-wrong")) { Text("Share them") }
             TextButton(onClick = actions.onDeleteWrongNotes, modifier = Modifier.testTag("delete-wrong")) { Text("Delete them") }
         }
@@ -712,6 +714,7 @@ private fun WatchGroup(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KeySection(
     ui: SettingsUi,
@@ -736,7 +739,7 @@ private fun KeySection(
                 )
                 Text("Key saved", Modifier.testTag("key-saved"), style = MaterialTheme.typography.bodyLarge)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = actions.onTestKey, enabled = ui.keyStatus != KeyStatus.TESTING) { Text("Test key") }
                 OutlinedButton(onClick = { confirmRemove = true }) { Text("Remove key") }
             }

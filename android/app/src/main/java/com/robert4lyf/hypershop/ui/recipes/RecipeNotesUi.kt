@@ -34,6 +34,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -49,6 +50,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.robert4lyf.hypershop.ui.util.onMain
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -207,10 +210,18 @@ fun CookingNotes(
     modifier: Modifier = Modifier,
 ) {
     var text by rememberSaveable(notes) { mutableStateOf(notes.orEmpty()) }
-    val leave by rememberUpdatedState { if (text.trim() != notes.orEmpty()) onSave(text) }
+    var sent by remember(notes) { mutableStateOf(notes.orEmpty()) }
+    val leave by rememberUpdatedState {
+        if (text.trim() != sent) {
+            sent = text.trim()
+            onSave(text)
+        }
+    }
     val context = LocalContext.current
     // Turning the phone is not leaving: what is typed is still there after it, and so is Cancel.
     DisposableEffect(Unit) { onDispose { if (!context.isTurning()) leave() } }
+    // Another app may be the last this one hears: closed in the background, it gets no chance to save.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (!context.isTurning()) leave() }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedTextField(
             value = text,

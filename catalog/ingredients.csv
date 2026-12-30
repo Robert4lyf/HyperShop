@@ -18,7 +18,8 @@ courgette,courgette,courgettes,zucchini,PRODUCE,false,each,count,125,,Vegetables
 aubergine,aubergine,aubergines,eggplant|miniature eggplant,PRODUCE,false,each,count,82,,Vegetables,300,agent-estimate
 bell_pepper,bell pepper,bell peppers,red bell pepper|green bell pepper|yellow bell pepper|red pepper|green pepper|yellow pepper|sweet red pepper|capsicum|peppers|sweet pepper|sweet peppers|orange pepper|mixed peppers|mixed-colour peppers,PRODUCE,false,each,count,150,,Salad,160,sourced
 padron_pepper,padron pepper,padron peppers,pimientos de padron|padron,PRODUCE,false,pack,mass,,,Vegetables,,agent-estimate
-chilli,red chilli,red chillies,chili pepper|chile|chili|chilli pepper|fresh chilli|red chile|chilies|chillies|chiles|green chilli|green chillies|fresh chillies|red chillies|fresh red chilli|fresh green chilli|chilli|red chili|red chilies|green chili|green chilies|green chile|scotch bonnet|scotch bonnets|scotch bonnet chilli,PRODUCE,false,each,count,,,Vegetables,15,agent-estimate
+chilli,red chilli,red chillies,chili pepper|chile|chili|chilli pepper|fresh chilli|red chile|chilies|chillies|chiles|fresh chillies|red chillies|fresh red chilli|chilli|red chili|red chilies|scotch bonnet|scotch bonnets|scotch bonnet chilli|long red chilli,PRODUCE,false,each,count,,,Vegetables,15,agent-estimate
+green_chilli,green chilli,green chillies,fresh green chilli|green chili|green chilies|green chile|long green chilli,PRODUCE,false,each,count,,,Vegetables,15,agent-estimate
 jalapeno,jalapeño,jalapeños,jalapeno pepper|jalape o|jalape o pepper,PRODUCE,false,each,count,,,Vegetables,,agent-estimate
 serrano_chilli,serrano chilli,serrano chillies,serrano chile|serrano|serrano chili,PRODUCE,false,each,count,,,Vegetables,,agent-estimate
 mushroom,mushroom,mushrooms,button mushroom|white mushroom,PRODUCE,false,pack,mass,70,1 × 400 g pack,Vegetables,,sourced
@@ -75,10 +76,10 @@ lemongrass,lemongrass,lemongrass,lemon grass|lemongrass stalk|lemongrass stalks,
 parsley,parsley,parsley,flat-leaf parsley|italian parsley|curly parsley|parsley leaves,PRODUCE,false,pack,presence,60,1 × 30 g pack,Herbs,,sourced
 coriander,coriander,coriander,cilantro|cilantro leaves|coriander leaves|fresh coriander,PRODUCE,false,pack,presence,16,1 × 30 g pack,Herbs,,sourced
 basil,basil,basil,basil leaves|fresh basil|thai basil,PRODUCE,false,pack,presence,24,1 × 30 g pack,Herbs,,sourced
-mint,mint,mint,mint leaves|fresh mint|mint leave,PRODUCE,false,pack,presence,,1 × 16 g pack,Herbs,,sourced
+mint,mint,mint,mint leaves|fresh mint|mint leave|mint sprig,PRODUCE,false,pack,presence,,1 × 16 g pack,Herbs,,sourced
 dill,dill,dill,fresh dill|dill fronds,PRODUCE,false,pack,presence,9,1 × 20 g pack,Herbs,,sourced
 chives,chives,chives,chive,PRODUCE,false,pack,presence,,1 × 20 g pack,Herbs,,sourced
-thyme,thyme,thyme,fresh thyme|thyme leaves,PRODUCE,false,pack,presence,,1 × 20 g pack,Herbs,,sourced
+thyme,thyme,thyme,fresh thyme|thyme leaves|thyme sprig,PRODUCE,false,pack,presence,,1 × 20 g pack,Herbs,,sourced
 rosemary,rosemary,rosemary,fresh rosemary|rosemary leaves|rosemary sprig|rosemary sprigs,PRODUCE,false,pack,presence,,1 × 20 g pack,Herbs,,sourced
 sage,sage,sage,sage leaves|fresh sage,PRODUCE,false,pack,presence,,1 × 20 g pack,Herbs,,sourced
 tarragon,tarragon,tarragon,tarragon leaves,PRODUCE,false,pack,presence,,,Herbs,,agent-estimate
@@ -87,12 +88,13 @@ chervil,chervil,chervil,,PRODUCE,false,pack,presence,,,Herbs,,agent-estimate
 marjoram,marjoram,marjoram,,PRODUCE,false,pack,presence,,,Herbs,,agent-estimate
 bay_leaf,bay leaf,bay leaves,bay leave|bay,SPICES_CONDIMENTS,false,jar,presence,,1 × 3 g jar (dried),Herbs & spices,,sourced
 mixed_herbs_fresh,mixed herbs,mixed herbs,herb|herbs|fresh herbs|bouquet garni,PRODUCE,false,pack,presence,,,Herbs,,agent-estimate
-lemon,lemon,lemons,lemon wedge|lemon zest|lemon rind|lemon peel,PRODUCE,false,each,count,,,Fruit,130,sourced
-lime,lime,limes,lime wedge|lime zest,PRODUCE,false,each,count,,,Fruit,80,sourced
+lemon,lemon,lemons,lemon wedge|lemon zest|lemon rind|lemon peel|lemon juice|bottled lemon juice|lemon juice concentrate|jif lemon|jif lemon juice|unwaxed lemon,PRODUCE,false,each,count,,,Fruit,130,sourced
+lime,lime,limes,lime wedge|lime zest|lime juice|bottled lime juice|lime juice concentrate|unwaxed lime|lime rind|lime peel,PRODUCE,false,each,count,,,Fruit,80,sourced
 orange,orange,oranges,orange zest|orange peel|orange rind|navel orange,PRODUCE,false,each,count,,,Fruit,180,sourced
 blood_orange,blood orange,blood oranges,,PRODUCE,false,each,count,,,Fruit,,agent-estimate
 grapefruit,grapefruit,grapefruits,,PRODUCE,false,each,count,,,Fruit,,agent-estimate
-apple,apple,apples,tart apple|granny smith apple|eating apple|cooking apple|bramley apple,PRODUCE,false,each,count,125,,Fruit,160,sourced
+apple,apple,apples,tart apple|granny smith apple|eating apple,PRODUCE,false,each,count,125,,Fruit,160,sourced
+cooking_apple,cooking apple,cooking apples,bramley apple|bramley|bramley cooking apple,PRODUCE,false,each,count,125,,Fruit,240,sourced
 pear,pear,pears,conference pears,PRODUCE,false,each,count,,,Fruit,200,sourced
 banana,banana,bananas,,PRODUCE,false,each,count,225,,Fruit,180,sourced
 strawberry,strawberries,strawberries,strawberry,PRODUCE,false,punnet,mass,150,1 × 400 g punnet,Fruit,,sourced
@@ -132,8 +134,8 @@ english_muffin,english muffins,english muffins,muffin,BAKERY,false,pack,count,,,
 bagel,bagel,bagels,,BAKERY,false,pack,count,,,Rolls & pastries,,agent-estimate
 brioche,brioche,brioche,,BAKERY,false,loaf,count,,,Bread,,agent-estimate
 chicken,chicken,chicken,whole chicken|roasting chicken,MEAT_FISH,false,each,count,140,,Poultry,,sourced
-chicken_breast,chicken breast,chicken breasts,skinless chicken breast|boneless chicken breast|boneless skinless chicken breast|chicken tenderloin|chicken tenders|chicken mini fillets,MEAT_FISH,false,pack,count,140,1 × 300 g pack (2 fillets),Poultry,150,sourced
-chicken_thigh,chicken thigh,chicken thighs,boneless chicken thigh|skinless chicken thigh|chicken thigh fillets,MEAT_FISH,false,pack,count,140,1 × 500 g pack (boneless),Poultry,,sourced
+chicken_breast,chicken breast,chicken breasts,skinless chicken breast|boneless chicken breast|boneless skinless chicken breast|chicken tenderloin|chicken tenders|chicken mini fillets|skinless boneless chicken breast,MEAT_FISH,false,pack,count,140,1 × 300 g pack (2 fillets),Poultry,150,sourced
+chicken_thigh,chicken thigh,chicken thighs,boneless chicken thigh|skinless chicken thigh|chicken thigh fillets|skinless boneless chicken thigh|boneless skinless chicken thigh,MEAT_FISH,false,pack,count,140,1 × 500 g pack (boneless),Poultry,,sourced
 chicken_wing,chicken wings,chicken wings,chicken wing,MEAT_FISH,false,pack,mass,,,Poultry,,agent-estimate
 chicken_leg,chicken legs,chicken legs,chicken drumstick|drumsticks|chicken leg,MEAT_FISH,false,pack,count,,,Poultry,,agent-estimate
 chicken_liver,chicken livers,chicken livers,chicken liver,MEAT_FISH,false,pack,mass,,,Poultry,,agent-estimate
@@ -166,7 +168,8 @@ salmon,salmon,salmon,salmon fillet|salmon fillets|salmon steak|center-cut salmon
 smoked_salmon,smoked salmon,smoked salmon,,CHILLED,false,pack,mass,140,1 × 100 g pack,Deli,,sourced
 cod,cod,cod,cod fillet|cod loin,MEAT_FISH,false,pack,count,,1 × 360 g pack,Fish & seafood,,sourced
 white_fish,white fish,white fish,white fish fillet|fish fillet|fish|catfish fillet,MEAT_FISH,false,pack,count,,,Fish & seafood,,agent-estimate
-haddock,haddock,haddock,haddock fillet|smoked haddock,MEAT_FISH,false,pack,count,,,Fish & seafood,,agent-estimate
+haddock,haddock,haddock,haddock fillet,MEAT_FISH,false,pack,count,,,Fish & seafood,,agent-estimate
+smoked_haddock,smoked haddock,smoked haddock,smoked haddock fillet|undyed smoked haddock|undyed smoked haddock fillet,MEAT_FISH,false,pack,count,,,Fish & seafood,,agent-estimate
 hake,hake,hake,hake fillet,MEAT_FISH,false,pack,count,,,Fish & seafood,,agent-estimate
 pollock,pollock,pollock,pollock fillet,MEAT_FISH,false,pack,count,,,Fish & seafood,,agent-estimate
 sole,sole,sole,sole fillet|lemon sole|dover sole,MEAT_FISH,false,pack,count,,,Fish & seafood,,agent-estimate
@@ -368,7 +371,8 @@ sprinkles,sprinkles,sprinkles,,BAKING,false,tub,presence,,,Chocolate & decoratio
 condensed_milk,condensed milk,condensed milk,sweetened condensed milk,BAKING,false,tin,count,,,,,agent-estimate
 evaporated_milk,evaporated milk,evaporated milk,,BAKING,false,tin,count,,,,,agent-estimate
 ground_almonds,ground almonds,ground almonds,almond flour|almond meal,BAKING,false,bag,mass,96,1 × 500 g bag,Flour,,sourced
-almond,almonds,almonds,almond|flaked almonds|slivered almonds|blanched almonds|toasted almonds,NUTS_DRIED_FRUIT,false,bag,mass,140,1 × 300 g bag,Nuts,,sourced
+almond,almonds,almonds,almond|slivered almonds|blanched almonds|toasted almonds,NUTS_DRIED_FRUIT,false,bag,mass,140,1 × 300 g bag,Nuts,,sourced
+flaked_almonds,flaked almonds,flaked almonds,toasted flaked almonds|almond flakes|sliced almonds,NUTS_DRIED_FRUIT,false,bag,mass,92,1 × 100 g bag,Nuts,,sourced
 walnut,walnuts,walnuts,walnut|walnut halves,NUTS_DRIED_FRUIT,false,bag,mass,120,1 × 200 g bag,Nuts,,sourced
 pecan,pecans,pecans,pecan|pecan halves,NUTS_DRIED_FRUIT,false,bag,mass,110,,Nuts,,agent-estimate
 hazelnut,hazelnuts,hazelnuts,hazelnut,NUTS_DRIED_FRUIT,false,bag,mass,135,,Nuts,,agent-estimate
@@ -466,9 +470,9 @@ mint_sauce,mint sauce,mint sauce,,SPICES_CONDIMENTS,false,jar,presence,,,Sauces 
 chutney,mango chutney,mango chutney,chutney,WORLD_FOODS,false,jar,presence,,,Middle Eastern & Indian,,agent-estimate
 gravy_granules,gravy granules,gravy granules,gravy,SPICES_CONDIMENTS,false,tub,presence,,,Sauces & condiments,,agent-estimate
 water,water,water,cold water|warm water|boiling water|hot water|ice water,DRINKS,true,bottle,presence,,,Juice & soft drinks,,agent-estimate
-white_wine,dry white wine,dry white wine,white wine|chardonnay,DRINKS,false,bottle,presence,,,Wine & spirits,,sourced
+white_wine,dry white wine,dry white wine,white wine|chardonnay,DRINKS,false,bottle,presence,,1 × 750 ml bottle,Wine & spirits,,sourced
 vermouth,dry vermouth,dry vermouth,vermouth|white vermouth|noilly prat,DRINKS,false,bottle,presence,,,Wine & spirits,,agent-estimate
-red_wine,red wine,red wine,dry red wine,DRINKS,false,bottle,presence,,,Wine & spirits,,agent-estimate
+red_wine,red wine,red wine,dry red wine,DRINKS,false,bottle,presence,,1 × 750 ml bottle,Wine & spirits,,sourced
 sherry,dry sherry,dry sherry,sherry|fino sherry,DRINKS,false,bottle,presence,,,Wine & spirits,,agent-estimate
 marsala,marsala,marsala,marsala wine|dry marsala|sweet marsala,DRINKS,false,bottle,presence,,,Wine & spirits,,agent-estimate
 port,port,port,,DRINKS,false,bottle,presence,,,Wine & spirits,,agent-estimate
@@ -483,8 +487,6 @@ orange_liqueur,orange liqueur,orange liqueur,grand marnier|cointreau|triple sec,
 bitters,angostura bitters,angostura bitters,bitters|lemon bitters,DRINKS,false,bottle,presence,,,Wine & spirits,,agent-estimate
 orange_juice,orange juice,orange juice,fresh orange juice,DRINKS,false,carton,volume,248,1 × 1 l carton,Juice & soft drinks,,sourced
 apple_juice,apple juice,apple juice,,DRINKS,false,carton,volume,248,,Juice & soft drinks,,agent-estimate
-lemon_juice,lemon juice,lemon juice,bottled lemon juice,DRINKS,false,bottle,presence,,1 × 250 ml bottle,Juice & soft drinks,,sourced
-lime_juice,lime juice,lime juice,bottled lime juice,DRINKS,false,bottle,presence,,,Juice & soft drinks,,agent-estimate
 tonic,tonic water,tonic water,,DRINKS,false,bottle,count,,,Juice & soft drinks,,agent-estimate
 soda_water,soda water,soda water,sparkling water|club soda|carbonated water|seltzer,DRINKS,false,bottle,count,,,Juice & soft drinks,,agent-estimate
 coffee,coffee,coffee,ground coffee|espresso|ground espresso|brewed coffee,DRINKS,false,pack,presence,,,Tea & coffee,,agent-estimate

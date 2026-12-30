@@ -123,6 +123,20 @@ fun ReviewRoute(
         // As the on-screen Cancel: an edit with changes asks first (review B.11).
         if ((state as? ReviewState.Ready)?.ui?.changed == true) confirmDiscard = true else vm.cancel()
     }
+    // A failure that has been seen is done with, by either way back. Left on the card it would be "1 recipe ready to review".
+    val leaveFailed = { s: ReviewState.Failed ->
+        if (s.error.transient) {
+            // A fetch that may work next time ("Try again" makes a new job).
+            container.applicationScope.launch { container.importJobs.done(jobId) }
+            onDone()
+        } else {
+            // A page with no recipe is discarded (with Undo).
+            vm.cancel()
+        }
+    }
+    val failed = state as? ReviewState.Failed
+    // Something Claude couldn't read stays on the card by Back: it may be the only copy.
+    BackHandler(enabled = failed != null && failed.reason == null && !failed.photo) { failed?.let(leaveFailed) }
     when (val s = state) {
         is ReviewState.Loading -> LoadingView(s, onCancel = vm::cancel, onPaste = vm::pasteInstead)
         is ReviewState.Ready ->
@@ -134,7 +148,7 @@ fun ReviewRoute(
                 onAdd = vm::confirm,
                 onSaveForLater = vm::saveForLater,
                 // A cancelled import has Undo on its snackbar; only an edit of a saved recipe (no Undo) asks first.
-                onCancel = { if (s.ui.changed && vm.isThrowaway) confirmDiscard = true else vm.cancel() },
+                onCancel = { typed -> if ((s.ui.changed || typed) && vm.isThrowaway) confirmDiscard = true else vm.cancel() },
                 onRetryClaude = vm::retryWithClaude,
                 onAisleInStock = vm::aisleInStock,
                 onClearInStock = vm::clearInStock,
@@ -151,28 +165,19 @@ fun ReviewRoute(
                     }),
                 onStopRetry = vm::stopRetry,
                 // A shared import can wait on the card; an edit or a library re-add cannot (nothing to come back to).
-                onLater = if (vm.isThrowaway) null else onDone,
+                onLater = if (vm.isThrowaway) null else { typed -> if (typed) vm.afterEdits(onDone) else onDone() },
             )
         is ReviewState.Failed ->
             ManualLinesView(
                 s.error,
                 s.candidates,
                 onUse = vm::useLines,
-                onBack = {
-                    if (s.error.transient) {
-                        // A fetch that may work next time is done with ("Try again" makes a new job); it would sit unlisted otherwise.
-                        container.applicationScope.launch { container.importJobs.done(jobId) }
-                        onDone()
-                    } else {
-                        // A page with no recipe is discarded (with Undo).
-                        vm.cancel()
-                    }
-                },
+                onBack = { leaveFailed(s) },
                 message = failedText(s),
                 onRetry =
-                    if (s.photo && s.reason != null) {
-                        // Claude failed (busy, offline, the key): the same photo again, nothing to take again.
-                        vm::retryPhoto
+                    if (s.reason != null) {
+                        // Claude failed (busy, offline, the key): the same photo or page again, nothing to take or fetch again.
+                        vm::retryRead
                     } else if (!s.error.transient) {
                         null
                     } else {
@@ -287,6 +292,7 @@ private fun LoadingView(
 /** A failed review's words: a photo says "photo", and why Claude could not read it when it failed. */
 fun failedText(s: ReviewState.Failed): String =
     when {
+        !s.photo && s.reason != null -> "Couldn't read that page: ${s.reason}."
         !s.photo -> errorText(s.error)
         s.reason != null -> "Couldn't read the photo: ${s.reason}."
         s.error == ImportError.NO_RECIPE -> "No ingredient list found in that photo."

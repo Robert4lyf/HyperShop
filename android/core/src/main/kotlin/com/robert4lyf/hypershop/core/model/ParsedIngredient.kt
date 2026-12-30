@@ -68,6 +68,10 @@ data class ParsedIngredient(
             return Rational.fromDouble(v) to mu
         }
 
+    /** [note] without a metric amount in it ([metricAlt]): it goes with the amount the line had, not with one typed over it. */
+    val noteWithoutAmount: String?
+        get() = note?.split(", ")?.filterNot { METRIC_IN_NOTE.matches(it.trim()) }?.joinToString(", ")?.ifEmpty { null }
+
     /** The unit to shop by: [unit], or the metric one from [metricAlt]. */
     val shopUnit: QtyUnit?
         get() = metricAlt?.second ?: unit

@@ -8,13 +8,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.robert4lyf.hypershop.core.merge.GoesWell
-import com.robert4lyf.hypershop.core.merge.UseState
 import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.search.CollectionRule
 import com.robert4lyf.hypershop.core.search.RecipeSearch
 import com.robert4lyf.hypershop.data.AddedToList
+import com.robert4lyf.hypershop.data.BeforeCooked
 import com.robert4lyf.hypershop.data.FrozenFood
 import com.robert4lyf.hypershop.data.LibraryRecipe
 import com.robert4lyf.hypershop.data.RecipeCollection
@@ -74,7 +74,10 @@ data class RecipesUi(
     val collections: List<CollectionRow> = emptyList(),
     /** The collection [library] is narrowed to, or null. */
     val collection: CollectionRow? = null,
-)
+) {
+    /** "Ready to cook", at the top of the recipes shown: the one bought for longest ago first. None while searching: best match first. */
+    val ready: List<LibraryRow> = if (terms.isEmpty()) library.filter { it.ready }.sortedBy { it.readySince } else emptyList()
+}
 
 /** A saved recipe opened from "Your recipes": its ingredients, under their headings. */
 data class RecipeDetail(
@@ -153,7 +156,10 @@ data class LibraryRow(
     val frozen: Int = 0,
     val frozenOn: LocalDate? = null,
     val frozenSince: Boolean = false,
+    /** Since when it has been ready to cook: all of it bought, or marked so by hand. Null: it isn't. */
+    val readySince: Long? = null,
 ) {
+    val ready get() = readySince != null
     val facts get() = RecipeFacts(key, title, lastAddedAt, rating, timesAdded, lastAddedToList)
 }
 
@@ -197,9 +203,11 @@ class RecipesViewModel(
         val places: Map<String, RecipeFacts>,
     )
 
-    /** What the search index was built from: the library's recipes, and the catalogue (its synonyms are in it). */
+    /** What the search index was built from: the library's recipes as they are named, and the catalogue (its synonyms are in it). */
     private data class IndexKey(
         val recipeIds: List<Long>,
+        /** Title and book: a rename keeps the recipe's id. */
+        val names: List<Pair<String, String?>>,
         val catalogVersion: String,
     )
 
@@ -288,9 +296,9 @@ class RecipesViewModel(
         ) { uses, (lib, added, groups, freezer), notes, photos, (search, view, chosenId, places) ->
             val (q, typing) = search
             val (sort, highly) = view
-            // "On the shopping list" only while something of it is still to buy: a recipe bought (or removed with
-            // only bought shares left) stays a use for a week, and the badge said so long after the shop.
-            val live = uses.filter { it.progress.state == UseState.STILL_NEEDED && it.libraryKey != null }.groupBy { it.libraryKey!! }
+            // "On the shopping list" until the shop is finished: a recipe bought stays a use for a week, and the badge said
+            // so long after. Not only while something is to buy: "make it for six" in the shop would add it all again.
+            val live = uses.filter { it.onList && it.libraryKey != null }.groupBy { it.libraryKey!! }
             val onList = live.keys
             val frozen = freezer.filter { it.libraryKey != null }.groupBy { it.libraryKey!! }
             val rows =
@@ -319,6 +327,7 @@ class RecipesViewModel(
                         frozen = frozen[it.key]?.sumOf { f -> f.portions } ?: 0,
                         frozenOn = frozen[it.key]?.minOf { f -> f.frozenOn },
                         frozenSince = frozen[it.key].orEmpty().distinctBy { f -> f.frozenOn }.size > 1,
+                        readySince = notes[it.key]?.readySince,
                     )
                 }
             val collections = groups.map { collectionRow(it, lib) }
@@ -397,7 +406,7 @@ class RecipesViewModel(
         all: List<LibraryRow>,
     ): GoesWellWith? {
         val shown = panel?.takeIf { it.key == key }?.rows?.map { it.row.key }
-        if (shown == null) return goesWellWith(key, all, CARD_SUGGESTIONS) { !it.onList }
+        if (shown == null) return goesWellWith(key, all, CARD_SUGGESTIONS) { !it.onList && !it.ready }
         val now = goesWellWith(key, all, shown.size) { it.key in shown } ?: return null
         return now.copy(rows = now.rows.sortedBy { shown.indexOf(it.row.key) })
     }
@@ -444,7 +453,7 @@ class RecipesViewModel(
     }
 
     private suspend fun indexFor(lib: List<LibraryRecipe>): List<RecipeSearch.Recipe> {
-        val key = IndexKey(lib.map { it.recipeId }, c.catalog.version)
+        val key = IndexKey(lib.map { it.recipeId }, lib.map { it.title to it.book }, c.catalog.version)
         index?.takeIf { it.first == key }?.let { return it.second }
         val lines = c.repository.ingredientsOf(key.recipeIds)
         val built =
@@ -572,10 +581,10 @@ class RecipesViewModel(
 
     /**
      * "Pick for me": a recipe at random from those shown (a search or "4★ & up" narrows it), never one on the list now
-     * ([RecipeDice]). Nothing changes until "Yes".
+     * or bought for already ([RecipeDice]). Nothing changes until "Yes".
      */
     fun rollDice() {
-        val offered = ui.value.library.filter { !it.onList }
+        val offered = ui.value.library.filter { !it.onList && !it.ready }
         _dice.value = DiceRoll(RecipeDice.pick(offered.map { it.facts }, passed, c.clock(), random), passed)
     }
 
@@ -643,8 +652,7 @@ class RecipesViewModel(
             )
         }
 
-    private suspend fun onListNow(key: String) =
-        c.repository.usesOnList().filter { it.libraryKey == key && it.progress.state == UseState.STILL_NEEDED }
+    private suspend fun onListNow(key: String) = c.repository.usesOnList().filter { it.libraryKey == key && it.onList }
 
     private suspend fun latestOnList(key: String) = onListNow(key).maxByOrNull { it.useId }
 
@@ -819,6 +827,37 @@ class RecipesViewModel(
         c.repository.setInCollection(collection.id, row.key, isIn.takeIf { it != row.key in collection.byRule })
     }
 
+    /** "Mark ready to cook": what it needs is in, however it got there. Finishing a shop does it for what was bought. */
+    fun markReady(row: LibraryRow) =
+        viewModelScope.launch {
+            c.awaitReady()
+            if (!c.repository.markReady(row.key)) return@launch
+            messages.send(UiMessage("${row.title} is ready to cook", undo = { c.repository.unmarkReady(row.key) }))
+        }
+
+    /** What the last "Mark as cooked" changed, and on which recipe, for the cooking view's own Undo (main thread). */
+    private var cooked: Pair<String, BeforeCooked>? = null
+
+    /** "Mark as cooked": the recipe is no longer ready to cook. [say] false in the cooking view, which covers the message: it says so itself. */
+    fun markCooked(
+        row: LibraryRow,
+        say: Boolean = true,
+    ) = viewModelScope.launch {
+        c.awaitReady()
+        // Null at the second of two taps: the first one's Undo stands.
+        val before = c.repository.markCooked(row.key) ?: return@launch
+        cooked = row.key to before
+        if (say) messages.send(UiMessage("Cooked ${row.title}", undo = { c.repository.undoCooked(row.key, before) }))
+    }
+
+    /** Undo of [markCooked] in the cooking view. */
+    fun undoCooked(row: LibraryRow) =
+        viewModelScope.launch {
+            val (key, before) = cooked ?: return@launch
+            if (key == row.key) c.repository.undoCooked(key, before)
+            cooked = null
+        }
+
     /** "Put in the freezer" on a recipe's page or its cooking view. */
     fun putInFreezer(
         row: LibraryRow,
@@ -829,8 +868,8 @@ class RecipesViewModel(
     /** "Delete recipe" (what's on the list stays); Undo brings it back. */
     fun removeFromLibrary(row: LibraryRow) =
         viewModelScope.launch {
-            val copies = c.repository.removeFromLibrary(row.key)
-            messages.send(UiMessage("Deleted ${row.title}", undo = { c.repository.restoreToLibrary(copies) }))
+            val removed = c.repository.removeFromLibrary(row.key)
+            messages.send(UiMessage("Deleted ${row.title}", undo = { c.repository.restoreToLibrary(removed) }))
         }
 
     private val messages = Channel<UiMessage>(Channel.BUFFERED)

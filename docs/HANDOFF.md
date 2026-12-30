@@ -54,7 +54,7 @@ The final quality pass is on branch `claude/serene-lovelace-464dnp` (PROGRESS.md
 1. **Upgrade.** Install over your current version. Does the list open with no "Starting…" wait, everything you had still there, and Recipes › Plan the week showing the recipes on the list as this week's meals, nothing added twice?
 2. **Stopwatch.** The week after a finished trip: List › Plan this week › Same as last week? › Add N meals › Buy again's Add all › Already at home? (Have it on what you have) › Start shopping. Time from opening the app to the shop screen, leaving out deciding what to cook: ___ min ___ s. Expected: under two minutes.
 3. **Already at home.** Is the list short and about this week's meals only? "Have it" takes an item off; "Need it" puts exactly that amount back?
-4. **One-handed shop.** Tick ten items quickly with your thumb at the largest font size you use. Every tick shows at once and none undoes another? A mis-tap tapped again within two seconds unticks without expanding "N bought"? Does the bottom bar stay still?
+4. **One-handed shop.** Tick ten items quickly with your thumb at the largest font size you use. Every tick shows at once and none undoes another? A mis-tap tapped again within two seconds unticks without opening "Bought"? Does the bottom bar stay still?
 5. **Remove a meal you have part-bought.** What you bought stays ticked; only the rest comes off; Undo puts it back. Did any Undo-only action (Clear all, Remove a meal, Remove from list, Reset a library entry) feel too easy to trigger by accident? ___
 6. **Finish shopping.** Finish, then open Buy again next week: are the chips things you buy by hand, and nothing a recipe asked for?
 
@@ -97,7 +97,7 @@ State: commits C.0–C.7 are on `ccr-5923064f-985kmq` and pushed. Left to do, in
 1. **Three real recipes.** Share three recipes you actually cook (one from a UK site, one US, one blog with chatty lines). On each review: how many rows are wrong, and how many of those did the app flag ("Check: …")? Wrong and unflagged is what matters: ___ / ___ / ___.
 2. **Correcting a line.** On a flagged row, open the sheet. Is the line as the recipe wrote it visible, and does the reason say what to do? Set the amount from the Amount field, rename the row, swap "A or B". Then tap Ask Claude: are your corrections still there afterwards?
 3. **Remove from recipe, Undo.** Remove a line on the sheet, then Undo from the snackbar. Is it back where it was?
-4. **The shop, one-handed.** In the shop, tick an item by mistake and tap it again within a couple of seconds. Does it untick without expanding "N bought"? Does the bottom bar stay still on the first tick?
+4. **The shop, one-handed.** In the shop, tick an item by mistake and tap it again within a couple of seconds. Does it untick without opening "Bought"? Does the bottom bar stay still on the first tick?
 5. **Names.** On the shop screen, does "Edit list" make sense as the way back, and "Plan the week" on Recipes as the week screen? Does opening Plan from the List tab keep the List tab lit?
 6. **Undo in place of dialogs.** Clear all, remove a meal, remove a recipe from the list, remove a saved recipe, reset a library entry: each goes at once with Undo on the snackbar. Did any of them feel too easy to do by accident?
 7. **"Already on the list".** Type an item that is on the list. Does the message with "Add 1 more" let you keep typing, and does "Add 1 more" add exactly one?

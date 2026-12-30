@@ -43,6 +43,19 @@ data class CatalogEntry(
 }
 
 /**
+ * Ingredients the catalogue no longer has, and what is bought instead. Lemon and lime juice are always squeezed from the fresh
+ * fruit (asked for, December 2026): there is no bottle of either to pick, swap to or land on. Lists, library edits and backups from
+ * before still name them.
+ */
+object Retired {
+    /** Old id → the one that has its name now. */
+    val into = mapOf("lemon_juice" to "lemon", "lime_juice" to "lime")
+
+    /** The words that came with them: your own edit of the ingredient, made before, doesn't have them. */
+    val words = mapOf("lemon" to listOf("lemon juice", "bottled lemon juice"), "lime" to listOf("lime juice", "bottled lime juice"))
+}
+
+/**
  * Swaps that ship with the app: within each group any ingredient can stand in
  * for another. Your edits in the ingredient library replace an ingredient's list.
  */
@@ -59,10 +72,13 @@ object DefaultSwaps {
             listOf("milk", "oat_milk", "almond_milk", "soy_milk"),
             listOf("butter", "salted_butter", "vegan_butter"),
             listOf("onion", "shallot", "red_onion"),
+            listOf("chilli", "green_chilli"),
+            listOf("apple", "cooking_apple"),
+            listOf("almond", "flaked_almonds"),
+            listOf("haddock", "smoked_haddock"),
             listOf("spring_onion", "chives"),
             listOf("parsley", "coriander"),
             listOf("lemon", "lime"),
-            listOf("lemon_juice", "lime_juice"),
             listOf("white_wine_vinegar", "cider_vinegar", "red_wine_vinegar", "sherry_vinegar", "rice_vinegar"),
             listOf("olive_oil", "vegetable_oil", "evoo"),
             listOf("cheddar", "gruyere", "emmental"),
@@ -172,6 +188,17 @@ class Catalog(
 
         /** Every group there is, by name: for one in an aisle that isn't its own (an item moved there keeps its group). */
         val byName: List<String> = entries.mapNotNull { it.group }.distinct().sorted()
+    }
+
+    /** Whether following "always use instead" from [from] comes to [to]: setting the one for the other would then make a ring. */
+    fun replacementsLead(
+        from: String,
+        to: String,
+    ): Boolean {
+        var at: String? = from
+        val seen = HashSet<String>()
+        while (at != null && at != to && seen.add(at)) at = byId[at]?.replaceWith
+        return at == to
     }
 
     @Volatile private var s = Snapshot(version, entries)

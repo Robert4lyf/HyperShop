@@ -125,6 +125,11 @@ object Display {
                                 converted = true
                                 v / it
                             } ?: return null
+                        // So much juice of a lemon, however it came to be on the row (vinegar swapped for it).
+                        k == BaseKey.VOLUME && entry.id in Juice.YIELD -> {
+                            converted = true
+                            Juice.whole(v, Juice.YIELD.getValue(entry.id))
+                        }
                         k == BaseKey.VOLUME -> {
                             val g = entry.gramsPerCup?.let { v * it / Rational.of(240) } ?: return null
                             converted = true
@@ -153,7 +158,8 @@ object Display {
             }
             // Counted as things ("2 chicken breasts", sold in packs of no fixed number): as written. Counted things
             // mixed with a measure ("2 + 1 cup" spring onions) are weighed together, below, when each has a weight.
-            if (parts.keys == setOf(BaseKey.ITEMS)) return null
+            // So is "2 splashes" of soy sauce; "2" or "2 bottles" of it are bottles.
+            if (parts.keys == setOf(BaseKey.ITEMS) && (!isBottled(entry) || OTHER in q.parts)) return null
             // "1 splash" of milk beside "500ml", or "4 sheets" of pastry beside "320g": not that many packs, and how much
             // it is was not said.
             if (vague(q) && isPackOf(BaseKey.ITEMS, entry)) return null
@@ -163,12 +169,20 @@ object Display {
             val loose = parts - packed.keys
             if (loose.keys.any { it.dimension == Dimension.COUNT && it != BaseKey.ITEMS }) return null
             if (packed.isNotEmpty()) {
-                // A teaspoon on top of a jar of cumin is not a second jar, nor on top of a sachet of yeast a second pack.
-                if (entry.displayPolicy == DisplayPolicy.PRESENCE) return null
                 val whole = packed.values.fold(Rational.ZERO) { a, v -> a + v }
-                val fill = if (loose.isEmpty()) null else fill(loose, entry) ?: return null
+                if (isBottled(entry) && isLittle(loose, entry)) {
+                    val n = wholePacks(whole, Rational.ZERO)
+                    return Buy("${fraction(n)} ${if (n > Rational.ONE) pluralOf(unit) else unit}", n, false, null, true, unit)
+                }
+                // A bottle of no known size (vodka): as many as were asked for, and what else is needed said beside them.
+                val unsized = isBottled(entry) && entry.packNote?.let(::packSize) == null
+                val fill = if (loose.isEmpty()) null else fill(loose, entry) ?: if (unsized) null else return null
+                // A teaspoon on top of a jar of cumin is not a second jar, nor on top of a sachet of yeast a second pack.
+                if (entry.displayPolicy == DisplayPolicy.PRESENCE && !isBottled(entry)) {
+                    if (fill == null || fill.packs <= Rational.ONE) return null
+                }
                 val n = wholePacks(whole + (fill?.packs ?: Rational.ZERO), fill?.slack ?: Rational.ZERO)
-                val also = if (fill == null) null else needed(loose, fill, entry, units, hint)
+                val also = if (loose.isEmpty()) null else needed(loose, fill, entry, units, hint)
                 val need = also?.let { "${fraction(whole)} ${if (whole > Rational.ONE) pluralOf(unit) else unit} + $it needed" }
                 return Buy("${fraction(n)} ${if (n > Rational.ONE) pluralOf(unit) else unit}", n, false, need, true, unit)
             }
@@ -202,11 +216,23 @@ object Display {
 
     /**
      * Whether a bare "1" of [entry] is one of its packs: a liquid's ("1 passata"), which nobody counts any other way, or
-     * that of a thing whose one is the pack (a halloumi, a tofu).
+     * that of a thing whose one is the pack (a halloumi, a tofu), or a bottle ("2 bottles soy sauce").
      */
     fun oneIsAPack(entry: CatalogEntry): Boolean =
-        entry.displayPolicy == DisplayPolicy.VOLUME ||
+        entry.displayPolicy == DisplayPolicy.VOLUME || isBottled(entry) ||
             entry.gramsEach != null && entry.packNote?.let(::packSize) == entry.gramsEach to BaseKey.MASS
+
+    /** Soy sauce, wine, vanilla: a bottle of it, whatever a recipe's spoons come to. */
+    fun isBottled(entry: CatalogEntry): Boolean =
+        entry.displayPolicy == DisplayPolicy.PRESENCE && entry.shoppingUnit.trim().lowercase() == "bottle"
+
+    /** Nothing, three tablespoons or a fifth of a bottle: out of the one that is bought anyway, not a reason for another. */
+    private fun isLittle(
+        loose: Map<BaseKey, Rational>,
+        entry: CatalogEntry,
+    ): Boolean =
+        loose.keys.all { it.isMeasure() } && loose.values.fold(Rational.ZERO) { a, v -> a + v } <= SPOONFUL ||
+            fill(loose, entry)?.let { it.packs <= Rational.of(1, 5) } == true
 
     /**
      * Whether a count of [key] is a count of the catalogue's own packs of [entry]: "1 tin" of what is sold in tins, and a
@@ -219,6 +245,9 @@ object Display {
         when (key.countUnit) {
             null -> key == BaseKey.ITEMS && oneIsAPack(entry)
             QtyUnit.PACKET -> entry.shoppingUnit.trim().lowercase() == "pack"
+            // A bunch of a herb is what the shop packs.
+            QtyUnit.BUNCH ->
+                entry.shoppingUnit.trim().lowercase().let { it == "bunch" || it == "pack" && entry.isHerb() }
             in COUNTED_CONTAINERS -> entry.shoppingUnit.trim().lowercase() == key.countUnit?.serial
             else -> false
         }
@@ -237,7 +266,8 @@ object Display {
         if ((q.parts[OTHER] ?: Rational.ZERO) > Rational.ZERO) return null
         val packed = parts.filterKeys { isPackOf(it, entry) }
         val loose = parts - packed.keys
-        val fill = if (loose.isEmpty()) null else fill(loose, entry) ?: return null
+        val within = packed.isNotEmpty() && isBottled(entry) && isLittle(loose, entry)
+        val fill = if (loose.isEmpty() || within) null else fill(loose, entry) ?: return null
         val packs = packed.values.fold(fill?.packs ?: Rational.ZERO) { a, v -> a + v }
         return wholePacks(packs, fill?.slack ?: Rational.ZERO)
     }
@@ -262,15 +292,15 @@ object Display {
     /** What [parts] come to beside packs: one amount in the pack's own unit when a weight and a volume were added up, else as it was given. */
     private fun needed(
         parts: Map<BaseKey, Rational>,
-        fill: Fill,
+        fill: Fill?,
         entry: CatalogEntry,
         units: UnitsSetting,
         hint: QtyUnit?,
     ): String? {
         val produce = entry.aisle == AisleCode.PRODUCE
-        val addedUp = entry.gramsPerCup != null && parts.keys == setOf(BaseKey.MASS, BaseKey.VOLUME)
+        val addedUp = fill != null && entry.gramsPerCup != null && parts.keys == setOf(BaseKey.MASS, BaseKey.VOLUME)
         return if (addedUp) {
-            amount(QtyBase(mapOf(fill.key.encode() to fill.total)), units, produce)
+            amount(QtyBase(mapOf(fill!!.key.encode() to fill.total)), units, produce)
         } else {
             amount(QtyBase(parts.mapKeys { it.key.encode() }), units, produce, hint, entry.gramsPerCup, entry.displayPolicy)
         }
@@ -312,6 +342,8 @@ object Display {
             }
         return Fill(total / base, total, key, slack)
     }
+
+    private fun CatalogEntry.isHerb() = aisle == AisleCode.PRODUCE && displayPolicy == DisplayPolicy.PRESENCE
 
     private fun BaseKey.isMeasure() = this == BaseKey.MASS || this == BaseKey.VOLUME
 
@@ -375,6 +407,22 @@ object Display {
         return QtyBase(q.parts - OTHER) + QtyBase(mapOf(BaseKey.ITEMS.encode() to other))
     }
 
+    /**
+     * An amount given as [shown] shows it, as it is stored for an item that [had] this: "4" over 2 and a knob is 3 and
+     * the knob, so what is bought of either stays bought.
+     */
+    fun unshown(
+        q: QtyBase,
+        had: QtyBase,
+    ): QtyBase {
+        val items = BaseKey.ITEMS.encode()
+        val count = q.parts[items] ?: return q
+        val other = had.parts[OTHER] ?: return q
+        val kept = if (items !in had.parts || count < other) count else other
+        val rest = QtyBase(mapOf(items to count - kept)).takeIf { count > kept } ?: QtyBase.PRESENCE
+        return QtyBase(q.parts - items + (OTHER to kept)) + rest
+    }
+
     private val OTHER = BaseKey(Dimension.COUNT, QtyUnit.OTHER).encode()
 
     private fun Rational.coerceAtLeastOne() = if (this < Rational.ONE) Rational.ONE else this
@@ -399,10 +447,20 @@ object Display {
         return when (m.groupValues[2].lowercase()) {
             "g" -> v to BaseKey.MASS
             "kg" -> v * Rational.of(1000) to BaseKey.MASS
-            "ml" -> v to BaseKey.VOLUME
-            "l" -> v * Rational.of(1000) to BaseKey.VOLUME
+            "ml" -> unrounded(note, v) to BaseKey.VOLUME
+            "l" -> unrounded(note, v * Rational.of(1000)) to BaseKey.VOLUME
             else -> null
         }
+    }
+
+    /** "4 pint (2.27 l)" is 2,272 ml: at the label's rounding, four pints of milk were two bottles. */
+    private fun unrounded(
+        note: String,
+        ml: Rational,
+    ): Rational {
+        val pints = PINTS.find(note)?.groupValues?.get(1)?.toLongOrNull() ?: return ml
+        val exact = Rational.of(pints) * QtyUnit.PINT.baseFactor(UnitLocale.UK)!!
+        return if (kotlin.math.abs(exact.toDouble() - ml.toDouble()) <= ml.toDouble() / 100) exact else ml
     }
 
     private const val CLOVES_A_BULB = 10L
@@ -415,8 +473,10 @@ object Display {
     fun containerIn(note: String): String? = WORD.findAll(note.lowercase()).map { it.value }.firstOrNull { it in CONTAINERS }
 
     private val WORD = Regex("[a-z]+")
+    private val SPOONFUL = Rational.of(45)
     private val COUNTED_CONTAINERS = setOf(QtyUnit.BUNCH, QtyUnit.TIN, QtyUnit.JAR, QtyUnit.PACKET, QtyUnit.SPRIG)
     private val PACK_SIZE = Regex("""(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{1,9}(?:[.,]\d{1,6})?)\s*(kg|g|ml|l)\b""", RegexOption.IGNORE_CASE)
+    private val PINTS = Regex("""\b(\d{1,2})[ -]?pints?\b""", RegexOption.IGNORE_CASE)
     private val THOUSANDS = Regex("""[1-9]\d{0,2}(?:,\d{3})+""")
 
     /** The row text for an item: main line "<amount> <name>", sub-line the pack note or "2 already bought". */

@@ -1216,3 +1216,232 @@ Five reviewers, each given one part to break: `:core`, `:data`, the app's screen
   read where to open, when there is no navigation yet. It waits for the list now. A recipe already waiting for its review when
   the screens are made waits for navigation too, as a widget's request does.
   - Check: `FreezerRouteTest`, `EntryNavigationTest` (`:app`)
+
+### A second bug hunt (2026-12-30)
+
+Five reviewers read the app afresh, four others tried to disprove each of their 55 findings, and what stood was fixed.
+
+- [x] [hunt-8] The watch, and choices that should last.
+  - The watch's open list went on showing "2 onions" after the phone made it 8, and a tick then bought all 8 (`Screens.mc`):
+    a snapshot with the same items now brings their names and each aisle's "N left" too. An item moved to another aisle, or
+    the aisles put in another order, rebuilds the list. "1 more on phone" goes with the next tick, and "Synced just now" is
+    kept true. Read and compiled only: the screens have no tests (KNOWN_ISSUES 53).
+  - Three "Always" swaps could go round in a circle, and every backup after that failed. The newest wish wins now. Swapping
+    to an ingredient that is itself "always" swapped gives that ingredient, where it did nothing.
+  - "Just this time" took the old item's place on the shelf for good, and gave its usual pack to the new one. It keeps both.
+  - An aisle, shelf place or usual pack chosen for something the catalogue didn't know follows it when the catalogue learns
+    the name, on the list or not.
+  - Restoring a backup forgot what Claude had cost since, and the limits started again: the larger figure stands. A backup
+    with a date that is none is refused; it locked Settings.
+  - Check: `ChoicesKeptTest` (`:data`), `SwapAlwaysTest`, `UsageRestoreTest` (`:app`)
+- [x] [hunt-9] Imports: Claude is asked once.
+  - A photo, or a page of nothing but text, was read by Claude twice, and paid for twice; if the second call failed, the
+    first reading was thrown away.
+  - The import worker no longer calls Claude: the review does. The rules' reading shows as soon as the page is here (it said
+    "Fetching the page…" until Claude had answered), and an import cancelled meanwhile costs nothing.
+  - An answer that lands while "Import discarded · Undo" shows is kept, so Undo brings it back; a photo was lost. A photo
+    Claude couldn't be reached for stays on the ready card.
+  - A page of text that arrives while the app is away is read when the review is back in front. When Claude fails on one, the
+    review says why and has "Try again".
+  - An answer with no ingredients no longer empties the review. Lines with an amount that Claude left out are named on it.
+  - A page with a title megabytes long made an import too big to read back, and the app closed at every start. Titles are cut,
+    and an import that big is let go at start-up.
+  - The launcher's "Add item" opens the published build (its package has a suffix). Styled text shared from another app is
+    read. A link that redirects to a UK site is read in UK measures.
+  - Check: `AskedOnceTest`, `OversizeImportTest`, `EntryPointsTest`, `ImporterTest`, `ImportWorkerTest`, `ImportJobsTest`
+- [x] [hunt-10] Recipe text: things read, or shown, as something else.
+  - On a page without recipe data, a second list ("Buttercream", "Raita") was dropped without a word. A list of amounts under
+    any heading is now kept while the method is still to come; "Archives", "Macros" and links to other recipes are not.
+  - Ingredients parted by `<br>`, or in a table, reach Claude and the pick-lines screen (they were sent only the title).
+  - Green chillies, smoked haddock, flaked almonds and cooking apples are items of their own: the list turned them into red
+    chillies, haddock, almonds and apples. Wine has its bottle size, so "1.5 litres red wine" is 2 bottles, not 1.
+  - "1 bag potatoes" was "1 potato", and "2 boxes eggs" "2 eggs". A pack of the usual size is what it holds, and a container
+    nothing gives the size of ("1 bag apples") is flagged on Claude's readings too. "60g + 1 bunch coriander" says 3 packs.
+  - "Olive oil or melted butter" keeps the oil (it bought the butter). Several things on one line are flagged: "1 tsp each
+    oregano, basil and thyme" bought only oregano. rc-242 in the release C set is such a line; its baseline is re-recorded.
+  - "juice ½ lemon", "5cm/2in piece ginger", "2 × 400g tins" and "Makes 12 (serves 6)" are read.
+  - Check: `ReadAsWrittenTest`, `WholePageTest`, `EvalTest`s
+- [x] [hunt-11] The review, and editing a recipe.
+  - Leaving a review while Claude read, then Claude failing, lost every edit made on it. They stand now, and so do a name, a
+    book and a page typed while it reads. The book of a photo that couldn't be read goes with the lines pasted.
+  - A bare number typed as an amount is of what was counted: "4" over "2 garlic cloves" is 4 cloves (it was 4 bulbs), and "2"
+    over the lemon of "2 tbsp lemon juice" is 2 lemons (it was 2 bottles of juice). "3 cups" over "2 cups (250g)" isn't 250 g.
+  - Edit on the list's card put an older copy back over a recipe corrected in Recipes since; and it brought back what had
+    been swiped off the list, which now opens as At home.
+  - Search finds a renamed recipe by its new name. Choosing the side of "A or B" that is always at home starts it there.
+  - At larger text both sides of "A or B" can be read (one had no width left), and the summary no longer runs down the side.
+  - Check: `EditsKeptTest`, `ReviewLargeTextTest`
+- [x] [hunt-12] The shopping list.
+  - Edit on "Added by hand" read its amounts back from their words: a pint of milk bought was partly to buy again, and of
+    "2 onions" and "200 g" one was lost. Each amount goes to the review exactly as it is on the list.
+  - A suggestion tapped for "1 loaf bre" added "other bread", and for "16 fl oz" an item called "fl oz …". What was typed
+    stands, with the name completed.
+  - "Mark bought" on a sheet the watch had ticked under it unticked the item. It does what it says.
+  - Undo of a recipe taken off added a row deleted before that to one asked for since.
+  - "3" typed over 2 tins and 200 g made it 3 more things beside the tins. It is 3 tins.
+  - The card of a recipe taken off with some of it bought has no menu: nothing on it worked.
+  - "Reset to default" didn't bring back the aisle: the library kept it as an "always" too, and no longer does.
+  - Bought in two goes and then edited, an item took two taps to untick.
+  - The widget has the list's units, says "All bought" where it said the list was empty, and leaves out what couldn't be found.
+  - An ingredient of yours deleted while always at home stays so by its name (Settings showed "user_…").
+  - A recipe that gives no servings isn't "Serves 1", and a knob of ginger isn't "1 other" on its sheet.
+  - A deleted item's sheet came back after a restart. "Can't find it" outlives an Edit, and goes once the rest is bought.
+  - Finish can be undone after its question is answered; Undo after "Remove" takes back both.
+  - Left: an Edit counts what was bought up to the new amount, so more bought than that isn't remembered as spare.
+  - Check: `ListStandsTest`, `WidgetSaysTest`, `RestoreUseTest`, `TickingTest`
+- [x] [hunt-13] What a second reading of `[hunt-8]` to `[hunt-12]` found: three fresh reviewers, each fix tried against the old code.
+  - After Finish, Edit on a recipe opened what had been bought as "At home", so raising the servings later never asked for more
+    of it (new in hunt-11). Bought is bought, on a finished trip too.
+  - Edit on "Added by hand" took last trip's milk off this week's. The hand-added group stands for months: only what is bought on
+    rows still on the list counts, and finished rows stay as they were.
+  - "4" typed over "2 tins (800g)" bought eight: what a line says of all its tins is of its own two (new in hunt-10).
+  - Without recipe data a page's equipment list, tags, comments, "per serving" and the ingredients again in cups were bought too
+    (new in hunt-10). So is an amount on a line of its own kept with its name, and a long paragraph read to its end.
+  - "1 onion or 2 chopped shallots" was shallots. The first is kept, and the line is flagged, also when the second has an amount.
+  - "1 bag potatoes" typed in Add was one potato, "2 boxes eggs" two eggs. A typed line is bought as a recipe's is.
+  - A teaspoon of vanilla beside a bottle of it was a second bottle. Up to 3 tbsp comes out of the bottle bought.
+  - A bottle of lemon juice added by hand became lemons on Edit, and stalks of celery lost their amount.
+  - Asking Claude while editing a saved recipe, and no answer: the corrected amounts went back to the page's. They stay.
+  - An answer from Claude landing as its review reopens is used, not asked (and paid) for again, nor written over.
+  - "Claude left out…" named lines corrected or taken off by hand.
+  - Three "Always" swaps in a ring from an older version, or a spending row with no real date, stopped every backup. The ring is
+    opened when read, the row left out.
+  - More of something set aside and since bought is looked for again; the watch and the phone agree on it.
+  - Undo of deleting your own ingredient brings back its "always in" aisle. Sliced almonds have a cup weight again.
+- [x] [hunt-14] A fourth reviewer on `[hunt-13]`, whose rules for a page's other lists went too far; and a clear-out.
+  - A second sponge with the first one's ingredients, "For the icing you will need", "Filling (metric)" and all after them were
+    left out. Only headings that say what they are ("Special equipment", "Per serving", "For 8 people") end the ingredients now.
+  - "Plain flour | 200g | Butter | 50g" in one row became "200g Butter". An amount is joined to a name only where the row says whose
+    it is, and a page made to be slow to read (a million digits in one paragraph) isn't.
+  - Vodka and others with no known bottle size lost their bottles beside a measure, "2 x 25ml vodka" was two bottles, and 60 ml
+    of ketchup asked for a second one. "2 lemon juice" is not bottles.
+  - Undo of a recipe taken off the list brings back "Can't find it" too.
+  - What was left of "Last shop's items" (the chip itself went on 2026-12-07) is gone: the date of the last trip that nothing read,
+    three pictures that still showed it, and its rows in `docs/design/simple-ux.md`.
+- [x] [lemon-1] Lemon juice is never a bottle (asked for: "I only ever use a fresh lemon to get lemon juice").
+  - "Bottled lemon juice" is out of the catalogue, so it can't be suggested, picked, swapped to or landed on. Whatever a recipe or
+    the Add field says ("bottled", "from concentrate", "1 bottle"), it is lemons: about 45 ml each, and 250 ml in a bottle.
+  - `Retired` maps the old ingredient: a row of it on the list becomes lemons in Fruit & veg, and library edits, swaps and
+    backups that name it mean lemons. That it was always at home, or had an aisle of its own, isn't said of lemons.
+  - Found on the way: a size in brackets after a bag, bottle or box ("1 bag (200g) spinach") hid the ingredient, "bag spinach".
+  - Check: `JuiceAsFruitTest`, `RekeyTest`, `ReadAsWrittenTest` (`:core`), `ChoicesKeptTest` (`:data`), `IngredientLibraryTest`,
+    `ListStandsTest`, `ListViewModelTest` (`:app`).
+- [x] [lime-1] The same for lime juice (asked for): limes, about 30 ml each, whatever the recipe says it comes in.
+  - "Bottled lime juice" is out of the catalogue too, and an old row, edit or backup of it means limes.
+  - Check: as for `[lemon-1]`.
+- [x] [hunt-15] A third bug hunt (five finders, each finding handed to someone else to disprove): what recipes say.
+  - Lemons by weight were squeezed: "1kg lemons" was 23, and is 8. "8 lemon wedges" were 8 lemons, and are one.
+  - "Juice of 2–3 limes" was 23 limes. "Zest of 2 lemons, juice of 1" was one lemon short.
+  - "500g peeled, diced butternut squash", "500ml hot chicken or vegetable stock" and "500g - 1lb pork mince" lost what they were
+    an amount of. "150g-200g spinach" is a range.
+  - "2 handfuls of spinach" were two spinaches. Unwaxed lemons, long red chillies, skinless boneless chicken and mint or thyme
+    sprigs are the ordinary thing, on its row.
+  - White wine vinegar swapped for lemon on the list says "1 lemon", not "2 tbsp lemon". A bottle of juice bought before
+    `[lemon-1]` is the fruit too, so more of its recipe goes to the same row.
+  - Four pints of milk were two bottles: the label's "2.27 l" is two millilitres short of them. A recipe in grams with a pint in
+    it means a British one, as one typed in does.
+  - Check: `ReadAsWrittenTest`, `JuiceAsFruitTest`, `RekeyTest`, `DisplayBuyTest`. Four more lines of the labelled sets are right, so
+    their floors and recorded readings went up.
+- [x] [hunt-16] The same hunt: the watch, and arranging items.
+  - Ticks were ignored for as long as the watch had been on for 25 days: its timer goes negative then, and every press looked like a
+    double one.
+  - A list that didn't get through to the watch is sent again after 5, 15 and 60 seconds; it waited for the next change.
+  - After a restore, a lost hello left ticks unsent until the watch app was opened again. The watch now notices from the phone's
+    answer and says hello again (vector `epoch-hello-lost`).
+  - "All done" goes when something bought is to be got again. "Undo 2 x 400g tins chopped tomatoes" keeps its "Undo".
+  - Arrange items with something in the group already bought saved an order that wasn't the one shown. Bought rows stay in their
+    places while arranging, and sink again on Done.
+  - Check: `WatchSyncCoordinatorTest`, `ListViewModelTest`, `SyncVectorTest`, the sync model. The watch's screens are compiled in CI
+    only.
+- [x] [hunt-17] The same hunt: bringing recipes in.
+  - A share left while its page loaded vanished if the page could not be had. It waits on the "ready to review" card, says why, and
+    can be tried again. A failure that has been seen is still done with by Back.
+  - A recipe shared as text with a link in it lost its text when the link gave nothing. The lines are offered to pick from.
+  - A photo of a recipe waiting for Claude was deleted after a week, with the card still offering it.
+  - Typed, pasted and photographed recipes are read with British pints unless they talk of cups, sticks or quarts, and lines pasted
+    for a page that couldn't be read with that page's.
+  - The same page with "#recipe" on its link, or by a short link, is asked about ("Already on your shopping list"); a page of nothing but
+    text is asked about before Claude is paid to read it.
+  - The daily limit on Claude calls said "Monthly cap reached".
+  - Ingredients given as one piece of HTML were one ingredient. A photo of your own may be over 50 megapixels. A page's photo with a
+    space in its address, or sent as `image/jpg`, is fetched.
+  - Check: `ReviewLeavingTest`, `AskedOnceTest`, `PhotoRetentionTest`, `LocaleForTest`, `ExtractorTest`, `RepositoryTest`.
+- [x] [bought-1] What is bought goes to one "Bought" section below everything still to buy (owner: "in the way").
+  - Each aisle had its own "N bought" row, and an aisle that was done stayed as "Bought ✓": 43 bought hid the 1 to buy. An aisle (or,
+    in Group by recipe, a recipe) with nothing left to buy now goes. "Bought · 43 items" is shut until tapped, in walking order.
+  - A ticked row moved to the end of its group at once, from under the finger that might untick it. It stays put for its 2.5 seconds.
+  - Arrange items still shows everything in its aisle.
+  - A recipe's name in Group by recipe has the count under it where there is no room beside ("Creamy chicken and leek pie" was "Cre").
+  - Check: `ListScreenTest`, `ListViewModelTest`, `docs/screenshots/list-bought-light.png`.
+- [x] [hunt-18] The same hunt: the screens.
+  - "Remove" on what a finished shop left took off everything on the list, with whatever was added while the question waited. It takes
+    what the shop left, and only that.
+  - After the phone was turned, or Android closed the app in the background, the first tap on the other tab did nothing.
+  - An ingredient typed on the review without tapping its own Add was dropped by "Add to list". It goes with the recipe; one that
+    can't be read ("250g") stays in the field and is said.
+  - A recipe or an ingredient being typed in was lost by a swipe or Back. The sheet asks first, and the form's own arrow keeps it.
+  - "2 x 250 g" typed over mince was two of something, and is 500 g; two chicken breasts of 150 g are still two.
+  - A double tap on a back arrow left a blank screen.
+  - An edit open when Android closed the app came back without asking on Cancel, and what was changed next was not kept.
+  - Cooking notes are saved when another app is opened over them.
+  - "400g tin", "1kg bag" and "2 x 400 g" are read as a usual pack, and what can't be read is said under its field.
+  - Large text: Back up and Restore, Share and Delete notes, and the key's buttons go on two lines rather than off the edge. A
+    recipe's name in Group by recipe always has the count under it.
+  - Check: `ListStandsTest`, `EntryNavigationTest`, `ReviewScreenTest`, `AmountAndRenameTest`, `EditsKeptTest`, `LibraryScreenTest`,
+    `CookingNotesTurnTest`, `ItemEditTest`, `DisplayBuyTest`.
+- [x] [ready-1] "Ready to cook": which recipes have been shopped for (owner: "I need this to be able to remember which recipes I have
+    purchased ingredients for").
+  - Finish shopping marks every saved recipe it bought for that has nothing left to buy, and says so: "43 bought · 3 recipes ready to
+    cook". One still waiting for something is marked by the shop that gets it, or when what is left is taken off. Undo takes it back.
+  - They are at the top of Recipes, the one bought for longest ago first. "Mark as cooked" is on the card, on the recipe's page and
+    at the end of the cooking view, each with Undo. ⋮ › "Mark ready to cook" does it by hand (all of it at home, say).
+  - It is kept with the recipe's stars and notes (`RecipeNote.readySince`, database version 20), so an edit, a new week or a backup
+    keeps it. A recipe cooked before the shop was finished isn't marked by finishing it.
+  - Pick for me and "Goes well with" don't offer what is bought for already.
+  - Check: `ReadyToCookTest`, `ListStandsTest`, `RecipesViewModelTest`, `RecipesScreenTest`, `docs/screenshots/recipes-ready-light.png`.
+- [x] [hunt-19] The third bug hunt, the list: what is unticked, edited or moved goes back to what is needed.
+  - Unticked after the servings were lowered: what the recipe asks for now, not the larger amount from before (phone and watch).
+  - Unticked after one of its recipes was taken off the list: only the other's share is needed. Undo of the removal brings it back.
+  - "Swap for onion", just this time, outlives an Edit of the recipe: shallots bought as onions were asked for again.
+  - One ingredient on two lines ("200g butter", "100g butter"), bought, then edited: each line has its part of the purchase, so a
+    change of servings doesn't ask for it again. The same where it was bought on two trips.
+  - "Butter, for greasing" above "100g butter" no longer stops more servings asking for more butter after an Edit.
+  - Undo of "Moved to Frozen" puts the item back in its place, not last in its aisle.
+  - Left as they are: KNOWN_ISSUES 58 and 59.
+  - Check: `TickingTest`, `RegressionTest`, `UsesTest`, `ListStandsTest`.
+- [x] [hunt-20] The third hunt's fixes reviewed by three others: what those to recipes, imports and the watch got wrong.
+  - "4 large (800g) tomatoes" was forty: a size in brackets may be of them all. Only a written "2 x 250g" is multiplied.
+  - "Zest of 1 lemon and juice of 2 limes" lost the limes; both stay in the name. "… and juice of 2" is two lemons.
+  - "800g-1kg beef mince" bought 800 g without a word, and "800g to 1kg" kept its second half in the name. Both are up to 1 kg.
+    "500g-600g pack" was 600 packs.
+  - "Strong white or wholemeal flour" was plain flour, "dried black or kidney beans" a tin, "gluten-free plain or …" not. The words
+    that say which one it is stay; "hot" and "good" still go.
+  - After exactly four changes that didn't reach the watch, the list was not sent again. Each change starts the tries again.
+  - A recipe shared as text with a link to a log-in page: its own lines are offered first, and Claude isn't paid to read the form.
+  - Sticks of celery don't make a typed recipe American, and a quart in a recipe in grams is an American one.
+  - Left as it is: KNOWN_ISSUES 60.
+  - Check: `ReadAsWrittenTest`, `DisplayBuyTest`, `WatchSyncCoordinatorTest`, `ReviewLeavingTest`, `LocaleForTest`, `ModelTest`.
+- [x] [hunt-21] The rest of what the reviewers found: "Ready to cook", "Bought", and two screens.
+  - "Save recipe only" straight after typing an ingredient said the recipe was saved, and it wasn't.
+  - Back on a form, then "Keep editing": the form stayed off the screen. It comes back.
+  - "Ready to cook" looked only at what the last shop bought. Now a recipe is ready whichever shops its things came from, and when
+    the last thing it waited for is swiped off, deleted or cleared after one. Undo takes the mark back.
+  - Cooked while next week's shopping for it was already on the list: the next shop still makes it ready.
+  - Deleting a recipe clears the mark. A double tap on "Mark as cooked" no longer loses its Undo.
+  - Everything ticked, and before Finish, Recipes offered to add the whole recipe again. It is on the list until Finish, so
+    "− Serves N +" asks for only the extra.
+  - A slip under "Bought": the row waits there a moment too, to be tapped again.
+  - An aisle shut, all bought, and something added to it from another tab: it opens.
+  - A usual pack of "1/2 kg" was 2 kg, and "1½ l bottle" nothing. "100-150 g" is asked about.
+  - An ingredient typed and not added goes with a recipe left for later; leaving an edit asks first.
+  - Left as it is: KNOWN_ISSUES 61.
+  - Check: `ReadyToCookTest`, `ReviewLeavingTest`, `ReviewScreenTest`, `LibraryScreenTest`, `ListScreenTest`, `RecipesViewModelTest`,
+    `ItemEditTest`, `RationalTest`.
+- [x] [hunt-22] A last look at [hunt-20] and [hunt-21]: "Ready to cook" marked too much.
+  - After this update, the first Finish or swipe would have marked every recipe of the last week, eaten or not. It looks only at
+    what that shop, or what was just taken off, is about.
+  - "Clear all" with one of four things ticked called the recipe ready. In the shop it is Finish that says so.
+  - A recipe made without the carrots, and cooked, came back when the carrots were bought the week after.
+  - "10 minute noodles" and "5 ingredients" in a caption were taken for the recipe's lines, and Claude was not asked.
+  - Left as it is: KNOWN_ISSUES 62.
+  - Check: `ReadyToCookTest`, `ReviewLeavingTest`, `RationalTest`.

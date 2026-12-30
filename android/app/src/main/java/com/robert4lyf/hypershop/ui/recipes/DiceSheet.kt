@@ -28,7 +28,7 @@ import com.robert4lyf.hypershop.ui.common.webLink
 
 /**
  * "Pick for me": the recipe the dice offers, with "No" (another) and "Yes, add to list". [row] null: none left to
- * offer, every one said no to ([passedAny]: "Start again") or on the list already.
+ * offer, every one said no to ([passedAny]: "Start again"), on the list already or ready to cook.
  */
 @Composable
 fun DiceContent(
@@ -62,7 +62,7 @@ private fun NothingToOffer(
         modifier = Modifier.semantics { heading() },
     )
     Text(
-        if (passedAny) "You've said no to each one shown." else "Every recipe shown is already on your list.",
+        if (passedAny) "You've said no to each one shown." else "Every recipe shown is on your list or ready to cook.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

@@ -5,8 +5,10 @@ import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.data.ImportJobEntity
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.importing.ImportError
+import com.robert4lyf.hypershop.importing.ImportInput
 import com.robert4lyf.hypershop.importing.ImportResult
 import com.robert4lyf.hypershop.importing.JobState
+import com.robert4lyf.hypershop.importing.SharedText
 import com.robert4lyf.hypershop.testutil.TestContainer
 import com.robert4lyf.hypershop.testutil.await
 import com.robert4lyf.hypershop.testutil.awaitTrue
@@ -163,7 +165,6 @@ class ReviewLeavingTest {
     fun linesPastedForAPageThatCouldNotBeHadWaitOnTheReadyCard() {
         val c = TestContainer.create()
         val job = c.failedJob()
-        assertEquals(JobState.FAILED, runBlocking { c.importJobs.get(job) }?.state)
         val vm = ReviewViewModel(c, job)
         await(vm.state) { it is ReviewState.Failed }
         vm.useLines(listOf("225g self-raising flour", "75g butter"))
@@ -241,7 +242,7 @@ class ReviewLeavingTest {
             pages.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody(html))
             val c = TestContainer.create(pages = pages)
             val url = pages.url("/tacos").toString()
-            val read = runBlocking { c.importer.fromUrl(url, null, { false }, c.settings.model.first()) }
+            val read = runBlocking { c.importer.fromUrl(url, null) }
             assertEquals(2, read.recipesOnPage)
             val id =
                 runBlocking {
@@ -296,5 +297,88 @@ class ReviewLeavingTest {
         assertTrue(vm.setAmount(vm.sheet(row.key)!!.lines.single().id, "3"))
         val after = await(vm.state) { it is ReviewState.Ready && it.ui.aisles.flatMap { a -> a.second }.single().quantity == "3" }
         assertEquals(false, (after as ReviewState.Ready).ui.aisles.flatMap { it.second }.single().check)
+    }
+
+    /** Back while the page loads, and it can't be had: it went without a word. On the card it says why, and can be tried again. */
+    @Test
+    fun aShareLeftWhileItLoadedWaitsOnTheCardEvenIfItFailed() {
+        val c = TestContainer.create()
+        val job = c.failedJob()
+        assertEquals(listOf(job), runBlocking { c.importJobs.ready.first() }.map { it.id })
+        val failed = await(ReviewViewModel(c, job).state) { it is ReviewState.Failed } as ReviewState.Failed
+        assertEquals("You're offline.", failedText(failed))
+        // Nothing to try again or read: not a page, or no recipe at all.
+        for (e in listOf(ImportError.BLOCKED, ImportError.NOT_A_RECIPE)) {
+            val id =
+                runBlocking {
+                    c.importJobs.enqueueReady(
+                        ImportInput("https://example.com/y"),
+                        ImportResult(null, null, null, UnitLocale.UK, ""),
+                    )
+                }
+            runBlocking { c.importJobs.finish(id, ImportResult("https://example.com/y", null, null, UnitLocale.UK, "", error = e)) }
+            assertEquals(JobState.FAILED, runBlocking { c.importJobs.get(id) }?.state)
+        }
+    }
+
+    /** "Nan's lasagne / 500g beef mince / … / link": the link is what is read, but the words are not lost with it. */
+    @Test
+    fun whatAShareSaidBesideItsLinkIsOfferedWhenThePageGivesNothing() {
+        val c = TestContainer.create()
+        val input = SharedText.parse("Nan's lasagne\n500g beef mince\n1 onion\nhttps://example.com/login")!!
+        val job = runBlocking { c.importJobs.enqueueReady(input, ImportResult(input.url, null, null, UnitLocale.UK, "")) }
+        runBlocking { c.importJobs.finish(job, ImportResult(input.url, null, null, UnitLocale.UK, "", error = ImportError.HTTP)) }
+        val failed = await(ReviewViewModel(c, job).state) { it is ReviewState.Failed } as ReviewState.Failed
+        assertEquals(listOf("Nan's lasagne", "500g beef mince", "1 onion"), failed.candidates)
+    }
+
+    /** "Save recipe only" straight after an ingredient typed: it was said to be saved, and wasn't. */
+    @Test
+    fun saveRecipeOnlyKeepsWhatWasTypedJustBefore() {
+        val c = TestContainer.create(background = true)
+        val job = runBlocking { c.readyJob("2 onions", title = "Stew") }
+        val vm = ReviewViewModel(c, job)
+        await(vm.state) { it is ReviewState.Ready && !it.ui.busy }
+        assertTrue(vm.addLine("1 swede"))
+        vm.saveForLater()
+        await(vm.state) { it is ReviewState.Added }
+        assertEquals(listOf("Stew" to 2), runBlocking { c.repository.observeLibrary().first() }.map { it.title to it.lines })
+    }
+
+    /** Numbers in a caption are no recipe: the page, which only Claude can read, is still read. */
+    @Test
+    fun aCaptionWithNumbersIsNotTakenForTheRecipe() {
+        val c = keyed()
+        claude.enqueue(answer("200 g noodles" to "noodles"))
+        val input = SharedText.parse("10 minute garlic noodles\n5 ingredients, one pan\nhttps://example.com/p/1")!!
+        val page =
+            ImportResult(
+                input.url,
+                "Garlic noodles",
+                null,
+                UnitLocale.UK,
+                "text",
+                pageText = "You need 200 g noodles",
+                claudePending = true,
+            )
+        await(ReviewViewModel(c, runBlocking { c.importJobs.enqueueReady(input, page) }).state) { it is ReviewState.Ready }
+        assertEquals(1, claude.requestCount)
+    }
+
+    /** The link opens on a form to log in: the recipe is in the message, so Claude isn't paid to read the form. */
+    @Test
+    fun aLogInPageIsNotReadInsteadOfTheRecipeThatCameWithIt() {
+        val claude = MockWebServer().apply { start() }
+        val c = TestContainer.create(claude = claude, key = "sk-ant-test")
+        c.reviewGate.acquire()
+        val input = SharedText.parse("Nan's lasagne\n500g beef mince\n1 onion\nhttps://example.com/p/1")!!
+        val page =
+            ImportResult(input.url, "Log in", null, UnitLocale.UK, "text", pageText = "Log in to see photos\n© 2026", claudePending = true)
+        val job = runBlocking { c.importJobs.enqueueReady(input, page) }
+        val failed = await(ReviewViewModel(c, job).state) { it is ReviewState.Failed } as ReviewState.Failed
+        assertEquals(listOf("Nan's lasagne", "500g beef mince", "1 onion", "Log in to see photos", "© 2026"), failed.candidates)
+        assertEquals(null, failed.reason)
+        assertEquals(0, claude.requestCount)
+        claude.shutdown()
     }
 }

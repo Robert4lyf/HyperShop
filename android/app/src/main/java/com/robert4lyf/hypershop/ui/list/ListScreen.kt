@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -28,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
@@ -64,12 +66,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
@@ -215,15 +219,25 @@ private fun ListBody(
 ) {
     val card = MaterialTheme.colorScheme.card
     // A row just ticked stays where it is for a moment, tick filled, so a mis-tap is undone by tapping it again; then
-    // it folds into its aisle's "N bought" row. Only the latest tick's timer lets the row fold.
+    // it goes to "Bought", below everything still to buy. Only the latest tick's timer lets it go.
     var stamps by remember { mutableStateOf(emptyMap<Long, Int>()) }
     val lingering = stamps.keys
+    // The same for one unticked under "Bought" by a slip: it was gone to its own aisle, screens above, before it was seen.
+    var slips by remember { mutableStateOf(emptyMap<Long, Int>()) }
     // Only the linger timer: on the composition's own clock (the test clock in tests), not the main dispatcher.
     val scope = rememberCoroutineScope()
     val actions =
         remember(actions) {
             actions.copy(onToggle = { row ->
-                if (row.state != TickState.DONE) {
+                val done = row.state == TickState.DONE
+                if (row.id in slips || done && row.id !in stamps) {
+                    val stamp = (slips[row.id] ?: 0) + 1
+                    slips = slips + (row.id to stamp)
+                    scope.launch {
+                        delay(LINGER_MS)
+                        if (slips[row.id] == stamp) slips = slips - row.id
+                    }
+                } else if (!done) {
                     val stamp = (stamps[row.id] ?: 0) + 1
                     stamps = stamps + (row.id to stamp)
                     scope.launch {
@@ -234,8 +248,8 @@ private fun ListBody(
                 actions.onToggle(row)
             })
         }
-    // Aisles whose bought rows are shown: kept across tab switches and rotation.
-    var shownBought by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    // "Bought" is opened by a tap: kept across tab switches and rotation.
+    var boughtOpen by rememberSaveable { mutableStateOf(false) }
     // A request for the Add field brings it on screen, so it is focused now rather than whenever it next scrolls in.
     val listState = rememberLazyListState()
     LaunchedEffect(focusAdd) { if (focusAdd > 0) listState.scrollToItem(0) }
@@ -253,18 +267,18 @@ private fun ListBody(
                 ui.aisles.associate { (a, rows) -> a.name to rows.count { it.state != TickState.DONE } }
             }
         }
-    val lastLeft = remember { LeftMemo(leftByAisle) }
+    // Kept with [collapsed]: what was added while another tab was open opens its aisle too.
+    val lastLeft = rememberSaveable(saver = LeftMemo.Saver) { LeftMemo(leftByAisle) }
     LaunchedEffect(leftByAisle) {
         val before = lastLeft.counts
         lastLeft.counts = leftByAisle
         val grew = leftByAisle.filter { (a, n) -> n > (before[a] ?: 0) }.keys
         if (grew.any { it in collapsed }) collapsed = collapsed - grew
     }
-    // Rows slide when they move, so a ticked one glides to the bottom of its aisle. Not when
-    // an aisle opens or closes or the view switches: then everything below moves at once,
-    // and the rows slid the height of the aisle while the aisle titles jumped. For the frames
-    // of that change the rows go straight to their new place.
-    val layout = collapsed to ui.view
+    // Rows and titles slide up together when a ticked row goes. Not when an aisle or "Bought" opens or
+    // closes or the view switches: then everything below moves at once, the height of the aisle. For
+    // the frames of that change they go straight to their new place.
+    val layout = Triple(collapsed, boughtOpen, ui.view)
     var settled by remember { mutableStateOf(layout) }
     val still = settled != layout
     LaunchedEffect(layout) {
@@ -278,6 +292,18 @@ private fun ListBody(
     var below by remember { mutableIntStateOf(0) }
     val ime = WindowInsets.ime.getBottom(LocalDensity.current)
     val keyboard = with(LocalDensity.current) { (ime - below).coerceAtLeast(0).toDp() }
+    // On its way to "Bought" a row waits where it was ticked; while arranging, everything is in its place.
+    val upTop = { r: ListRow -> ui.arranging || r.id !in slips && (r.state != TickState.DONE || r.id in lingering) }
+    val bought =
+        if (byRecipe) {
+            // The card named the recipe; here the row does.
+            ui.recipes.flatMap { s -> s.rows.map { if (s.kind == RecipeSection.Kind.RECIPE) it.copy(from = s.title) else it } }
+        } else {
+            ui.aisles.flatMap { it.second }
+        }.filterNot(upTop).distinctBy { it.id }
+
+    fun LazyItemScope.sliding(): Modifier =
+        if (still) Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null) else Modifier.animateItem()
     LazyColumn(
         state = listState,
         modifier =
@@ -292,26 +318,23 @@ private fun ListBody(
         if (ui.isEmpty) item { empty() }
         if (byRecipe) {
             for (section in ui.recipes) {
+                val toBuy = section.rows.filter(upTop)
+                if (toBuy.isEmpty()) continue
                 val open = section.key !in collapsed
-                val count = if (open) section.rows.size + 1 else 1
+                val count = if (open) toBuy.size + 1 else 1
                 item(key = "recipe-${section.key}", contentType = "aisle") {
                     RecipeTitle(
                         section,
                         open,
                         onToggle = { collapsed = if (open) collapsed + section.key else collapsed - section.key },
-                        modifier = Modifier.padding(top = 12.dp),
+                        modifier = sliding().padding(top = 12.dp),
                         count = count,
                         actions = actions,
                     )
                 }
                 if (open) {
-                    itemsIndexed(section.rows, key = { _, r -> "${section.key}-${r.id}" }, contentType = { _, _ -> "Item" }) { i, r ->
-                        val tile =
-                            if (still) {
-                                Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
-                            } else {
-                                Modifier.animateItem()
-                            }.sectionItem(sectionPosition(i + 1, count), card)
+                    itemsIndexed(toBuy, key = { _, r -> "${section.key}-${r.id}" }, contentType = { _, _ -> "Item" }) { i, r ->
+                        val tile = sliding().sectionItem(sectionPosition(i + 1, count), card)
                         ListRowItem(r, actions, tile, lit = r.id in flash, showFrom = true)
                     }
                 }
@@ -319,20 +342,16 @@ private fun ListBody(
         }
         for ((aisle, rows) in if (byRecipe) emptyList() else ui.aisles) {
             val open = aisle.name !in collapsed
-            // Step Z: bought rows fold under one "N bought" row per aisle (all of them shown while arranging).
-            val toBuy = if (ui.arranging) rows else rows.filter { it.state != TickState.DONE || it.id in lingering }
-            val bought = rows - toBuy.toSet()
-            val showBought = aisle.name in shownBought
+            // An aisle with nothing left to buy is out of the way: what was bought there is under "Bought".
+            val toBuy = rows.filter(upTop)
+            if (toBuy.isEmpty()) continue
             // Categorised: a label above each group, when the aisle has more than one.
-            val groups = rows.map { it.group }.distinct()
+            val groups = toBuy.map { it.group }.distinct()
             // Group labels whenever an aisle has more than one group (cut 5 of the review: the "Group by type" view went).
             // Step AC: labels only for a long aisle (six or more items), and always while arranging (they move the groups);
             // the groups keep their order either way.
             val labelled = groups.size > 1 && (ui.arranging || rows.size >= GROUP_LABELS_FROM)
-            val cells =
-                (if (labelled) withLabels(toBuy) else toBuy.map { Cell.Item(it) }) +
-                    (if (showBought) bought.map { Cell.Item(it) } else emptyList()) +
-                    (if (bought.isEmpty()) emptyList() else listOf(Cell.Bought(bought.size, showBought)))
+            val cells = if (labelled) withLabels(toBuy) else toBuy.map { Cell.Item(it) }
             val count = if (open) cells.size + 1 else 1
             item(key = "aisle-${aisle.name}", contentType = "aisle") {
                 AisleTitle(
@@ -341,17 +360,12 @@ private fun ListBody(
                     open,
                     onToggle = { collapsed = if (open) collapsed + aisle.name else collapsed - aisle.name },
                     // Step AC: one slim row in the card's own colour, not a tall coloured block.
-                    modifier = Modifier.padding(top = 8.dp).sectionItem(sectionPosition(0, count), card),
+                    modifier = sliding().padding(top = 8.dp).sectionItem(sectionPosition(0, count), card),
                 )
             }
             if (open) {
                 itemsIndexed(cells, key = { _, c -> c.key(aisle) }, contentType = { _, c -> c.javaClass.simpleName }) { i, c ->
-                    val tile =
-                        if (still) {
-                            Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
-                        } else {
-                            Modifier.animateItem()
-                        }.sectionItem(sectionPosition(i + 1, count), card)
+                    val tile = sliding().sectionItem(sectionPosition(i + 1, count), card)
                     when (c) {
                         is Cell.Item ->
                             if (ui.arranging) {
@@ -366,11 +380,24 @@ private fun ListBody(
                             } else {
                                 GroupLabel(c.name, tile)
                             }
-                        is Cell.Bought ->
-                            BoughtRow(aisle, c, tile) {
-                                shownBought = if (c.shown) shownBought - aisle.name else shownBought + aisle.name
-                            }
                     }
+                }
+            }
+        }
+        if (bought.isNotEmpty()) {
+            val count = if (boughtOpen) bought.size + 1 else 1
+            item(key = "bought", contentType = "aisle") {
+                BoughtTitle(
+                    bought.size,
+                    boughtOpen,
+                    onToggle = { boughtOpen = !boughtOpen },
+                    modifier = sliding().padding(top = 16.dp).sectionItem(sectionPosition(0, count), card),
+                )
+            }
+            if (boughtOpen) {
+                // Not the key the row had above: the list keeps its first row in view, and would follow it down here.
+                itemsIndexed(bought, key = { _, r -> "bought-${r.id}" }, contentType = { _, _ -> "Item" }) { i, r ->
+                    ListRowItem(r, actions, sliding().sectionItem(sectionPosition(i + 1, count), card), showFrom = byRecipe)
                 }
             }
         }
@@ -396,48 +423,49 @@ private sealed interface Cell {
     ) : Cell {
         override fun key(aisle: AisleCode): Any = "group-${aisle.name}-$name" + if (nth == 0) "" else "-$nth"
     }
-
-    /** "3 bought": the aisle's bought rows, out of the way until asked for (and the untick one tap away). */
-    data class Bought(
-        val count: Int,
-        val shown: Boolean,
-    ) : Cell {
-        override fun key(aisle: AisleCode): Any = "bought-${aisle.name}"
-    }
 }
 
-/** How long a ticked row stays in place before it folds into "N bought". */
+/** How long a ticked row stays in place before it goes to "Bought". */
 internal const val LINGER_MS = 2_500L
 
 /** Step AC: an aisle with this many items or more on the list shows its group labels. */
 internal const val GROUP_LABELS_FROM = 6
 
+/** "Bought · 12 items", below all there is to buy: what is ticked, from every aisle, shut until asked for. */
 @Composable
-private fun BoughtRow(
-    aisle: AisleCode,
-    cell: Cell.Bought,
-    tile: Modifier,
+private fun BoughtTitle(
+    count: Int,
+    open: Boolean,
     onToggle: () -> Unit,
+    modifier: Modifier,
 ) {
     Row(
-        tile
-            .background(MaterialTheme.colorScheme.card)
+        modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClickLabel = if (cell.shown) "Hide bought" else "Show bought", role = Role.Button, onClick = onToggle)
-            .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
-            .semantics(mergeDescendants = true) { stateDescription = if (cell.shown) "Expanded" else "Collapsed" }
-            .testTag("bought-${aisle.name}"),
+            .clickable(onClickLabel = if (open) "Hide bought" else "Show bought", role = Role.Button, onClick = onToggle)
+            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
+            .semantics(mergeDescendants = true) {
+                heading()
+                stateDescription = if (open) "Expanded" else "Collapsed"
+            }.testTag("bought"),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Icon(
+            Icons.Rounded.CheckCircle,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(24.dp),
+        )
+        Text("Bought", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         Text(
-            "${cell.count} bought",
+            if (count == 1) "1 item" else "$count items",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
         )
         Icon(
-            if (cell.shown) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -562,7 +590,11 @@ private fun MoveArrows(
 /** The left-to-buy count per aisle as last seen; deliberately not snapshot state. */
 private class LeftMemo(
     var counts: Map<String, Int>,
-)
+) {
+    companion object {
+        val Saver = Saver<LeftMemo, HashMap<String, Int>>(save = { HashMap(it.counts) }, restore = { LeftMemo(it) })
+    }
+}
 
 /**
  * The top of the list. Step AA: once the list has items, one compact row (the count, the progress bar, the gear and the
@@ -715,6 +747,14 @@ internal fun cardCount(rows: List<ListRow>): String {
 }
 
 private const val BOUGHT = "Bought ✓"
+
+@Composable
+private fun CardCount(
+    said: String,
+    color: Color,
+) {
+    if (said == BOUGHT) Text(said, style = MaterialTheme.typography.labelLarge, color = color) else CountPill(said, color)
+}
 
 @Composable
 private fun AisleTitle(
@@ -998,20 +1038,18 @@ private fun RecipeTitle(
                 Icon(icon, contentDescription = null, tint = container, modifier = Modifier.size(20.dp))
             }
         }
-        Text(
-            section.title,
-            style = MaterialTheme.typography.titleMedium,
-            color = content,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (said == BOUGHT) {
-            Text(said, style = MaterialTheme.typography.labelLarge, color = content)
-        } else {
-            CountPill(said, content)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                section.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = content,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // Under the title: beside it, "Creamy chicken and leek pie" was "Creamy chick…".
+            CardCount(said, content)
         }
-        if (section.kind != RecipeSection.Kind.SHARED) {
+        if (section.kind != RecipeSection.Kind.SHARED && !section.removed) {
             // The recipe's own actions, here on its card (cut 1 of the review): the Recipes tab is the recipe book.
             var menu by remember { mutableStateOf(false) }
             var renaming by rememberSaveable { mutableStateOf(false) }

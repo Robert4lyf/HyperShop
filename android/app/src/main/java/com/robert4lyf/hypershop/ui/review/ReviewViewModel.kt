@@ -13,13 +13,16 @@ import com.robert4lyf.hypershop.core.merge.PreviewRow
 import com.robert4lyf.hypershop.core.merge.RowDecision
 import com.robert4lyf.hypershop.core.merge.UnitsSetting
 import com.robert4lyf.hypershop.core.model.AisleCode
+import com.robert4lyf.hypershop.core.model.BaseKey
 import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.QtyUnit
+import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.parse.Alternatives
 import com.robert4lyf.hypershop.core.parse.ClaudeAlignment
 import com.robert4lyf.hypershop.core.parse.Meaning
+import com.robert4lyf.hypershop.core.parse.QuantityInput
 import com.robert4lyf.hypershop.core.report.WrongReport
 import com.robert4lyf.hypershop.data.ListRepository
 import com.robert4lyf.hypershop.data.StoredRecipe
@@ -37,6 +40,7 @@ import com.robert4lyf.hypershop.importing.PhotoStore
 import com.robert4lyf.hypershop.importing.ReviewLines
 import com.robert4lyf.hypershop.ui.common.UiMessage
 import com.robert4lyf.hypershop.ui.common.webLink
+import com.robert4lyf.hypershop.ui.list.sizedAmount
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -291,6 +295,9 @@ class ReviewViewModel(
     /** The import as it failed, for the lines picked or pasted in its place. */
     private var failedFrom: ImportResult? = null
 
+    /** What the share said beside its link ([ImportInput.lines]), to pick from when the page gives nothing. */
+    private var shared: List<String> = emptyList()
+
     /** The use an edit replaces ([ImportResult.editsUse]). */
     private val replacing: Long? get() = result?.editsUse
 
@@ -306,7 +313,7 @@ class ReviewViewModel(
     /** The load, so Cancel and "paste instead" need not wait for a slow page behind [ops]. */
     private val loadJob: Job
 
-    /** Pasted lines or a photo being read ([useLines], [retryPhoto]): for Cancel, as [loadJob]. */
+    /** Pasted lines or a photo being read ([useLines], [retryRead]): for Cancel, as [loadJob]. */
     private var readJob: Job? = null
 
     init {
@@ -352,6 +359,9 @@ class ReviewViewModel(
     ): Deferred<ImportResult> =
         c
             .claudeParse(jobId) { current ->
+                // Answered already, by a call that ended just as this review opened: that is the answer, and paid for.
+                val held = c.importJobs.get(jobId)?.result
+                if (held?.parsedBy == ParsedBy.CLAUDE && r.parsedBy != ParsedBy.CLAUDE) return@claudeParse held
                 c.importer
                     .parse(
                         r,
@@ -374,7 +384,12 @@ class ReviewViewModel(
         answer: ImportResult,
         now: ImportResult?,
     ): ImportResult {
-        if (now == null || answer.parsedBy != ParsedBy.CLAUDE) return answer
+        if (now == null) return answer
+        if (answer.parsedBy != ParsedBy.CLAUDE) {
+            // It failed, and [answer] is the request as it was sent: the review as edited since stands, with why.
+            if (now.lines.isEmpty()) return answer
+            return if (now.parsedBy == ParsedBy.CLAUDE) now else notRead(now, answer)
+        }
         return answer.copy(
             title = now.title ?: answer.title,
             servings = servesOf(now, answer),
@@ -387,9 +402,22 @@ class ReviewViewModel(
             atHomeLines = now.atHomeLines,
             aisleMoves = now.aisleMoves,
             corrections = now.corrections,
+            edited = now.edited,
             claudeBefore = ReviewLines(now.lines, LineIdentity.originsOf(now)).takeIf { now.corrections.isNotEmpty() },
         )
     }
+
+    /** The review as it is ([now]) after Claude was asked and gave no reading: only why. */
+    private fun notRead(
+        now: ImportResult,
+        answer: ImportResult,
+    ) = now.copy(
+        claudePending = answer.claudePending,
+        claudeTried = answer.claudeTried,
+        claudeSkipped = answer.claudeSkipped,
+        claudeNote = answer.claudeNote,
+        error = answer.error,
+    )
 
     private suspend fun load() {
         units = c.settings.units.first()
@@ -418,35 +446,26 @@ class ReviewViewModel(
                 job = c.importJobs.get(jobId)
             }
         }
+        shared = job?.input?.lines.orEmpty()
         var r = job?.result
         if (r == null) {
             // No result: a fetch given up on for pasted lines ([pasteInstead]), opened again before any were.
             failedFrom = manualFrom(job?.input)
-            return fail(ImportError.NO_RECIPE, emptyList())
+            return fail(ImportError.NO_RECIPE, shared)
         }
         failedFrom = r
-        if (r.photo != null && r.lines.isEmpty() && r.claudePending && !r.claudeTried && !c.reviewGate.visible.value) {
-            // A photo has nothing to show until Claude reads it, and Claude waits for this screen to be in front: it
-            // can open a moment before it counts as in front, and failed at once as "No ingredient list found".
-            _state.value = ReviewState.Loading(STAGE_CLAUDE)
-            c.reviewGate.visible.first { it }
-        }
         // Once per import: a failure or refusal in the worker isn't retried on open ("Retry with Claude" is).
-        val pending = r.claudePending && !r.claudeTried && c.reviewGate.visible.value
-        if (pending && r.lines.isEmpty()) {
-            // Nothing to show meanwhile (a photo): wait for Claude. Kept on the job, so reopening this review
-            // neither pays for Claude again nor retries a failure (claudeTried is set on those). Pending means
-            // the worker already found a line worth asking about: the gate is not asked twice.
-            _state.value = ReviewState.Loading(STAGE_CLAUDE)
-            r = parseWithClaude(r.copy(askClaude = true))
-        }
-        if (r.lines.isEmpty()) return failRead(r)
-        result = r
-        val url = r.url
-        if (r.preTick && url != null && c.repository.alreadyOnList(url)) {
+        val unread = r.lines.isEmpty() && r.claudePending && !r.claudeTried
+        // Asked before it is read: "Don't add" to a page Claude had just been paid to read wasted that.
+        if ((unread || r.lines.isNotEmpty()) && onListAlready(r)) {
+            result = r
             _state.value = ReviewState.AlreadyOnList(r.title ?: "This recipe")
             return
         }
+        if (unread) r = readFirst(r)
+        // Not [unread] too: with lines now, it was asked, and paid for, a second time below.
+        val pending = !unread && r.claudePending && !r.claudeTried && c.reviewGate.visible.value
+        if (r.lines.isEmpty()) return failRead(r)
         begin(r)
         // UX review 1: the rules' reading is on screen at once, with "Asking Claude…" and Stop in the hero; Claude's
         // is laid over when it lands (as "Ask Claude" does), and Stop keeps the import as read offline.
@@ -465,16 +484,46 @@ class ReviewViewModel(
         }
     }
 
+    private suspend fun onListAlready(r: ImportResult): Boolean {
+        val url = r.url ?: return false
+        return r.preTick && c.repository.alreadyOnList(url, r.pageUrl ?: url)
+    }
+
+    /**
+     * A photo, or a page of nothing but text, has nothing to show until Claude reads it, and Claude waits for this screen to
+     * be in front: it can open a moment before it counts as in front, or have been left while the page loaded, and failed at
+     * once as "No ingredient list found". Kept on the job, so reopening this review neither pays for Claude again nor
+     * retries a failure (claudeTried is set on those). Pending means the worker already found it worth asking about: the
+     * gate is not asked twice.
+     */
+    private suspend fun readFirst(r: ImportResult): ImportResult {
+        // The recipe came with the link, and the page has none that shows: the lines are offered, not the page paid for.
+        if (shared.count(::isIngredient) >= 2) return r.copy(claudePending = false)
+        _state.value = ReviewState.Loading(STAGE_CLAUDE)
+        c.reviewGate.visible.first { it }
+        return parseWithClaude(r.copy(askClaude = true))
+    }
+
+    /** "500g beef mince", "1 onion"; not "10 minute garlic noodles" or "5 ingredients, one pan". */
+    private fun isIngredient(line: String): Boolean {
+        val p = c.ruleParser.parse(line)
+        return p.quantity != null && (p.unit != null || c.repository.merger.catalogEntry(p.name) != null)
+    }
+
     /** "Add again" on [ReviewState.AlreadyOnList]. */
-    fun addAgain() =
-        act {
-            if (_state.value is ReviewState.AlreadyOnList) {
-                result?.let { r ->
-                    begin(r)
-                    if (r.claudePending && !r.claudeTried && c.reviewGate.visible.value) askClaude({ it.copy(askClaude = true) }) { true }
+    fun addAgain() {
+        readJob =
+            act {
+                if (_state.value !is ReviewState.AlreadyOnList) return@act
+                val r = result ?: return@act
+                if (r.lines.isEmpty()) {
+                    val read = readFirst(r)
+                    return@act if (read.lines.isEmpty()) failRead(read) else begin(read)
                 }
+                begin(r)
+                if (r.claudePending && !r.claudeTried && c.reviewGate.visible.value) askClaude({ it.copy(askClaude = true) }) { true }
             }
-        }
+    }
 
     private suspend fun begin(from: ImportResult) {
         corrections.clear()
@@ -489,6 +538,8 @@ class ReviewViewModel(
                 from.copy(origins = LineIdentity.originsOf(from), claudeBefore = null)
             }
         result = r
+        // An edit changed before Android closed the app: Back asks, as it would have.
+        if (r.edited && r.throwaway) changed = true
         servings = r.targetServings ?: r.servings
         if (r.decisionsSaved) aisleMoves.putAll(r.aisleMoves)
         store(r)
@@ -597,15 +648,20 @@ class ReviewViewModel(
                 atHomeLines = atHomeByHand(r),
                 aisleMoves = aisleMoves.toMap(),
                 corrections = corrections.values.toList(),
+                edited = changed,
             )
         result = edited
-        c.importJobs.update(jobId, edited)
+        // Claude's reading can have landed on the job since this review read it: the edits are kept with it, not over it.
+        c.importJobs.change(jobId) { held ->
+            if (held?.parsedBy == ParsedBy.CLAUDE && edited.parsedBy != ParsedBy.CLAUDE) withReviewOf(held, edited) else edited
+        }
     }
 
-    private fun candidates(r: ImportResult): List<String> =
-        r.rawLines.ifEmpty {
-            r.pageText.orEmpty().lines().map { it.trim() }.filter { it.length in 2..500 }.distinct().take(300)
-        }
+    private fun candidates(r: ImportResult): List<String> {
+        val page = r.rawLines.ifEmpty { r.pageText.orEmpty().lines().map { it.trim() }.filter { it.length in 2..500 } }
+        // What came with the link first: the page may be nothing but a log-in form.
+        return (shared + page).distinct().take(300)
+    }
 
     /** "Taking a while": stop waiting for the page (and the fetch itself) and paste the ingredients instead. */
     fun pasteInstead() {
@@ -614,8 +670,10 @@ class ReviewViewModel(
             if (_state.value !is ReviewState.Loading) return@act
             // The job is ready for the pasted lines; a fetch that still finishes finds it so and keeps out.
             c.importJobs.cancel(jobId)
-            failedFrom = manualFrom(c.importJobs.get(jobId)?.input)
-            fail(ImportError.NO_RECIPE, emptyList())
+            val input = c.importJobs.get(jobId)?.input
+            failedFrom = manualFrom(input)
+            shared = input?.lines.orEmpty()
+            fail(ImportError.NO_RECIPE, shared)
         }
     }
 
@@ -642,8 +700,7 @@ class ReviewViewModel(
                 .claudeParse(jobId, of = picked) { current ->
                     val allow = c.reviewGate.visible.value
                     c.importer
-                        .fromLines(picked, from?.title, allowClaude = allow, model = c.settings.model.first())
-                        .copy(url = from?.url?.takeIf { it.isNotEmpty() })
+                        .fromLines(picked, from?.title, allowClaude = allow, model = c.settings.model.first(), from = from)
                         .also { if (it.lines.isNotEmpty() && current()) c.importJobs.finish(jobId, it) }
                 }.await()
         if (r.lines.isEmpty()) return fail(ImportError.NO_RECIPE, picked)
@@ -658,23 +715,26 @@ class ReviewViewModel(
         _state.value = ReviewState.Failed(e, raw)
     }
 
-    /** Nothing read: why, and for a photo whether Claude failed to read it (then [retryPhoto] can ask again). */
+    /** Nothing read: why, and whether it was Claude that failed to read it (then [retryRead] can ask again). */
     private fun failRead(r: ImportResult) {
-        val photo = r.photo != null
+        failedFrom = r
         _state.value =
             ReviewState.Failed(
                 r.error ?: ImportError.NO_RECIPE,
                 candidates(r),
-                photo = photo,
-                reason = if (photo) Importer.claudeNoteText(r.claudeNote) else null,
+                photo = r.photo != null,
+                reason = if (r.claudePending && unread(r)) Importer.claudeNoteText(r.claudeNote) else null,
             )
     }
 
-    /** "Try again" on a photo Claude could not read: the same photo (kept until it is read), asked again. */
-    fun retryPhoto() {
+    /** Something only Claude can read: a photo, or a page of nothing but text. */
+    private fun unread(r: ImportResult) = r.lines.isEmpty() && (r.photo != null || !r.pageText.isNullOrBlank())
+
+    /** "Try again" on a photo or a page's text Claude could not read: the same (kept until it is read), asked again. */
+    fun retryRead() {
         readJob =
             act {
-                val r = failedFrom?.takeIf { it.photo != null && it.lines.isEmpty() } ?: return@act
+                val r = failedFrom?.takeIf(::unread) ?: return@act
                 _state.value = ReviewState.Loading(STAGE_CLAUDE)
                 val asked = r.copy(askClaude = true, claudePending = true, claudeTried = false, claudeNote = null, error = null)
                 val again = parseWithClaude(asked)
@@ -717,7 +777,9 @@ class ReviewViewModel(
                             retrying -> Badge.CLAUDE_PENDING
                             else -> Badge.RULES
                         },
-                    notice = notice ?: r.recipesOnPage.takeIf { it > 1 }?.let { "This page has $it recipes. This is the first one." },
+                    notice =
+                        notice ?: leftOut(r)
+                            ?: r.recipesOnPage.takeIf { it > 1 }?.let { "This page has $it recipes. This is the first one." },
                     url = webLink(r.url),
                     busy = busy,
                     editing = r.editsUse != null || r.savesToLibrary,
@@ -734,6 +796,21 @@ class ReviewViewModel(
                     photo = c.recipePhotos.pathOf(s.recipe.libraryKey ?: s.recipe.url ?: "r:${s.recipe.id}"),
                 ),
             )
+    }
+
+    /** Lines of the recipe Claude's reading has nothing for, unless they are here all the same (corrected, or typed in since). */
+    private fun leftOut(r: ImportResult): String? {
+        val here = r.lines.map { LineIdentity.normal(it.raw) }.toSet()
+        // One corrected ("4 eggs" now) or taken off by hand is settled, though its own words are not here.
+        val settled = corrections.keys.map { LineIdentity.normal(it.source) }.toMutableList()
+        val gone =
+            r.leftOut.filter {
+                    l ->
+                LineIdentity.normal(l).let { it !in here && !settled.remove(it) }
+            }.map { if (it.length > 60) it.take(57).trimEnd() + "…" else it }
+        if (gone.isEmpty()) return null
+        val more = (gone.size - LEFT_OUT_SHOWN).takeIf { it > 0 }?.let { " and $it more" }.orEmpty()
+        return "Claude left out ${gone.take(LEFT_OUT_SHOWN).joinToString("; ")}$more. Add what you need."
     }
 
     /** Why the badge isn't "Parsed by Claude", when it isn't. */
@@ -929,13 +1006,18 @@ class ReviewViewModel(
             }
     }
 
-    /** Claude's reading [again] in place of the review's lines ([before]), with what was corrected and decided on them. */
+    /**
+     * Claude's reading [again] in place of the review's lines ([before]), with what was corrected and decided on them.
+     * When it gave none, [again] is the recipe's text read by the rules, and the lines stay as they are: a saved
+     * recipe's were corrected before this review, which knows nothing of it.
+     */
     private suspend fun lay(
         again: ImportResult,
         before: ImportResult,
     ) {
         val atHome = atHomeByHand(before)
-        val kept = keepCorrections(again, before, corrections.toMap())
+        val read = again.parsedBy == ParsedBy.CLAUDE || before.lines.isEmpty()
+        val kept = if (read) keepCorrections(again, before, corrections.toMap()) else notRead(before, again)
         store(kept)
         result = kept
         decideNewRows(kept, atHome)
@@ -949,6 +1031,10 @@ class ReviewViewModel(
     ): ImportResult {
         val r = LineIdentity.reconcile(again.lines, before.lines, LineIdentity.originsOf(before), fixed)
         return again.copy(
+            // Named, or its book said, while Claude was reading.
+            title = before.title ?: again.title,
+            book = before.book,
+            page = before.page,
             servings = servesOf(before, again),
             lines = r.lines,
             origins = r.origins,
@@ -1032,12 +1118,13 @@ class ReviewViewModel(
      */
     fun saveForLater() {
         val ready = _state.value as? ReviewState.Ready ?: return
-        if (busy) return
-        val s = stored ?: return
+        if (busy || stored == null) return
         busy = true
         _state.value = ready.copy(ui = ready.ui.copy(busy = true))
         act {
             try {
+                // Read here: an ingredient typed just before is stored first, as another copy.
+                val s = stored ?: return@act
                 c.repository.saveToLibrary(s.recipe.id, jobId)
                 offerPhoto(s.recipe.id)
                 stored = null
@@ -1064,6 +1151,9 @@ class ReviewViewModel(
             if (url != null) c.recipePhotos.offer(key, url)
         }
     }
+
+    /** [then] once what was done here is kept with the recipe: an ingredient typed as the screen is left. */
+    fun afterEdits(then: () -> Unit) = act { then() }
 
     /**
      * Back or swipe away without Add or Cancel: the job stays ready to review, and
@@ -1269,12 +1359,22 @@ class ReviewViewModel(
         lineId: Long,
         onKey: (String) -> Unit = {},
     ) = act {
+        // Chosen, not typed: what is always at home starts there, as it does on an import that says it first.
+        val to =
+            stored?.lines?.firstOrNull { it.first.id == lineId }?.let {
+                c.repository.target(
+                    alternatives.swap(it.second).name,
+                ).mergeKey
+            }
+        if (to != null && to in staples) decisions.putIfAbsent(to, RowDecision(inStock = true))
         replaceLine(lineId, alternatives::swap)?.let(onKey)
     }
 
     /**
      * "Amount" on the sheet: the line's quantity and unit from [text] ("2 tbsp", "500 g",
-     * "3"), its name and note unchanged. False when [text] holds no amount.
+     * "3"), its name and note unchanged. A bare number is of what the field showed: "4" over "2 cloves" is 4 cloves
+     * ([QuantityInput.keptUnit]), and "2" over the one lemon that "2 tbsp lemon juice" takes is 2 lemons. False when
+     * [text] holds no amount.
      */
     fun setAmount(
         lineId: Long,
@@ -1282,15 +1382,29 @@ class ReviewViewModel(
     ): Boolean {
         val probe = c.ruleParser.parse("${text.trim()} item")
         if (probe.quantity == null) return false
+        val bare = text.none { it.isLetter() }
         act {
+            val shown = preview?.incoming?.lines?.firstOrNull { it.recipeLineId == lineId }?.parsed.takeIf { bare }
             replaceLine(lineId) { old ->
+                // "2 x 250 g" of mince is 500 g, not two packs.
+                val sized = c.sizedAmount(text, old.name)?.parts?.entries?.singleOrNull()
+                val measure =
+                    when (sized?.let { BaseKey.decode(it.key) }) {
+                        BaseKey.MASS -> QtyUnit.G
+                        BaseKey.VOLUME -> QtyUnit.ML
+                        else -> null
+                    }
+                val asFruit = shown != null && c.repository.merger.juiceAsFruit(old, UnitLocale.UK) !== old
                 old.copy(
-                    quantity = probe.quantity,
-                    quantityMax = probe.quantityMax,
+                    name = if (asFruit) shown.name else old.name,
+                    quantity = if (measure != null) sized!!.value else probe.quantity,
+                    quantityMax = probe.quantityMax.takeIf { measure == null },
                     quantityText = text.trim(),
-                    unit = probe.unit,
+                    unit = measure ?: if (bare) QuantityInput.keptUnit(shown?.unit) else probe.unit,
                     altQuantity = null,
                     altUnit = null,
+                    // "(250g)" was what the amount before came to.
+                    note = old.noteWithoutAmount,
                     // An amount the user typed settles any doubt about the amount (an unknown unit,
                     // a count times a count, a range, a number left in the name); a choice ("A or B") stays.
                     check = old.check && !aboutTheAmount(old.checkReason),
@@ -1400,12 +1514,15 @@ class ReviewViewModel(
         recompute()
     }
 
-    /** "Add an ingredient": a line typed in, rule-parsed, at the end of the recipe. */
-    fun addLine(text: String) =
+    /** "Add an ingredient": a line typed in, rule-parsed, at the end of the recipe. False when it names nothing ("250g"): said, not added. */
+    fun addLine(text: String): Boolean {
+        val t = text.trim()
+        if (c.ruleParser.parse(t).name.isBlank()) {
+            viewModelScope.launch { _events.send(UiMessage("Couldn't read “${t.take(40)}” as something to buy")) }
+            return false
+        }
         act {
-            val t = text.trim()
             val r = result ?: return@act
-            if (t.isEmpty()) return@act
             val origins = LineIdentity.originsOf(r)
             val origin = LineIdentity.next(t, origins + corrections.keys)
             // Its own source line, the next one: it is never a part of a line above it, however it reads.
@@ -1422,6 +1539,8 @@ class ReviewViewModel(
                 _events.send(UiMessage("Added ${displayName(added).replaceFirstChar { it.uppercase() }} to ${added.aisle.displayName}"))
             }
         }
+        return true
+    }
 
     private fun displayName(t: NewItem): String = c.catalog.byId[t.catalogId ?: ""]?.name ?: t.displayName
 
@@ -1539,5 +1658,8 @@ class ReviewViewModel(
 
         /** How long a fetch may take before the screen offers pasting the lines instead. */
         const val SLOW_MS = 25_000L
+
+        /** How many of the lines Claude left out are named. */
+        private const val LEFT_OUT_SHOWN = 3
     }
 }

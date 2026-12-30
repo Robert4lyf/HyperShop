@@ -249,7 +249,6 @@ weights from the USDA FoodData Central SR Legacy and FNDDS 2024 dataset download
 | cumin_seed | – | 1 × 37 g jar | – | [Tesco Whole Cumin Seeds 37g](https://www.trolley.co.uk/product/tesco-whole-cumin-seeds/MQU422) | sourced |
 | garlic_powder | – | 1 × 56 g jar | – | [Tesco Garlic Granules 56g](https://www.trolley.co.uk/product/tesco-garlic-granules/RJW679), [Sainsbury's Garlic Granules 58g](https://www.trolley.co.uk/product/sainsburys-garlic-granules/GBX190) | sourced — the UK own-brand product is called *granules* (see Table B) |
 | onion_powder | – | 1 × 58 g jar | – | [Sainsbury's Onion Granules 58g](https://www.trolley.co.uk/product/sainsburys-onion-granules/IUQ831) | sourced — UK name is *granules* (Table B) |
-| lemon_juice | – | 1 × 250 ml bottle | – | [Sainsbury's Lemon Juice 250ml](https://www.trolley.co.uk/product/sainsburys-lemon-juice/JKK977) (Tesco 500 ml) | sourced |
 | orange_juice | – | 1 × 1 l carton | – | [Tesco Pure Orange Juice 1l](https://www.trolley.co.uk/product/tesco-pure-orange-juice-with-bits/HDG939) | sourced |
 | white_wine | – | 1 × 75 cl bottle | – | [Sainsbury's House Sweet White 75cl](https://www.trolley.co.uk/product/sainsburys-house-sweet-white/KNL653) | sourced (standard UK wine bottle) |
 | red_wine | – | 1 × 75 cl bottle | – | same 75 cl standard; no own-brand red listing fetched | estimate (75 cl is the legal standard size, not checked here) |
@@ -573,3 +572,17 @@ own CSV downloads (SR Legacy 2018-04, `food_portion.csv`; FNDDS is the survey fo
 `gramsEach` for things a recipe or a shopper counts by the pack ("1 halloumi", "1 chickpeas" typed in): the pack note's own
 size, for halloumi, tofu, puff and shortcrust pastry, tinned beans, chickpeas, sweetcorn and tuna. Not for things counted
 singly inside their pack (lasagne sheets, anchovies, eggs), nor for tinned tomatoes ("8 whole peeled tomatoes").
+
+## Things that were filed as another (December 2026)
+
+Green chillies, smoked haddock, flaked almonds and cooking apples were synonyms of red chillies, haddock, almonds and
+apples, so a recipe's own word was changed on the list. Scotch bonnets stay with red chillies.
+
+| id | pack | g each | source |
+|---|---|---|---|
+| green_chilli | – | 15 | as `chilli`: no figure found |
+| cooking_apple | – | 240 | Waitrose, loose Bramleys "0.24 kg" (see `apple` above); a cup as for `apple` |
+| smoked_haddock | – | – | sold in 240 g to 360 g packs, as `haddock` |
+| flaked_almonds | 1 × 100 g bag | – | 92 g a cup: USDA "1 cup, sliced" (SR 170567; its own page could not be opened from here: read from search listings of its figures, 532 kcal a cup at 578 kcal/100 g); [Tesco Flaked Almonds 100g](https://www.trolley.co.uk/product/tesco-flaked-almonds/FMC086), [Waitrose 100g](https://www.trolley.co.uk/product/waitrose-flaked-almonds/FQU844) |
+| red_wine | 1 × 750 ml bottle | – | [Campo Viejo Rioja 75cl](https://www.trolley.co.uk/product/campo-viejo-rioja-tempranillo-red-wine/QFZ196) |
+| white_wine | 1 × 750 ml bottle | – | [Jacob's Creek Sauvignon Blanc 75cl](https://www.trolley.co.uk/product/jacobs-creek-zesty-fresh-sauvignon-blanc-white-wine-bottle/PKN873) |

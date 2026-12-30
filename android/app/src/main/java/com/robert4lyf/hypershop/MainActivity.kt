@@ -11,6 +11,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import com.robert4lyf.hypershop.debug.DebugTools
+import com.robert4lyf.hypershop.importing.SharedText
 import com.robert4lyf.hypershop.settings.ThemeMode
 import com.robert4lyf.hypershop.ui.HyperShopApp
 import com.robert4lyf.hypershop.ui.theme.HyperShopTheme
@@ -69,8 +70,8 @@ class MainActivity : ComponentActivity() {
         // Reopened from Recents: the share was imported when it first arrived.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (intent.type?.startsWith("text/") != true) return
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+        val text = SharedText.extra(intent, Intent.EXTRA_TEXT)
+        val subject = SharedText.extra(intent, Intent.EXTRA_SUBJECT)
         container.applicationScope.launch { container.importShared(text, subject) }
     }
 }

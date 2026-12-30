@@ -10,6 +10,7 @@ import com.robert4lyf.hypershop.core.sync.WatchOp
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.testutil.TestContainer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -19,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** Step 7.2: what the phone sends back for each thing the watch says. */
 @RunWith(AndroidJUnit4::class)
@@ -206,4 +208,87 @@ class WatchSyncCoordinatorTest {
             }
             assertTrue(c.fake().sent.isEmpty())
         }
+
+    /** The watch can't tell a list that never came from one that never changed: the phone tries again, a few times. */
+    @Test
+    fun aListThatDidNotGetThroughIsSentAgain() =
+        runBlocking {
+            val c = TestContainer.create()
+            c.addTyped(listOf("milk"))
+            c.hello()
+            val link = Flaky()
+            val sync =
+                WatchSyncCoordinator(
+                    link = link,
+                    repository = c.repository,
+                    catalog = c.catalog,
+                    units = { c.settings.units.first() },
+                    scope = c.applicationScope,
+                    retryAfterMs = listOf(50L, 50L, 50L),
+                )
+            link.failing = 2
+            sync.push(force = true)
+            withTimeout(10_000) { while (link.got.isEmpty()) delay(20) }
+            assertEquals(3, link.tried)
+            assertEquals(c.repository.epochAndRev().second.toInt(), sync.sent.value)
+            delay(300)
+            assertEquals("and not once more", 3, link.tried)
+
+            // Nothing gets through: three more tries, then it waits for something else to send.
+            link.failing = Int.MAX_VALUE
+            sync.push(force = true)
+            delay(1_000)
+            assertEquals(3 + 1 + 3, link.tried)
+            assertEquals("the watch may not have this list", -1, sync.sent.value)
+        }
+
+    /** Four things changed on the phone while nothing gets through: each starts the tries again, and the last is not given up on. */
+    @Test
+    fun howeverManyChangesFailedTheListIsSentAgain() =
+        runBlocking {
+            for (changes in 1..6) {
+                val c = TestContainer.create()
+                c.addTyped(listOf("milk"))
+                c.hello()
+                val link = Flaky()
+                val sync =
+                    WatchSyncCoordinator(
+                        link = link,
+                        repository = c.repository,
+                        catalog = c.catalog,
+                        units = { c.settings.units.first() },
+                        scope = c.applicationScope,
+                        retryAfterMs = listOf(400L, 400L, 400L),
+                    )
+                link.failing = changes
+                repeat(changes) { sync.push(force = true) }
+                assertEquals(changes, link.tried)
+                withTimeout(10_000) { while (link.got.isEmpty()) delay(20) }
+                assertEquals("after $changes", c.repository.epochAndRev().second.toInt(), sync.sent.value)
+            }
+        }
+
+    /** A link that is up and loses the next [failing] messages. */
+    private class Flaky : WatchLink {
+        override val state = MutableStateFlow(WatchLinkState.APP_READY)
+        val got = CopyOnWriteArrayList<Map<String, Any>>()
+
+        @Volatile var tried = 0
+
+        @Volatile var failing = 0
+
+        override fun start() = Unit
+
+        override suspend fun send(payload: Map<String, Any>): Boolean {
+            tried += 1
+            if (failing > 0) {
+                failing -= 1
+                return false
+            }
+            got += payload
+            return true
+        }
+
+        override fun onReceive(handler: (Map<*, *>) -> Unit) = Unit
+    }
 }

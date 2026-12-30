@@ -140,7 +140,7 @@ class RecipePhotos(
                         }
                     }.getOrNull()
                 } ?: return@withLock false
-            val name = store(bytes) ?: return@withLock false
+            val name = store(bytes, MAX_PICKED_PIXELS) ?: return@withLock false
             replace(key, name, null)
             true
         }
@@ -160,7 +160,7 @@ class RecipePhotos(
             val n = repository.recipeNote(key)
             if (n?.photoUrl != url || file(n.photo) != null) return@withLock false
             val r = fetcher.fetchImage(url) as? FetchResult.Image ?: return@withLock false
-            val name = store(r.bytes) ?: return@withLock false
+            val name = store(r.bytes, MAX_PIXELS) ?: return@withLock false
             replace(key, name, url)
             true
         }
@@ -200,13 +200,16 @@ class RecipePhotos(
     }
 
     /** Decoded, scaled and re-encoded: what is kept is always a JPEG this app made, never the bytes as fetched. */
-    private suspend fun store(bytes: ByteArray): String? =
+    private suspend fun store(
+        bytes: ByteArray,
+        maxPixels: Long,
+    ): String? =
         withContext(Dispatchers.Default) {
             runCatching {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-                if (bounds.outWidth.toLong() * bounds.outHeight > MAX_PIXELS) return@runCatching null
+                if (bounds.outWidth.toLong() * bounds.outHeight > maxPixels) return@runCatching null
                 var sample = 1
                 while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_EDGE) sample *= 2
                 val decoded =
@@ -246,5 +249,8 @@ class RecipePhotos(
 
         /** Refused before decoding: a small file that claims to be enormous. */
         const val MAX_PIXELS = 50_000_000L
+
+        /** One's own photo claims nothing: a phone set to its full resolution takes 50 to 108 million. */
+        const val MAX_PICKED_PIXELS = 110_000_000L
     }
 }

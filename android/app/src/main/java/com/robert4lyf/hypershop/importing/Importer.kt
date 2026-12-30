@@ -59,16 +59,10 @@ class Importer(
     /** W.1: Claude reads every recipe it may, not only those the rules were unsure of. */
     private val alwaysClaude: suspend () -> Boolean = { false },
 ) {
+    /** The page fetched and read by the rules. Claude is left to the review ([ImportWorker]). */
     suspend fun fromUrl(
         url: String,
         fallbackTitle: String?,
-        /**
-         * Whether Claude may be called, asked *after* the fetch: the review screen must
-         * be in the foreground at the moment of the call, not when the share arrived
-         * (a fetch can take 30 s, and the user may have left meanwhile).
-         */
-        allowClaude: () -> Boolean,
-        model: ClaudeModel,
     ): ImportResult {
         val locale = localeFor(url, emptyList())
         val page =
@@ -92,7 +86,9 @@ class Importer(
                 url = url,
                 title = title,
                 servings = recipe?.servings,
-                locale = localeFor(url, raw),
+                // Where the page is, not the link that was shared: a short link says nothing of a UK site.
+                locale = localeFor(page.finalUrl, raw),
+                pageUrl = page.finalUrl.takeIf { it != url },
                 method = e.method.name,
                 rawLines = raw,
                 pageText = e.pageText,
@@ -100,7 +96,7 @@ class Importer(
                 steps = e.steps,
                 recipesOnPage = e.count.coerceAtLeast(1),
             )
-        return parse(base, allowClaude(), model)
+        return parse(base, allowClaude = false, model = ClaudeModel.DEFAULT)
     }
 
     /** Lines typed or pasted (the "Add item" field never comes here; it skips review). */
@@ -109,12 +105,26 @@ class Importer(
         title: String?,
         allowClaude: Boolean,
         model: ClaudeModel,
-    ): ImportResult =
-        parse(
-            ImportResult(null, title, null, localeFor(null, lines), Method.MANUAL.name, rawLines = lines),
+        /** The import they stand in for, whose page could not be read: where it is says whose pints they are. */
+        from: ImportResult? = null,
+    ): ImportResult {
+        val url = from?.url?.takeIf { it.isNotEmpty() }
+        return parse(
+            ImportResult(
+                url,
+                title,
+                null,
+                localeFor(from?.pageUrl ?: url, lines),
+                Method.MANUAL.name,
+                rawLines = lines,
+                book = from?.book,
+                page = from?.page,
+                pageUrl = from?.pageUrl,
+            ),
             allowClaude,
             model,
         )
+    }
 
     /**
      * Parses [base]'s raw lines (or page text): the rule parser first; Claude when
@@ -153,8 +163,10 @@ class Importer(
             return ruled.copy(claudePending = keyed, error = if (noLines && !keyed) ImportError.NO_RECIPE else null)
         }
         return when (val r = claude!!.parse(input, model)) {
-            is ClaudeResult.Parsed ->
-                when (r.recipe.status) {
+            is ClaudeResult.Parsed -> {
+                // "Ok" with nothing in it emptied the review of what the rules had read.
+                val nothing = r.recipe.status == RecipeStatus.OK && r.recipe.ingredients.isEmpty()
+                when (if (nothing) RecipeStatus.NO_INGREDIENTS else r.recipe.status) {
                     // Claude has answered: it isn't pending any more, and reopening the review won't ask again.
                     RecipeStatus.NOT_A_RECIPE ->
                         ruled.copy(
@@ -193,10 +205,12 @@ class Importer(
                             claudeSkipped = false,
                             askClaude = false,
                             sourceUrls = r.recipe.sourceUrls,
-                            locale = localeFor(base.url, r.recipe.ingredients.map { it.raw }),
+                            leftOut = if (base.rawLines.isEmpty()) emptyList() else LineIdentity.leftOut(lines, ruled.lines),
+                            locale = localeFor(base.pageUrl ?: base.url, r.recipe.ingredients.map { it.raw }),
                         ).also { PhotoStore.delete(photo) }
                     }
                 }
+            }
             is ClaudeResult.Refused -> ruled.copy(claudePending = true, claudeTried = true, claudeNote = "Claude declined; parsed offline")
             is ClaudeResult.Failed ->
                 ruled.copy(
@@ -226,6 +240,7 @@ class Importer(
                 "NO_KEY" -> "No Claude key"
                 "BAD_KEY" -> "Claude rejected the key"
                 "CAP_REACHED" -> "Monthly cap reached"
+                "DAILY_CAP_REACHED" -> "Daily limit reached"
                 "OFFLINE" -> "Offline"
                 "TIMEOUT" -> "Claude took too long"
                 "RATE_LIMITED", "OVERLOADED" -> "Claude is busy"
@@ -236,14 +251,22 @@ class Importer(
                 else -> if (note.startsWith("Claude declined")) "Claude declined this page" else note
             }
 
+        /** A cup, a quart, or a stick of butter; a stick of celery is anyone's. */
+        private fun american(
+            line: String,
+            unit: QtyUnit?,
+        ) = unit == QtyUnit.CUP || unit == QtyUnit.QUART || unit == QtyUnit.STICK && BY_THE_STICK.containsMatchIn(line)
+
+        private val BY_THE_STICK = Regex("butter|margarine|shortening", RegexOption.IGNORE_CASE)
         private val ML_IN_LINE = Regex("""(\d+(?:,\d{3})*(?:[.,]\d+)?)\s*(ml|l)\b""", RegexOption.IGNORE_CASE)
 
         /** "1,000": a comma before exactly three digits groups thousands (as the tokeniser reads it). */
         private val THOUSANDS = Regex("""\d{1,3}(?:,\d{3})+""")
 
         /**
-         * R2.2: metric when lines use g/ml; UK for UK sites; else US. A line that
-         * gives both, like "2 cups milk (500ml)", settles the cup size outright.
+         * R2.2: metric when lines use g/ml; UK for UK sites, and for lines from no site at all (a book, a letter, typed
+         * in) that say nothing American; else US. A line that gives both, like "2 cups milk (500ml)", settles the cup
+         * size outright.
          */
         fun localeFor(
             url: String?,
@@ -276,7 +299,8 @@ class Importer(
             }
             val metric =
                 sample.count { (_, p) -> p.unit.let { it == QtyUnit.G || it == QtyUnit.ML || it == QtyUnit.KG || it == QtyUnit.L } }
-            return if (metric * 3 >= maxOf(1, sample.size)) UnitLocale.METRIC else UnitLocale.US
+            if (metric * 3 >= maxOf(1, sample.size)) return UnitLocale.METRIC
+            return if (host.isEmpty() && sample.none { (l, p) -> american(l, p.unit) }) UnitLocale.UK else UnitLocale.US
         }
     }
 }

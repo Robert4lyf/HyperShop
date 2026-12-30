@@ -2,6 +2,11 @@ package com.robert4lyf.hypershop.core.merge
 
 import com.robert4lyf.hypershop.core.catalog.Catalog
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
+import com.robert4lyf.hypershop.core.catalog.Retired
+import com.robert4lyf.hypershop.core.model.BaseKey
+import com.robert4lyf.hypershop.core.model.QtyBase
+import com.robert4lyf.hypershop.core.model.Rational
+import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.parse.Normaliser
 
 /** What a re-key did, so the repository can move overrides and staples. */
@@ -26,6 +31,9 @@ data class RekeyResult(
  * An ingredient you added and have since deleted leaves its row with a key nothing answers to: the row goes back to its
  * name's own key (or to whatever the catalogue now files that name under), so asking for it again finds the row.
  *
+ * An ingredient the catalogue has retired ([Retired]) is the one bought instead, in its amounts: a bottle of lemon juice is a
+ * lemon.
+ *
  * An item with a name of its own (renamed on its sheet) is filed by that name when the catalogue has it: "chipotle
  * paste", once another word for chipotle in adobo, goes to its own entry whatever the recipe called it.
  *
@@ -37,10 +45,10 @@ object Rekey {
         normaliser: Normaliser,
         catalog: Catalog = CatalogLoader.default,
     ): RekeyResult {
-        var l = list
+        var l = withoutRetired(list, catalog)
         val renamed = LinkedHashMap<String, String>()
         val merged = LinkedHashMap<Long, Long>()
-        for (item in list.liveItems.sortedBy { it.id }) {
+        for (item in l.liveItems.sortedBy { it.id }) {
             // Merged into another row by now.
             val stored = l.items[item.id] ?: continue
             val filed = item.catalogId?.let { catalog.byId[it] }
@@ -90,5 +98,53 @@ object Rekey {
             merged[loser.id] = survivor.id
         }
         return RekeyResult(l, renamed, merged)
+    }
+
+    /**
+     * [list] with each row of a retired ingredient under the name, aisle and amounts of the one bought instead. Its key is
+     * still the old one, which nothing answers to: [rekey] moves or merges it. A name you gave it yourself stays its name.
+     */
+    private fun withoutRetired(
+        list: ShoppingList,
+        catalog: Catalog,
+    ): ShoppingList {
+        val now = HashMap<Long, ListItem>()
+        val fruits = HashMap<Long, String>()
+        for (i in list.items.values) {
+            val old = i.mergeKey.removePrefix("cat:").takeIf { it !in catalog.byId }
+            val entry = Retired.into[old]?.let { catalog.byId[it] } ?: continue
+            if (catalog.lookup(i.displayName)?.id != entry.id) continue
+            fruits[i.id] = entry.id
+            // "Can't find it" was said of the bottle.
+            val fruit =
+                i.copy(
+                    displayName = entry.name,
+                    aisle = entry.aisle,
+                    unavailableAt = null,
+                    onHand = i.onHand?.let { asFruit(it, entry.id) },
+                )
+            // A finished row is not re-keyed with the live ones, but more of its recipe still looks it up.
+            val finished = i.deletedAt != null
+            now[i.id] = if (finished) fruit.copy(mergeKey = entry.mergeKey, catalogId = entry.id, normName = entry.name) else fruit
+        }
+        if (now.isEmpty()) return list
+        return list.copy(
+            items = list.items + now,
+            contributions =
+                list.contributions.map { c ->
+                    val fruit = fruits[c.itemId] ?: return@map c
+                    c.copy(qty = asFruit(c.qty, fruit), unitHint = null, homeUsed = c.homeUsed?.let { asFruit(it, fruit) })
+                },
+        )
+    }
+
+    /** So much juice as the [fruit] it takes; a bottle, or no amount, is one: nothing says how much of it was wanted. */
+    private fun asFruit(
+        q: QtyBase,
+        fruit: String,
+    ): QtyBase {
+        val ml = q[BaseKey.VOLUME] + q[BaseKey.MASS]
+        val n = (if (ml.isZero) ml else Juice.whole(ml, Juice.YIELD.getValue(fruit))) + q[BaseKey.ITEMS]
+        return QtyBase.of(if (n.isZero) Rational.ONE else n, null, UnitLocale.UK)
     }
 }

@@ -48,4 +48,13 @@ class LocaleForTest {
         val lines = List(20) { "100 g flour $it" } + List(30) { "1 egg $it" } + List(60) { "1 cup milk $it" }
         assertEquals(UnitLocale.METRIC, Importer.localeFor(null, lines))
     }
+
+    /** Typed, pasted or photographed: no site to go by, in a British kitchen. */
+    @Test
+    fun linesFromNowhereAreBritishUnlessTheySayCups() {
+        assertEquals(UnitLocale.UK, Importer.localeFor(null, listOf("1 pint beef stock", "8oz plain flour", "2 eggs")))
+        assertEquals(UnitLocale.US, Importer.localeFor(null, listOf("1 pint heavy cream", "2 sticks butter", "2 eggs")))
+        assertEquals(UnitLocale.US, Importer.localeFor("https://www.example.com/x", listOf("1 pint beef stock", "2 eggs")))
+        assertEquals(UnitLocale.UK, Importer.localeFor(null, listOf("1 pint beef stock", "2 sticks celery", "2 eggs")))
+    }
 }

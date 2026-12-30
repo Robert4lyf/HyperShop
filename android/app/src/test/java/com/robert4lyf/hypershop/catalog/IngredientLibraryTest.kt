@@ -95,4 +95,54 @@ class IngredientLibraryTest {
         val paste = EntryEdit.of(base.byId.getValue("chipotle_paste")).copy(name = "paste", plural = "paste")
         assertEquals(listOf(mine, paste), IngredientLibrary.withoutSplitNames(listOf(mine, paste), base))
     }
+
+    /** Three "Always" swaps could make one before that was caught: the phone that has it must still be able to back up. */
+    @Test
+    fun aRingOfReplacementsFromAnOlderVersionIsBroken() =
+        runBlocking {
+            val (lib, catalog) = library()
+
+            fun to(
+                id: String,
+                other: String,
+            ) = EntryEdit.of(catalog.byId.getValue(id)).copy(replaceWith = other)
+            lib.replaceAll(listOf(to("onion", "shallot"), to("shallot", "red_onion"), to("red_onion", "onion"), to("leek", "onion")))
+            val (again, catalogAgain) = library()
+            for (id in again.edits.value.keys) {
+                val way = generateSequence(id) { catalogAgain.byId[it]?.replaceWith }.take(9).toList()
+                assertTrue("$way", way.size < 9)
+            }
+            // What led into the ring still does what it said, and only one link of it is gone.
+            assertEquals("onion", catalogAgain.byId.getValue("leek").replaceWith)
+            assertEquals(1, listOf("onion", "shallot", "red_onion").count { catalogAgain.byId.getValue(it).replaceWith == null })
+        }
+
+    /** The bottle of lemon juice is no longer in the catalogue: edits from before it went mean lemons, and can be backed up. */
+    @Test
+    fun editsThatNameAnIngredientSinceRetired() =
+        runBlocking {
+            val (lib, catalog) = library()
+            val lemon = EntryEdit.of(base.byId.getValue("lemon"))
+            val orange =
+                EntryEdit.of(
+                    base.byId.getValue("lime"),
+                ).copy(id = "orange", name = "orange", plural = "oranges", synonyms = emptyList())
+            val before =
+                listOf(
+                    orange.copy(id = "lemon_juice", name = "lemon juice", plural = "lemon juice", synonyms = listOf("bottled lemon juice")),
+                    lemon.copy(synonyms = listOf("lemon zest"), swaps = listOf("lemon_juice", "lime_juice"), replaceWith = "lemon_juice"),
+                    orange.copy(replaceWith = "lemon_juice", swaps = listOf("lemon_juice", "lemon")),
+                )
+            lib.replaceAll(before)
+            val (again, now) = library()
+            for (c in listOf("mended" to IngredientLibrary.mended(before), "read" to again.edits.value.values.toList())) {
+                val byId = c.second.associateBy { it.id }
+                assertEquals(c.first, setOf("lemon", "orange"), byId.keys)
+                assertEquals(c.first, listOf("lime") to null, byId.getValue("lemon").let { it.swaps to it.replaceWith })
+                assertEquals(c.first, listOf("lemon") to "lemon", byId.getValue("orange").let { it.swaps to it.replaceWith })
+            }
+            assertEquals("lemon", now.lookup("lemon juice")?.id)
+            assertEquals("lemon", now.lookup("bottled lemon juice")?.id)
+            assertTrue(catalog.lookup("lemon zest") != null)
+        }
 }

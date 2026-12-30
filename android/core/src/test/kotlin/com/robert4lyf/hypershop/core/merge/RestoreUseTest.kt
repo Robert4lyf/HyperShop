@@ -56,4 +56,19 @@ class RestoreUseTest {
         assertEquals(Rational.of(3), swapped.total(aubergine.id)[BaseKey.ITEMS])
         assertEquals(aubergine.id, swapped.resolve(courgette.id)?.id)
     }
+
+    /** An onion deleted, wanted again by another recipe, and the first recipe taken off: Undo doesn't add the deleted two. */
+    @Test
+    fun aRowDeletedBeforeTheRemovalStaysDeleted() {
+        var (l, chilli) = add(ShoppingList(), listOf("2 onions", "1 carrot"))
+        l = l.softDelete(l.itemByKey("cat:onion")!!.id, 5)
+        val (before, _) = add(l, listOf("3 onions"))
+        val (gone, removed) = before.removeUseKeeping(chilli)
+        assertEquals(before.shape(), gone.restoreUse(removed!!)!!.shape())
+        // Its other way off, with something of it bought.
+        val bought = before.tick(before.itemByKey("cat:carrot")!!.id, 6)!!
+        val open = bought.contributionsOfUse(chilli).filter { it.coveredBy == null }.map { it.id }.toSet()
+        val (off, w) = bought.withdrawKeeping(open)!!
+        assertEquals(bought.shape(), off.reinstate(w)!!.shape())
+    }
 }

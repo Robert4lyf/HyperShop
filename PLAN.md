@@ -174,7 +174,7 @@ Nothing is added until you confirm it here.
 - **Ticking** covers every contribution the item has at that moment (`coveredBy = tickId`, from `Tick(id, itemId, at, source, installId?, seq?)`).
   - **DONE:** an item is DONE when all its contributions are covered. Otherwise it shows the uncovered amount, e.g. "1 more", with "2 already ticked" underneath.
   - **Recipes added later:** their contributions start uncovered.
-  - **Unticking** uncovers exactly the contributions from that item's most recent `Tick`.
+  - **Unticking** uncovers the contributions from that item's most recent `Tick`, less what no recipe asks for any more (ADR 002).
   - **Removing or rescaling a use** deletes or rescales its contributions, covered or not.
   - **Ticks never create stock.** Rounding only affects the display, so a tick always fully covers.
 - **"Finish shopping":**
@@ -610,7 +610,7 @@ PROGRESS.md
   - `AppContainer`.
   - WorkManager: `Configuration.Provider` with a factory built from the container. In the manifest, `InitializationProvider` uses `tools:node="merge"` and `WorkManagerInitializer` uses `tools:node="remove"`.
   - Navigation and theme (dynamic colour off in tests), edge-to-edge and predictive back.
-  - The import worker, which calls Claude **only while the review screen is in the foreground**.
+  - The import worker: fetch, extract, rules. It leaves Claude to the review, which calls it **only while it is in the foreground** (the worker did so too until [hunt-9]).
   - A `WatchLink` fake.
   - **Worker tests:** Robolectric with `@Config(sdk=[34,36])`, `WorkManagerTestInitHelper` with `SynchronousExecutor`, and a test container.
 - **5.4–5.8:** one screen per sub-step. Each has a ViewModel test, a Robolectric Compose test with **semantics assertions**, and Roborazzi light and dark recordings.

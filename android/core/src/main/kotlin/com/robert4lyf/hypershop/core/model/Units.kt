@@ -118,8 +118,9 @@ enum class QtyUnit(
             TSP -> Rational.of(5)
             TBSP -> Rational.of(15)
             CUP -> if (locale == UnitLocale.US) Rational.of(240) else Rational.of(250)
-            FL_OZ -> if (locale == UnitLocale.UK) Rational.of(2841, 100) else Rational.of(2957, 100)
-            PINT -> if (locale == UnitLocale.UK) Rational.of(568) else Rational.of(473)
+            FL_OZ -> if (locale == UnitLocale.US) Rational.of(2957, 100) else Rational.of(2841, 100)
+            PINT -> if (locale == UnitLocale.US) Rational.of(473) else Rational.of(568)
+            // Hardly a British recipe says it: one in grams that does is American.
             QUART -> if (locale == UnitLocale.UK) Rational.of(1137) else Rational.of(946)
             else -> null
         }

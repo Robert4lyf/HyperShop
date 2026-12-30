@@ -2,6 +2,7 @@ package com.robert4lyf.hypershop.ui
 
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -124,6 +125,48 @@ class EntryNavigationTest {
         awaitRoute(Routes.RECIPES)
         // Remembered for the next launch.
         compose.waitUntil(5_000) { runBlocking { c.settings.lastTab.first() } == Routes.RECIPES }
+    }
+
+    /** Turned, or closed and opened again by Android, on the tab it didn't start on: the first tap on the other did nothing. */
+    @Test
+    fun aTabWorksAtTheFirstTapAfterTheScreenIsRestored() {
+        val c = TestContainer.create()
+        val turn = StateRestorationTester(compose)
+        turn.setContent {
+            nav = rememberNavController()
+            HyperShopTheme(dynamicColor = false) { HyperShopApp(c, nav) }
+        }
+        waitFor("add-item")
+        compose.onNodeWithTag("tab-${Routes.RECIPES}").performClick()
+        awaitRoute(Routes.RECIPES)
+        compose.waitUntil(5_000) { runBlocking { c.settings.lastTab.first() } == Routes.RECIPES }
+        turn.emulateSavedInstanceStateRestore()
+        awaitRoute(Routes.RECIPES)
+        settle()
+        assertEquals(Routes.LIST, nav.graph.startDestinationRoute)
+        compose.onNodeWithTag("tab-${Routes.LIST}").performClick()
+        settle()
+        assertEquals(Routes.LIST, route())
+    }
+
+    /** The second tap of two on Settings' arrow, while it goes, took the tab below too and left a blank screen. */
+    @Test
+    fun aDoubleTapOnABackArrowGoesBackOnce() {
+        val c = TestContainer.create()
+        show(c)
+        waitFor("add-item")
+        compose.onNodeWithTag("open-settings").performClick()
+        awaitRoute(Routes.SETTINGS)
+        waitFor("settings-back")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("settings-back").performClick()
+        compose.mainClock.advanceTimeBy(64)
+        // Still on its way out, so there to be tapped.
+        compose.onNodeWithTag("settings-back").performClick()
+        compose.mainClock.autoAdvance = true
+        settle()
+        assertEquals(listOf(Routes.LIST), nav.currentBackStack.value.mapNotNull { it.destination.route })
+        compose.onNodeWithTag("add-item").assertExists()
     }
 
     @Test

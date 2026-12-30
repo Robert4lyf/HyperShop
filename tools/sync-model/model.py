@@ -222,6 +222,9 @@ def watch_receive(s: S, m) -> S:
         # an ack for a seq the watch never issued: another install's, or stale (review D.34)
         s = replace(s, hello_due=True)
     elif at > s.acked or s.inflight:
+        if at < s.acked:
+            # the hello that voided the rest was lost: the phone would wait for them for good
+            s = replace(s, hello_due=True)
         settled = list(s.settled)
         acked_ok = set(s.acked_ok)
         for o in s.outbox:

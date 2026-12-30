@@ -120,7 +120,11 @@ fun ListRoute(
         AlertDialog(
             onDismissRequest = vm::keepLeftovers,
             title = { Text(if (n == 1) "1 item not bought" else "$n items not bought") },
-            text = { Text("Keep it on the list for the next trip, or take it off?") },
+            text = {
+                Text(
+                    "Keep ${if (n == 1) "it" else "them"} on the list for the next trip, or take ${if (n == 1) "it" else "them"} off?",
+                )
+            },
             confirmButton = { TextButton(onClick = vm::keepLeftovers, modifier = Modifier.testTag("carry-keep")) { Text("Keep") } },
             dismissButton = { TextButton(onClick = vm::dropLeftovers, modifier = Modifier.testTag("carry-drop")) { Text("Remove") } },
         )
@@ -152,7 +156,7 @@ fun ListRoute(
                 onSwap = { to, always -> vm.swapItem(s.id, to, always) },
                 onToggle = {
                     // The sheet shows the state it opened with, so it closes; the list (and the snackbar) show the result.
-                    vm.toggle(s.id)
+                    vm.setBought(s.id, !s.done)
                     vm.closeItem()
                 },
                 onCantFind = { vm.cantFind(s.id, s.name) },

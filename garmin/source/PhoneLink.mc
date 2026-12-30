@@ -31,6 +31,9 @@ class PhoneLink {
 
     private var _real as WatchSync or Null = null;
     private var _onChange as Lang.Method or Null = null;
+    private var _onMinute as Lang.Method or Null = null;
+    //! The "Synced N min ago" last shown, to call _onMinute when it moves on.
+    private var _minutes as Lang.Number = -1;
     private var _timer as Timer.Timer or Null = null;
     private var _sentAt as Lang.Number = 0;
     private var _awaiting as Lang.Boolean = false;
@@ -56,6 +59,11 @@ class PhoneLink {
     //! [callback] runs after anything the screen may want to redraw.
     function setOnChange(callback as Lang.Method or Null) as Void {
         _onChange = callback;
+    }
+
+    //! [callback] runs when minutesSinceSync() changes with nothing else to redraw for.
+    function setOnMinute(callback as Lang.Method or Null) as Void {
+        _onMinute = callback;
     }
 
     function start() as Void {
@@ -194,6 +202,13 @@ class PhoneLink {
                 sendHello();
             } else {
                 flush();
+            }
+        }
+        var minutes = minutesSinceSync();
+        if (minutes != _minutes) {
+            _minutes = minutes;
+            if (_onMinute != null) {
+                (_onMinute as Lang.Method).invoke();
             }
         }
     }

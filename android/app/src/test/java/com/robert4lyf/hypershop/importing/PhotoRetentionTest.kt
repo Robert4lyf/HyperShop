@@ -2,6 +2,7 @@ package com.robert4lyf.hypershop.importing
 
 import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.data.ListRepository
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.testutil.Photos
@@ -11,9 +12,11 @@ import com.robert4lyf.hypershop.testutil.Photos.photoFolder
 import com.robert4lyf.hypershop.testutil.Photos.photoOf
 import com.robert4lyf.hypershop.testutil.Photos.saved
 import com.robert4lyf.hypershop.testutil.TestContainer
+import com.robert4lyf.hypershop.ui.recipes.NewRecipe
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -189,5 +192,45 @@ class PhotoRetentionTest {
         assertEquals(kept.mapNotNull { c.photoOf(it) }.toSet(), c.photoFiles())
         assertEquals(kept.toSet(), runBlocking { c.repository.observeRecipeNotes().first() }.keys)
         assertTrue(ListRepository.NOTE_KEEP_MS == 30 * day)
+    }
+
+    /** A cookbook page Claude could not read yet waits on the card: the only copy, however long ago it was taken. */
+    @Test
+    fun aPhotoStillToBeReadIsKeptPastItsWeek() {
+        val old = System.currentTimeMillis() - 9 * day
+
+        fun taken() = PhotoStore.saveBytes(c.context, byteArrayOf(1, 2, 3)).apply { setLastModified(old) }
+        val waiting = taken()
+        val forgotten = taken()
+        val r = ImportResult(null, null, null, UnitLocale.UK, "PHOTO", claudePending = true, photo = waiting.path)
+        val id = runBlocking { c.importJobs.enqueueReady(ImportInput("", "Photo of a recipe"), r) }
+        assertNotNull(runBlocking { NewRecipe(c).photo(Photos.pickable(Photos.jpeg()), "", "") })
+        assertTrue(waiting.isFile)
+        assertFalse(forgotten.isFile)
+        // Read, or let go: nothing keeps it.
+        runBlocking { c.importJobs.done(id) }
+        runBlocking { NewRecipe(c).photo(Photos.pickable(Photos.jpeg()), "", "") }
+        assertFalse(waiting.isFile)
+    }
+
+    /** A phone at its full resolution; a page's picture that claims as much is still refused. */
+    @Test
+    fun aPhotoFromThePhoneMayBeAHundredMegapixels() {
+        val key = c.saved("Pie")
+
+        fun claiming(
+            w: Int,
+            h: Int,
+        ): ByteArray {
+            val b = Photos.jpeg(64, 48)
+            var i = 2
+
+            fun byte(at: Int) = b[at].toInt() and 0xff
+            while (byte(i + 1) != 0xC0 && byte(i + 1) != 0xC2) i += 2 + (byte(i + 2) shl 8 or byte(i + 3))
+            for ((at, v) in listOf(5 to (h shr 8), 6 to h, 7 to (w shr 8), 8 to w)) b[i + at] = v.toByte()
+            return b
+        }
+        assertTrue(runBlocking { c.recipePhotos.pick(key, Photos.pickable(claiming(12_000, 9_000))) })
+        assertFalse(runBlocking { c.recipePhotos.pick(key, Photos.pickable(claiming(20_000, 9_000))) })
     }
 }

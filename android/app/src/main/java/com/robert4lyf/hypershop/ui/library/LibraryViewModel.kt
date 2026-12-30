@@ -205,11 +205,8 @@ class LibraryViewModel(
             }
         if (replacement != null && replacement.id == f.id) return "It can't be used instead of itself"
         // Following "use instead" must end somewhere: A instead of B instead of A would never settle (and a backup refuses it).
-        if (replacement != null && f.id.isNotBlank()) {
-            var at: String? = replacement.id
-            val seen = HashSet<String>()
-            while (at != null && at != f.id && seen.add(at)) at = c.catalog.byId[at]?.replaceWith
-            if (at == f.id) return "\"${replacement.name}\" already uses this instead — they can't swap both ways"
+        if (replacement != null && f.id.isNotBlank() && c.catalog.replacementsLead(replacement.id, f.id)) {
+            return "\"${replacement.name}\" already uses this instead — they can't swap both ways"
         }
         // The same caps a backup holds a library edit to.
         if (f.name.trim().length > MAX_NAME || f.plural.trim().length > MAX_NAME) return "The name is too long"
@@ -249,16 +246,33 @@ class LibraryViewModel(
     /** "Reset to default" for an edited ingredient, or "Delete" for one you added; Undo re-saves the edit. */
     fun reset(id: String) =
         viewModelScope.launch {
-            val name = c.catalog.byId[id]?.name ?: return@launch
+            val was = c.catalog.byId[id] ?: return@launch
+            val name = was.name
+            val key = was.mergeKey
             val bundled = c.library.isBundled(id)
             val previous = c.library.edits.value[id]
+            val staple = key in c.repository.staples()
+            val always = c.repository.overrideOf(key)
             c.library.reset(id)
-            c.repository.rekeyIfCatalogChanged()
+            c.repository.rekeyIfCatalogChanged(if (bundled) emptyMap() else mapOf(id to name))
+            // Moved to another aisle by the edit (an older version kept that apart, as an "always"): back it goes, unless
+            // it has since been told to be always somewhere else.
+            val home = c.catalog.byId[id]?.aisle?.takeIf { it != was.aisle && (always == null || always.aisleCode == was.aisle.name) }
+            home?.let { moved(key, it) }
             val undo: (suspend () -> Unit)? =
                 previous?.let {
                     {
                         c.library.save(it)
                         c.repository.rekeyIfCatalogChanged()
+                        if (home != null) {
+                            moved(key, was.aisle)
+                        } else {
+                            always?.let {
+                                    o ->
+                                c.repository.setOverride(key, AisleCode.valueOf(o.aisleCode))
+                            }
+                        }
+                        if (staple) c.repository.setStaple(key, true)
                     }
                 }
             messages.send(UiMessage(if (bundled) "Reset $name" else "Deleted $name", undo = undo))
@@ -271,12 +285,20 @@ class LibraryViewModel(
     ) {
         val key = "cat:$id"
         c.repository.rekeyIfCatalogChanged()
-        if (movedTo != null) {
-            // Future imports land there too, whatever an older "always" said.
-            c.repository.setOverride(key, movedTo)
-            c.repository.snapshot().itemByKey(key)?.let { c.repository.moveAisle(it.id, movedTo, always = false) }
-        }
+        movedTo?.let { moved(key, it) }
         c.repository.setStaple(key, staple)
+    }
+
+    /**
+     * The ingredient's own aisle is [to] now. Future imports land there too, whatever an older "always" said: that goes,
+     * rather than a new one standing over the library, where "Reset to default" couldn't reach it. Its row goes with it.
+     */
+    private suspend fun moved(
+        key: String,
+        to: AisleCode,
+    ) {
+        c.repository.dropOverride(key)
+        c.repository.snapshot().itemByKey(key)?.let { c.repository.moveAisle(it.id, to, always = false) }
     }
 
     private companion object {

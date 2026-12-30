@@ -18,7 +18,9 @@ import com.robert4lyf.hypershop.data.ListRepository
 import com.robert4lyf.hypershop.data.WatchListView
 import com.robert4lyf.hypershop.data.WatchReply
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -63,6 +65,8 @@ class WatchSyncCoordinator(
      * a restore the process died in is finished first. Messages wait in the inbox until then.
      */
     private val ready: suspend () -> Unit = {},
+    /** The waits before a list that did not get through is sent again; after the last, not until something else sends. */
+    private val retryAfterMs: List<Long> = listOf(5_000L, 15_000L, 60_000L),
 ) {
     private val inbox = Channel<Map<*, *>>(INBOX)
     private val sending = Mutex()
@@ -157,7 +161,12 @@ class WatchSyncCoordinator(
      * even when it already has this listRev. Nothing is loaded until a watch
      * is ready and the push is due.
      */
-    suspend fun push(force: Boolean) {
+    suspend fun push(force: Boolean) = push(force, tries = 0)
+
+    private suspend fun push(
+        force: Boolean,
+        tries: Int,
+    ) {
         ready()
         if (link.state.value != WatchLinkState.APP_READY) return
         val to = install ?: repository.lastInstall()?.also { install = it } ?: return
@@ -165,7 +174,7 @@ class WatchSyncCoordinator(
         // Connect IQ delivers to the device, whatever install runs there. Acks belong to the install that
         // sent the ops; one that has not spoken since this process started gets the list and no acks
         // (nothing has seq <= 0), rather than another install's ackedThrough (review D.34).
-        sendSnapshot(to, onlyIfNew = !force) { if (spoken == to) repository.watchAck(to) else WatchReply(0, emptyList(), true) }
+        sendSnapshot(to, onlyIfNew = !force, tries) { if (spoken == to) repository.watchAck(to) else WatchReply(0, emptyList(), true) }
     }
 
     private suspend fun sendAckOnly(reply: WatchReply) {
@@ -178,12 +187,39 @@ class WatchSyncCoordinator(
     private suspend fun sendSnapshot(
         installId: Int,
         onlyIfNew: Boolean,
+        /** How many times this one has been sent again already. */
+        tries: Int = 0,
         reply: suspend () -> WatchReply,
     ) = sending.withLock {
         val v = repository.watchView(store())
         if (onlyIfNew && v.list.listRev.toInt() == sentRev) return@withLock
         val pages = SnapshotPager.build(input(v, installId, reply()), cap)
-        if (sendPages(pages)) sentRev = v.list.listRev.toInt()
+        if (sendPages(pages)) {
+            sentRev = v.list.listRev.toInt()
+            retry?.cancel()
+        } else {
+            // Not even a listRev it had: a hello is answered with it because the watch may have lost it.
+            sentRev = -1
+            retryLater(tries)
+        }
+    }
+
+    /** The next try. Only touched under [sending]. */
+    private var retry: Job? = null
+
+    /**
+     * The watch cannot tell a list it never got from one that never changed, so it does not ask. A change made meanwhile
+     * starts the waits again: only one sent again after the last of them is given up on.
+     */
+    private fun retryLater(tries: Int) {
+        val wait = retryAfterMs.getOrNull(tries) ?: return
+        retry?.cancel()
+        retry =
+            scope.launch {
+                delay(wait)
+                // On its own: a send that gets through cancels [retry], and must not cancel itself.
+                scope.launch { push(force = false, tries + 1) }
+            }
     }
 
     private suspend fun send(pages: List<SnapshotPage>): Boolean = sending.withLock { sendPages(pages) }
@@ -218,7 +254,7 @@ class WatchSyncCoordinator(
             list.liveItems
                 // Set aside on the phone for this trip (X.8): not something to look for on the wrist either.
                 // Ids and revs travel as 32-bit numbers; a row beyond that (a crafted backup) is left off.
-                .filter { it.aisle in order && it.unavailableAt == null && it.id <= Int.MAX_VALUE && it.rev <= Int.MAX_VALUE }
+                .filter { it.aisle in order && !list.isUnavailable(it.id) && it.id <= Int.MAX_VALUE && it.rev <= Int.MAX_VALUE }
                 .sortedWith(
                     compareBy(
                         { order.getValue(it.aisle) },

@@ -85,12 +85,18 @@ and retry; `verify.sh` already does.
   relabelled (`relabelUse`), not rescaled. Only "− Serves N +" on something already known scales (`rescaleUse`).
 - **Juice is rounded to whole fruit after the servings, never before.** `Merger.juiceAsFruit` takes the scale, and a
   change of servings on the list goes through `ListRepository.rescaled`, not `ShoppingList.rescaleUse` alone.
+  Lemon and lime juice are always the fresh fruit, never a bottle, even where the recipe says bottled: the catalogue has no such
+  ingredients (`Retired` turns what older lists, edits and backups say of one into the fruit).
 - **A review's "at home" choices are kept by line as well as by row** (`ImportResult.atHomeLines`): Claude's reading gives a
   row another key, and a new row of its starts as an import's would.
 - **"Goes well with" claims only what the list would say.** `GoesWell` says "1 pot does both" from `Display.whole`, the list's
   own pack count, never from a guess: an amount or a pack size that isn't known is only "shares". Nothing of it is stored.
 - **The cooking view's amounts are for show.** "Cooking for N" (`LineScaler`) never writes: not the list, not the
   recipe. A line whose rewrite doesn't read back as exactly the old amount times the factor stays "As written".
+- **"Ready to cook" is a mark on the library entry** (`RecipeNote.readySince`), not a state of the list: finishing a shop, or taking the
+  last unbought thing off after one, sets it on the saved recipes bought for with nothing left to buy, or it is set by hand; only
+  "Mark as cooked", deleting the recipe or an Undo clears it. It adds
+  nothing to the list, the plan or "Most used".
 - **The freezer is not stock.** `FreezerEntry` never touches the list or a review, moves no rev, and outlives its recipe.
 - **Room enums are stored by name**, never ordinal.
 - **An item's amount is the sum of its contributions.** Never store a total.

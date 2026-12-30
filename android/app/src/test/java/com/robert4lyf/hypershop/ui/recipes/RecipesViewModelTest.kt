@@ -156,6 +156,21 @@ class RecipesViewModelTest {
         await(vm.ui) { it.library.singleOrNull()?.onList == false }
     }
 
+    /** In the shop with everything ticked, "make it for more" is still the stepper's: Add to list would buy it all again. */
+    @Test
+    fun aRecipeAllBoughtIsOnTheListUntilTheShopIsFinished() {
+        val c = TestContainer.create()
+        c.add(*CHILLI)
+        val vm = RecipesViewModel(c).shown()
+        val use = runBlocking { c.repository.usesOnList() }.single().useId
+        runBlocking { for (i in c.repository.snapshot().liveItems) c.repository.tick(i.id) }
+        val row = await(vm.ui) { u -> u.uses.singleOrNull()?.progress?.toBuy == 0 && u.library.isNotEmpty() }.library.single()
+        assertTrue(row.onList)
+        vm.setServings(row, row.servings!! * 2)
+        await(vm.ui) { it.uses.single().progress.toBuy > 0 }
+        assertEquals(listOf(use), runBlocking { c.repository.usesOnList() }.map { it.useId })
+    }
+
     @Test
     fun theSizeShoppedForOutlivesTheShopForAFortnight() {
         val now = java.util.concurrent.atomic.AtomicLong(1_763_510_400_000)
@@ -237,6 +252,41 @@ class RecipesViewModelTest {
         vm.addToList(rows.getValue(keys[1]))
         com.robert4lyf.hypershop.testutil.awaitTrue { got.size == 2 }
         assertEquals("Added Stew · 1 to buy", got[1].text)
+        watching.cancel()
+    }
+
+    /** Marked by hand, on its own in the group; the dice leaves it be; Cooked clears it; each with Undo. */
+    @Test
+    fun aRecipeIsMarkedReadyToCookAndCooked() {
+        val c = TestContainer.create()
+        val stew = c.saved("Stew", "2 onions")
+        c.saved("Dal", "200g red lentils")
+        val vm = RecipesViewModel(c).shown()
+        val got = java.util.concurrent.CopyOnWriteArrayList<UiMessage>()
+        val watching = CoroutineScope(Dispatchers.Main).launch { vm.events.collect { got += it } }
+        await(vm.ui) { it.library.size == 2 }
+        vm.markReady(vm.ui.value.library.single { it.key == stew })
+        val ready = await(vm.ui) { it.ready.isNotEmpty() }.ready.single()
+        assertEquals(stew, ready.key)
+        com.robert4lyf.hypershop.testutil.awaitTrue { got.size == 1 }
+        assertEquals("Stew is ready to cook", got[0].text)
+        vm.rollDice()
+        assertTrue(vm.dice.value!!.key != stew)
+        vm.passDice()
+        assertEquals(null, vm.dice.value!!.key)
+        vm.closeDice()
+        vm.markCooked(ready)
+        await(vm.ui) { it.ready.isEmpty() }
+        com.robert4lyf.hypershop.testutil.awaitTrue { got.size == 2 }
+        assertEquals("Cooked Stew", got[1].text)
+        runBlocking { got[1].undo!!() }
+        assertEquals(ready.readySince, await(vm.ui) { it.ready.isNotEmpty() }.ready.single().readySince)
+        // In the cooking view, which says it and undoes it itself.
+        vm.markCooked(ready, say = false)
+        await(vm.ui) { it.ready.isEmpty() }
+        vm.undoCooked(ready)
+        await(vm.ui) { it.ready.isNotEmpty() }
+        assertEquals(2, got.size)
         watching.cancel()
     }
 

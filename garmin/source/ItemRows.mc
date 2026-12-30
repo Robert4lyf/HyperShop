@@ -29,7 +29,9 @@ class ItemRow extends WatchUi.CustomMenuItem {
         return _done;
     }
 
-    function setState(done as Lang.Boolean, sub as Lang.String or Null) as Void {
+    //! The name too: the phone can change an item's amount or swap it while its row is on screen.
+    function setState(label as Lang.String, done as Lang.Boolean, sub as Lang.String or Null) as Void {
+        _label = label;
         _done = done;
         _sub = sub;
     }
@@ -122,18 +124,18 @@ class ItemRow extends WatchUi.CustomMenuItem {
         parts.add(rest);
         return parts;
     }
+}
 
-    //! [s] cut to [room] pixels, with ".." when it had to be.
-    private function fit(dc as Graphics.Dc, s as Lang.String, font as Graphics.FontType, room as Lang.Number) as Lang.String {
-        if (dc.getTextWidthInPixels(s, font) <= room) {
-            return s;
-        }
-        var n = s.length();
-        while (n > 1 && dc.getTextWidthInPixels(s.substring(0, n) + "..", font) > room) {
-            n -= 1;
-        }
-        return s.substring(0, n) + "..";
+//! [s] cut to [room] pixels, with ".." when it had to be.
+function fit(dc as Graphics.Dc, s as Lang.String, font as Graphics.FontType, room as Lang.Number) as Lang.String {
+    if (dc.getTextWidthInPixels(s, font) <= room) {
+        return s;
     }
+    var n = s.length();
+    while (n > 1 && dc.getTextWidthInPixels(s.substring(0, n) + "..", font) > room) {
+        n -= 1;
+    }
+    return s.substring(0, n) + "..";
 }
 
 //! The aisle's name above its rows.
@@ -197,6 +199,7 @@ class HeaderRow extends WatchUi.CustomMenuItem {
 class TextRow extends WatchUi.CustomMenuItem {
 
     private const DIM = 0x8A8A8A;
+    private const MARGIN = 12;
 
     private var _label as Lang.String;
     private var _sub as Lang.String or Null;
@@ -219,11 +222,13 @@ class TextRow extends WatchUi.CustomMenuItem {
         var textH = dc.getFontHeight(font);
         var subH = _sub != null ? dc.getFontHeight(Graphics.FONT_XTINY) : 0;
         var top = (h - textH - subH) / 2;
+        // Centred, so one too long would lose both its ends: "Undo" itself, before a long name.
+        var room = w - 2 * MARGIN;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(w / 2, top, font, _label, Graphics.TEXT_JUSTIFY_CENTER);
+        dc.drawText(w / 2, top, font, fit(dc, _label, font, room), Graphics.TEXT_JUSTIFY_CENTER);
         if (_sub != null) {
             dc.setColor(DIM, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(w / 2, top + textH, Graphics.FONT_XTINY, _sub as Lang.String, Graphics.TEXT_JUSTIFY_CENTER);
+            dc.drawText(w / 2, top + textH, Graphics.FONT_XTINY, fit(dc, _sub as Lang.String, Graphics.FONT_XTINY, room), Graphics.TEXT_JUSTIFY_CENTER);
         }
     }
 }

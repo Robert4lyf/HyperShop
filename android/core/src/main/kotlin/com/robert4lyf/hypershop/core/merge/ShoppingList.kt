@@ -315,16 +315,41 @@ data class ShoppingList(
         ).bumped(setOf(itemId))
     }
 
-    /** Uncovers exactly the contributions of the item's most recent tick. */
+    /** Uncovers exactly the contributions of the item's most recent tick (of those that still cover something). */
     fun untick(itemId: Long): ShoppingList? {
-        val t = ticks.lastOrNull { it.itemId == itemId } ?: return null
-        return copy(
-            ticks = ticks - t,
-            contributions = contributions.map { if (it.coveredBy == t.id) it.copy(coveredBy = null, homeUsed = null) else it },
-        ).bumped(setOf(itemId))
+        val covering = contributionsOf(itemId).mapNotNull { it.coveredBy }.toSet()
+        val t = ticks.lastOrNull { it.itemId == itemId && it.id in covering } ?: return null
+        return undoing(t)
     }
 
-    fun isUnavailable(itemId: Long): Boolean = items[itemId]?.let { it.deletedAt == null && it.unavailableAt != null } == true
+    /**
+     * [t] taken back: what it covered is needed again, but only what the recipes still ask for. Two things a purchase
+     * holds are not: the spare that fewer servings left of it ([rescaleUse]), and the share of a recipe taken off the
+     * list since. That last one stays when nothing else is on the row, or a mistaken tap would take the row away.
+     */
+    private fun undoing(t: Tick): ShoppingList {
+        val asked = contributions.filter { it.coveredBy == t.id && !it.noScale }.map { it.useId to it.recipeLineId }.toSet()
+
+        fun spare(c: Contribution) = c.noScale && c.recipeLineId != null && (c.useId to c.recipeLineId) in asked
+
+        fun takenOff(c: Contribution) = uses[c.useId]?.let { it.kind == UseKind.RECIPE && it.archivedAt != null } == true
+        val wanted = contributionsOf(t.itemId).any { !takenOff(it) }
+        return copy(
+            ticks = ticks - t,
+            contributions =
+                contributions.mapNotNull {
+                    when {
+                        it.coveredBy != t.id -> it
+                        spare(it) || wanted && takenOff(it) -> null
+                        else -> it.copy(coveredBy = null, homeUsed = null)
+                    }
+                },
+        ).bumped(setOf(t.itemId))
+    }
+
+    /** Set aside for this trip. Not once all that is left of it is bought (the rest swiped off): then it is simply bought. */
+    fun isUnavailable(itemId: Long): Boolean =
+        items[itemId]?.let { it.deletedAt == null && it.unavailableAt != null } == true && !isDone(itemId)
 
     /** X.8: "Not available" on this trip, for a live item with something still to buy; null when there is nothing to set aside. */
     fun markUnavailable(
@@ -441,11 +466,7 @@ data class ShoppingList(
         val t =
             ticks.lastOrNull { it.itemId == itemId && it.source == TickSource.WATCH && it.installId == installId }
                 ?: return null to WatchTickResult.NOOP
-        val l =
-            copy(
-                ticks = ticks - t,
-                contributions = contributions.map { if (it.coveredBy == t.id) it.copy(coveredBy = null, homeUsed = null) else it },
-            ).bumped(setOf(itemId))
+        val l = undoing(t)
         return l to if (l.isDone(itemId)) WatchTickResult.STILL_DONE else WatchTickResult.OK
     }
 
@@ -493,8 +514,8 @@ data class ShoppingList(
      * Undo of [removeUse]: the use, its contributions and the ticks that only
      * covered them come back. An item removed with it comes back too, unless its
      * key is live again (re-added since), in which case its contributions join that
-     * item. Ids are never reused, so the old ids are free. Null when the use is
-     * back already.
+     * item; one deleted before the removal comes back deleted, not onto the live row.
+     * Ids are never reused, so the old ids are free. Null when the use is back already.
      */
     fun restoreUse(r: RemovedUse): ShoppingList? {
         if (r.use.id in uses) return null
@@ -503,7 +524,12 @@ data class ShoppingList(
         for (i in r.items) {
             if (i.id in items) continue
             val live = itemByKey(i.mergeKey)
-            if (live != null) redirect[i.id] = live.id else items = items + (i.id to i)
+            if (live != null && i.deletedAt == null) redirect[i.id] = live.id else items = items + (i.id to i)
+        }
+        // Couldn't be found, and bought but for what this use wanted: still not found, now that is back.
+        for (i in r.items) {
+            val now = items[i.id]?.takeIf { i.unavailableAt != null && it.unavailableAt == null && isDone(i.id) } ?: continue
+            items = items + (i.id to now.copy(unavailableAt = i.unavailableAt))
         }
         // A tick that has gone since (an untick) no longer covers anything: what it covered is needed again.
         val tickIds = ticks.map { it.id }.toSet() + r.ticks.map { it.id }
@@ -533,9 +559,28 @@ data class ShoppingList(
      * new amount is still needed only beyond it; fewer than were bought leaves the
      * bought amount at the new one; an ingredient the edit dropped keeps its bought
      * share with no line. A row the removal emptied comes back for its purchase, and
-     * so do the ticks that covered only this use.
+     * so do the ticks that covered only this use. What was added by hand is one standing use over many trips: a
+     * finished trip's milk is not this one's, so what was bought on finished rows stays as it was and counts for nothing.
      */
     fun inheritPurchases(
+        r: RemovedUse,
+        useId: Long,
+    ): ShoppingList {
+        if (uses[useId]?.kind != UseKind.MANUAL) return inheriting(r, useId)
+        val finished = r.items.filter { it.deletedAt != null }.associateBy { it.id }
+        val (past, now) = r.contributions.filter { it.coveredBy != null }.partition { it.itemId in finished }
+        val l = inheriting(r.copy(contributions = now), useId)
+        if (past.isEmpty()) return l
+        val covering = past.map { it.coveredBy }.toSet()
+        val have = l.ticks.map { it.id }.toSet()
+        return l.copy(
+            items = past.map { it.itemId }.filter { it !in l.items }.associateWith { finished.getValue(it) } + l.items,
+            contributions = l.contributions + past.map { it.copy(useId = useId) },
+            ticks = l.ticks + r.ticks.filter { it.id in covering && it.id !in have },
+        )
+    }
+
+    private fun inheriting(
         r: RemovedUse,
         useId: Long,
     ): ShoppingList {
@@ -565,11 +610,30 @@ data class ShoppingList(
                     boughtQty.parts.all { (k, v) -> (target.parts[k] ?: Rational.ZERO) >= v } -> boughtQty
                     else -> target
                 }
+
+            // One ingredient on two lines ("200g butter", "100g butter"): each has the part of a purchase that it has of
+            // the need, so a change of servings later scales what is bought and what is needed of both alike.
+            fun shared(q: QtyBase): List<Pair<Contribution?, QtyBase>> {
+                if (news.size < 2 || q.isPresence || target.isPresence) return listOf(news.firstOrNull() to q)
+                return news.mapIndexed { i, c ->
+                    val part =
+                        q.parts.mapValues { (k, v) ->
+                            val all = target.parts[k] ?: Rational.ZERO
+                            if (all > Rational.ZERO) {
+                                v * (c.qty.parts[k] ?: Rational.ZERO) / all
+                            } else if (i == 0) {
+                                v
+                            } else {
+                                Rational.ZERO
+                            }
+                        }
+                    c to QtyBase(part.filterValues { it > Rational.ZERO })
+                }.filter { (_, part) -> !part.isPresence }
+            }
             // The new shares are still needed only beyond what is kept bought.
-            var remaining = keep
+            val held = shared(keep).associate { (c, q) -> c?.id to q }
             for (c in news) {
-                val left = c.qty.minusClamped(remaining)
-                remaining = remaining.minusClamped(c.qty)
+                val left = c.qty.minusClamped(held[c.id] ?: QtyBase.PRESENCE)
                 contributions =
                     if (left.isPresence) {
                         contributions.filter { it.id != c.id }
@@ -584,6 +648,8 @@ data class ShoppingList(
             for ((oldItemId, cs) in byRow) {
                 val oldItem = oldItems[oldItemId] ?: continue
                 val rowBought = cs.fold(QtyBase.PRESENCE) { a, c -> a + c.qty }
+                // Bought on another trip and more than the new amount: kept as spare, as [rescaleUse] keeps it.
+                val spare = keep != boughtQty && toKeep.isPresence && !rowBought.isPresence
                 val rowKeep =
                     if (keep == boughtQty || toKeep.isPresence || rowBought.isPresence) {
                         rowBought
@@ -595,27 +661,24 @@ data class ShoppingList(
                 // Where the purchase stays: its row if still there or finished; else the live row for the key; else its row back.
                 val row = items[oldItemId] ?: if (oldItem.deletedAt != null) oldItem else (itemByKey(oldItem.mergeKey) ?: oldItem)
                 if (row.id !in items) items = items + (row.id to row)
-                for (t in cs.mapNotNull { carried[it.coveredBy] }.distinctBy { it.id }) {
-                    if (ticks.none { it.id == t.id }) ticks = ticks + t.copy(itemId = row.id)
-                }
-                val coveredBy = cs.first().coveredBy!!.takeIf { id -> ticks.any { it.id == id } } ?: continue
+                // One share, one tick: a second one brought back would cover nothing, and take a tap of its own to undo.
+                val coveredBy = cs.first().coveredBy!!
+                if (ticks.none { it.id == coveredBy }) ticks = ticks + (carried[coveredBy] ?: continue).copy(itemId = row.id)
                 val first = cs.first()
-                contributions = contributions +
-                    Contribution(
-                        nextId++, useId, news.firstOrNull()?.recipeLineId, row.id, rowKeep,
-                        // A bought share with no line in the new recipe is not rescaled: a servings change
-                        // must not put the dropped ingredient back on the list.
-                        noScale = if (news.isEmpty()) true else first.noScale,
-                        createdListRev = rev,
-                        coveredBy = coveredBy, unitHint = news.firstOrNull()?.unitHint ?: first.unitHint,
-                        homeUsed =
-                            cs.mapNotNull { it.homeUsed }.reduceOrNull {
-                                    a,
-                                    b,
-                                ->
-                                a + b
-                            }?.let { it.minusClamped(it.minusClamped(rowKeep)) },
-                    )
+                val home = cs.mapNotNull { it.homeUsed }.reduceOrNull { a, b -> a + b }?.let { it.minusClamped(it.minusClamped(rowKeep)) }
+                val homes = home?.let { h -> shared(h).associate { (c, q) -> c?.id to q } }
+                for ((c, part) in shared(rowKeep)) {
+                    contributions = contributions +
+                        Contribution(
+                            nextId++, useId, c?.recipeLineId, row.id, part,
+                            // A bought share with no line in the new recipe is not rescaled: a servings change
+                            // must not put the dropped ingredient back on the list.
+                            noScale = (c?.noScale ?: true) || spare,
+                            createdListRev = rev,
+                            coveredBy = coveredBy, unitHint = c?.unitHint ?: first.unitHint,
+                            homeUsed = homes?.let { it[c?.id] ?: QtyBase.PRESENCE },
+                        )
+                }
                 touched += row.id
             }
         }
@@ -816,11 +879,13 @@ data class ShoppingList(
         val rest = contributions.filter { it.id !in goneIds }
         val affected = gone.map { it.itemId }.toSet()
         val empty = affected.filter { id -> rest.none { it.itemId == id } }.toSet()
+        val wanted = rest.filter { it.coveredBy == null }.map { it.itemId }.toSet()
+        val aside = (affected - empty - wanted).mapNotNull { id -> items[id]?.unavailableAt?.let { id to it } }.toMap()
         return copy(
             items = items - empty,
             contributions = rest,
             ticks = ticks.filter { it.itemId !in empty },
-        ).bumped(affected - empty) to Withdrawn(gone, empty.mapNotNull { items[it] })
+        ).bumped(affected - empty) to Withdrawn(gone, empty.mapNotNull { items[it] }, aside)
     }
 
     /**
@@ -835,7 +900,7 @@ data class ShoppingList(
         for (i in w.items) {
             if (i.id in l.items) continue
             val live = l.itemByKey(i.mergeKey)
-            if (live != null) redirect[i.id] = live.id else l = l.copy(items = l.items + (i.id to i))
+            if (live != null && i.deletedAt == null) redirect[i.id] = live.id else l = l.copy(items = l.items + (i.id to i))
         }
         val have = l.contributions.map { it.id }.toSet()
         val back =
@@ -848,7 +913,13 @@ data class ShoppingList(
                 }
                 .filter { it.itemId in l.items }
         if (back.isEmpty()) return null
-        return l.copy(contributions = l.contributions + back).bumped(back.map { it.itemId }.toSet())
+        val touched = back.map { it.itemId }.toSet()
+        l = l.copy(contributions = l.contributions + back)
+        for ((id, at) in w.setAside) {
+            val i = l.items[id]?.takeIf { id in touched && it.unavailableAt == null } ?: continue
+            l = l.copy(items = l.items + (id to i.copy(unavailableAt = at)))
+        }
+        return l.bumped(touched)
     }
 
     // ---- manual changes ---------------------------------------------------------
@@ -935,9 +1006,11 @@ data class ShoppingList(
     fun moveAisle(
         itemId: Long,
         aisle: AisleCode,
+        /** Null: last in [aisle]. */
+        position: Int? = null,
     ): ShoppingList {
         val i = items[itemId] ?: return this
-        return copy(items = items + (itemId to i.copy(aisle = aisle, position = nextPosition(aisle)))).bumped(setOf(itemId))
+        return copy(items = items + (itemId to i.copy(aisle = aisle, position = position ?: nextPosition(aisle)))).bumped(setOf(itemId))
     }
 
     /**
@@ -1038,7 +1111,7 @@ data class ShoppingList(
      * A bare number typed for an item counted in one unit means that unit:
      * "3" for "2 cloves garlic" is 3 cloves, not 3 garlic and no cloves.
      */
-    private fun sameCountUnit(
+    fun sameCountUnit(
         current: QtyBase,
         typed: QtyBase,
     ): QtyBase {
@@ -1057,11 +1130,18 @@ data class ShoppingList(
 
     internal fun nextPosition(aisle: AisleCode): Int = (items.values.filter { it.aisle == aisle }.maxOfOrNull { it.position } ?: -1) + 1
 
-    /** One transaction's worth of bookkeeping: listRev + 1, and each touched item's rev + 1. */
+    /**
+     * One transaction's worth of bookkeeping: listRev + 1, and each touched item's rev + 1. One with nothing left to buy is
+     * no longer set aside ("Can't find it"): more of it, wanted later, is to be looked for.
+     */
     internal fun bumped(itemIds: Set<Long>): ShoppingList =
         copy(
             listRev = listRev + 1,
-            items = items.mapValues { (id, i) -> if (id in itemIds) i.copy(rev = i.rev + 1) else i },
+            items =
+                items.mapValues { (id, i) ->
+                    if (id !in itemIds) return@mapValues i
+                    i.copy(rev = i.rev + 1, unavailableAt = i.unavailableAt?.takeUnless { isDone(id) })
+                },
         )
 
     companion object {
@@ -1075,6 +1155,10 @@ enum class WatchTickResult { OK, NOOP, PARTIAL, STILL_DONE }
 data class Withdrawn(
     val contributions: List<Contribution>,
     val items: List<ListItem>,
+    /** Rows that couldn't be found, with when, and are bought but for these: found, until these are back. */
+    val setAside: Map<Long, Long> = emptyMap(),
+    /** When, for what else was written with it; 0 for nothing. */
+    val at: Long = 0,
 )
 
 /** What [ShoppingList.removeUseKeeping] took off the list, for Undo. */

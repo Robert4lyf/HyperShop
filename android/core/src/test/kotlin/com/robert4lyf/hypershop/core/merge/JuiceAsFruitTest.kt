@@ -1,12 +1,15 @@
 package com.robert4lyf.hypershop.core.merge
 
+import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.model.BaseKey
+import com.robert4lyf.hypershop.core.model.QtyBase
+import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
-/** V.2: lemon and lime juice in a recipe go on the list as the fruit, unless the recipe says bottled. */
+/** V.2: lemon and lime juice in a recipe go on the list as the fruit, whatever the recipe says it comes in. */
 class JuiceAsFruitTest {
     private fun row(line: String) = recipe(listOf(line)).lines.single()
 
@@ -81,9 +84,31 @@ class JuiceAsFruitTest {
     }
 
     @Test
-    fun bottledJuiceStaysJuice() {
-        assertEquals("cat:lime_juice", row("2 tbsp bottled lime juice").target.mergeKey)
-        assertEquals("cat:lemon_juice", row("1 tbsp lemon juice (from a bottle)").target.mergeKey)
+    fun soIsLimeJuice() {
+        val lines =
+            mapOf("2 tbsp bottled lime juice" to 1, "1 bottle lime juice" to 9, "2 lime juice" to 2, "lime juice from concentrate" to 1)
+        for ((line, n) in lines) assertEquals(mapOf("cat:lime" to Rational.of(n.toLong())), added(listOf(line)), line)
+    }
+
+    @Test
+    fun lemonJuiceIsAFreshLemonsWhateverTheRecipeSays() {
+        val lines =
+            mapOf(
+                "bottled lemon juice" to 1,
+                "1 tbsp lemon juice (from a bottle)" to 1,
+                "100ml bottled lemon juice" to 3,
+                "2 tbsp lemon juice from concentrate" to 1,
+                "1 tbsp Jif lemon juice" to 1,
+                "1 lemon juice" to 1,
+                "2 lemon juice" to 2,
+                "1 squeeze of bottled lemon juice" to 1,
+                // What a bottle holds, in lemons.
+                "1 bottle lemon juice" to 6,
+                "1 small bottle (100ml) lemon juice" to 3,
+                "2 x 90ml bottles lemon juice" to 4,
+                "2 sachets lemon juice" to 1,
+            )
+        for ((line, n) in lines) assertEquals(mapOf("cat:lemon" to Rational.of(n.toLong())), added(listOf(line)), line)
     }
 
     @Test
@@ -94,5 +119,17 @@ class JuiceAsFruitTest {
         assertEquals(Rational.of(2), l.parsed.quantity)
         // Wedges to serve, no amount: not turned into "1 lemon".
         assertEquals(null, row("lemon wedges, to serve").parsed.quantity)
+    }
+
+    /** "2 tbsp white wine vinegar" swapped for lemon juice on the list is a lemon, and back again is still 2 tbsp. */
+    @Test
+    fun spoonsOnALemonRowReadAsLemons() {
+        val vinegar = merger.target("white wine vinegar")
+        val tbsp = QtyBase.of(Rational.of(2), QtyUnit.TBSP, UnitLocale.UK)
+        val l = ShoppingList().manualAdd(vinegar, tbsp, QtyUnit.TBSP, 1).first
+        val lemon = l.swapItem(l.liveItems.single().id, merger.target("lemon juice"))!!
+        val item = lemon.liveItems.single()
+        assertEquals("1 lemon", Display.row(lemon, item, CatalogLoader.default.byId["lemon"]).main)
+        assertEquals(tbsp, lemon.total(item.id))
     }
 }

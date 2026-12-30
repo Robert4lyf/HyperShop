@@ -112,6 +112,10 @@ class RepositoryTest {
             assertFalse(r.repo.alreadyOnList("https://example.com/r"))
             r.import("2 onions")
             assertTrue(r.repo.alreadyOnList("https://example.com/r"))
+            // A place on the page, and a short link that led to it.
+            assertTrue(r.repo.alreadyOnList("https://example.com/r#recipe"))
+            assertTrue(r.repo.alreadyOnList("https://a.link/x", "https://example.com/r"))
+            assertFalse(r.repo.alreadyOnList("https://example.com/r2", "https://example.com/"))
             assertNull(r.repo.snapshot().itemByKey("cat:salt"))
         }
 

@@ -30,6 +30,8 @@ object PhotoStore {
     suspend fun save(
         context: Context,
         uri: Uri,
+        /** The photos still waiting to be read ([ImportJobs.photosHeld]), however long ago they were taken. */
+        held: suspend () -> Set<String>,
     ): File? =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -45,7 +47,7 @@ object PhotoStore {
                 val upright = fit(decoded, rotation, ClaudeRequest.PHOTO_MAX_EDGE)
                 val out = File(dir(context).apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
                 out.outputStream().use { upright.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
-                prune(context)
+                prune(context, held())
                 out
             }.getOrNull()
         }
@@ -82,9 +84,12 @@ object PhotoStore {
         path?.let { File(it).delete() }
     }
 
-    private fun prune(context: Context) {
+    private fun prune(
+        context: Context,
+        held: Set<String>,
+    ) {
         val cutoff = System.currentTimeMillis() - KEEP_MS
-        dir(context).listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+        dir(context).listFiles()?.filter { it.lastModified() < cutoff && it.name !in held }?.forEach { it.delete() }
     }
 
     /** For tests: [bytes] written as a stored photo. */

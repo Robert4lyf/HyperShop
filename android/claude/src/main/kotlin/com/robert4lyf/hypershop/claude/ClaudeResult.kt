@@ -66,7 +66,10 @@ sealed interface ClaudeResult {
         /** No key set. */
         NO_KEY,
 
-        /** The monthly spend cap or the daily call cap is reached. */
+        /** The monthly spend cap is reached. */
         CAP_REACHED,
+
+        /** The daily call limit is reached: raising the monthly cap would change nothing. */
+        DAILY_CAP_REACHED,
     }
 }

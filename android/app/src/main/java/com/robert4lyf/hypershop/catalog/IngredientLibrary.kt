@@ -6,6 +6,7 @@ import com.robert4lyf.hypershop.core.catalog.CatalogEntry
 import com.robert4lyf.hypershop.core.catalog.CatalogKey
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.catalog.DisplayPolicy
+import com.robert4lyf.hypershop.core.catalog.Retired
 import com.robert4lyf.hypershop.core.merge.Display
 import com.robert4lyf.hypershop.core.model.AisleCode
 import com.robert4lyf.hypershop.core.model.BaseKey
@@ -241,7 +242,7 @@ class IngredientLibrary(
                 return emptyMap()
             }
         return try {
-            withoutSplitNames(json.decodeFromString(ListSerializer(EntryEdit.serializer()), text), base).associateBy { it.id }
+            mended(json.decodeFromString(ListSerializer(EntryEdit.serializer()), text), base).associateBy { it.id }
         } catch (e: SerializationException) {
             // Kept aside rather than overwritten by the next save, so the edits aren't lost without a trace.
             val kept = File(file.parentFile, file.name + ".corrupt")
@@ -293,6 +294,50 @@ class IngredientLibrary(
 
     companion object {
         private const val MAX_SLUG = 60
+
+        /** Edits as an older version could have left them, put right the one way each can be. */
+        fun mended(
+            edits: List<EntryEdit>,
+            base: Catalog = CatalogLoader.default,
+        ): List<EntryEdit> = withoutRings(withoutSplitNames(withoutRetired(edits), base), base)
+
+        /**
+         * An edit of an ingredient the catalogue has retired ([Retired]) goes with it, and one that swaps for it, or uses it
+         * instead, means what is bought now. An edit of that one answers to the words that came with it.
+         */
+        fun withoutRetired(edits: List<EntryEdit>): List<EntryEdit> {
+            val kept = edits.filterNot { it.id in Retired.into }
+            return kept.map { e ->
+                val taken = kept.filter { it.id != e.id }.flatMap { listOf(it.name, it.plural) + it.synonyms }
+                val has = (taken + e.name + e.plural + e.synonyms).map(CatalogKey::of).toSet()
+                e.copy(
+                    synonyms = e.synonyms + Retired.words[e.id].orEmpty().filter { CatalogKey.of(it) !in has },
+                    swaps = e.swaps.map { Retired.into[it] ?: it }.filter { it != e.id }.distinct(),
+                    replaceWith = e.replaceWith?.let { Retired.into[it] ?: it }?.takeIf { it != e.id },
+                )
+            }
+        }
+
+        /**
+         * "Always use instead" that comes round to where it started (three "Always" swaps, before that was caught) names
+         * nothing to use, and no backup takes it. The first of each ring is let go; the rest then end somewhere.
+         */
+        fun withoutRings(
+            edits: List<EntryEdit>,
+            base: Catalog = CatalogLoader.default,
+        ): List<EntryEdit> {
+            val to = edits.associateTo(HashMap()) { it.id to it.replaceWith }
+
+            fun next(id: String): String? = to[id] ?: base.byId[id]?.replaceWith
+            return edits.map { e ->
+                val seen = HashSet<String>()
+                var at: String? = next(e.id)
+                while (at != null && at != e.id && seen.add(at)) at = next(at)
+                if (at != e.id) return@map e
+                to[e.id] = null
+                e.copy(replaceWith = null)
+            }
+        }
 
         /**
          * An edit holds every other word its ingredient had when it was made. One the catalogue has since given an

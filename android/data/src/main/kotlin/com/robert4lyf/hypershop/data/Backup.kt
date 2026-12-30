@@ -285,7 +285,7 @@ object BackupValidator {
         for (d in b.deleted) check(d.id in items, "deleted ${d.id}: item is missing")
         for (d in b.deleted) check(deletedAt[d.id] != null, "deleted ${d.id}: the item is live")
         for (u in b.usage) {
-            check(u.date.length <= 10 && u.model.length <= 100, "usage ${u.date.take(10)}: bad row")
+            check(runCatching { java.time.LocalDate.parse(u.date) }.isSuccess && u.model.length <= 100, "usage ${u.date.take(10)}: bad row")
             check(
                 u.inputTokens >= 0 && u.outputTokens >= 0 && u.cacheWrite >= 0 && u.cacheRead >= 0 && u.calls >= 0,
                 "usage ${u.date.take(10)}: a negative count",

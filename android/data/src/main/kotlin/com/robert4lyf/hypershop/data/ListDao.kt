@@ -135,6 +135,10 @@ interface ListDao {
     @Query("SELECT * FROM Recipe WHERE url = :url ORDER BY importedAt DESC")
     suspend fun recipesByUrl(url: String): List<RecipeEntity>
 
+    /** The addresses recipes came from, each once. */
+    @Query("SELECT DISTINCT url FROM Recipe WHERE url IS NOT NULL")
+    suspend fun recipeUrls(): List<String>
+
     @Query("DELETE FROM Recipe WHERE id = :id")
     suspend fun deleteRecipe(id: Long)
 
@@ -322,10 +326,11 @@ interface ListDao {
         state: String,
     )
 
-    // Not over a DONE job, nor a DISCARDING one: an answer that lands after Cancel must not bring the import back.
+    // Not over a DONE job. A DISCARDING one takes the result and stays so: an answer that lands after Cancel must not
+    // bring the import back, but it has been paid for (and a photo is let go once read), so Undo finds it.
     @Query(
-        "UPDATE ImportJob SET state = :state, resultJson = :resultJson, error = :error " +
-            "WHERE id = :id AND state NOT IN ('DONE', 'DISCARDING')",
+        "UPDATE ImportJob SET state = CASE state WHEN 'DISCARDING' THEN state ELSE :state END, resultJson = :resultJson, " +
+            "error = :error WHERE id = :id AND state != 'DONE'",
     )
     suspend fun finishJob(
         id: Long,
@@ -334,10 +339,13 @@ interface ListDao {
         error: String?,
     )
 
-    /** The worker's finish: lands only while the job is still the worker's (QUEUED or RUNNING); 0 rows otherwise. */
+    /**
+     * The worker's finish: lands only while the job is still the worker's (QUEUED or RUNNING), or was cancelled with
+     * nothing read yet, which it stays; 0 rows otherwise.
+     */
     @Query(
-        "UPDATE ImportJob SET state = :state, resultJson = :resultJson, error = :error " +
-            "WHERE id = :id AND state IN ('QUEUED', 'RUNNING')",
+        "UPDATE ImportJob SET state = CASE state WHEN 'DISCARDING' THEN state ELSE :state END, resultJson = :resultJson, " +
+            "error = :error WHERE id = :id AND (state IN ('QUEUED', 'RUNNING') OR (state = 'DISCARDING' AND resultJson IS NULL))",
     )
     suspend fun finishRunningJob(
         id: Long,
@@ -349,12 +357,22 @@ interface ListDao {
     @Query("SELECT * FROM ImportJob WHERE id = :id")
     suspend fun job(id: Long): ImportJobEntity?
 
-    /** The review screen's edits, kept with the job so leaving and coming back loses nothing. */
-    @Query("UPDATE ImportJob SET resultJson = :resultJson WHERE id = :id AND state != 'DONE'")
+    /**
+     * The review screen's edits, kept with the job so leaving and coming back loses nothing. A DONE one too: start-up is
+     * done with an edit whose app was closed, though Android opens that review again.
+     */
+    @Query("UPDATE ImportJob SET resultJson = :resultJson WHERE id = :id")
     suspend fun updateJobResult(
         id: Long,
         resultJson: String,
     )
+
+    /** The review's edits and Claude's answer can land together: each is laid on what the job holds ([change]), in one piece. */
+    @Transaction
+    suspend fun changeJobResult(
+        id: Long,
+        change: (String?) -> String,
+    ) = updateJobResult(id, change(job(id)?.resultJson))
 
     /** Re-emitted whenever the row changes: the review screen waits on it rather than polling. */
     @Query("SELECT * FROM ImportJob WHERE id = :id")
@@ -362,6 +380,10 @@ interface ListDao {
 
     @Query("SELECT * FROM ImportJob WHERE state = :state ORDER BY createdAt")
     fun observeJobs(state: String): Flow<List<ImportJobEntity>>
+
+    /** By its size alone: a row bigger than the cursor window can't be read, not even to look at its state. */
+    @Query("DELETE FROM ImportJob WHERE length(CAST(resultJson AS BLOB)) > :bytes OR length(CAST(inputRefs AS BLOB)) > :bytes")
+    suspend fun dropJobsOver(bytes: Int)
 
     @Query("DELETE FROM ImportJob WHERE state IN ('DONE', 'FAILED') AND createdAt < :before")
     suspend fun deleteFinishedJobsBefore(before: Long)
@@ -624,6 +646,10 @@ interface ListDao {
 
     @Upsert
     suspend fun putRecipeNote(n: RecipeNoteEntity)
+
+    /** Undo of a finish, or of what was taken off: what it marked ready to cook is not. */
+    @Query("UPDATE RecipeNote SET readySince = NULL WHERE readySince = :stamp")
+    suspend fun clearReadyAt(stamp: Long)
 
     @Insert
     suspend fun insertRecipeNotes(rows: List<RecipeNoteEntity>)

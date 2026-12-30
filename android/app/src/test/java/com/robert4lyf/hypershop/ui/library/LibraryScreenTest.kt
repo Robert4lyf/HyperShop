@@ -1,9 +1,11 @@
 package com.robert4lyf.hypershop.ui.library
 
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -15,11 +17,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.robert4lyf.hypershop.core.catalog.DisplayPolicy
 import com.robert4lyf.hypershop.core.model.AisleCode
 import com.robert4lyf.hypershop.testutil.Shots
+import com.robert4lyf.hypershop.ui.common.FormSheet
 import com.robert4lyf.hypershop.ui.theme.HyperShopTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -87,6 +91,31 @@ class LibraryScreenTest {
         compose.onNodeWithText(copy).assertDoesNotExist()
         query = "zz"
         compose.onNodeWithText(copy).assertExists()
+    }
+
+    /** A sheet with a form asks before it drops what was typed, and only then. */
+    @Test
+    fun aFormLeftByBackAsksFirst() {
+        var closed = 0
+        var dirty by mutableStateOf(false)
+        compose.setContent { HyperShopTheme { FormSheet(dirty, onDismiss = { closed++ }) { Text("form") } } }
+        compose.waitForIdle()
+        dirty = true
+        compose.waitForIdle()
+        Espresso.pressBack()
+        compose.onNodeWithTag("form-keep").performClick()
+        assertEquals(0, closed)
+        // On the screen again: Back had slid it away before it asked.
+        compose.waitForIdle()
+        compose.onNodeWithText("form").assertIsDisplayed()
+        Espresso.pressBack()
+        compose.onNodeWithTag("form-discard").performClick()
+        assertEquals(1, closed)
+        dirty = false
+        compose.waitForIdle()
+        Espresso.pressBack()
+        compose.waitForIdle()
+        assertEquals(2, closed)
     }
 
     @Test

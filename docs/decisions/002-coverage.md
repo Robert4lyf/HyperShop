@@ -18,6 +18,10 @@ curry, but the soup added since needs one more".
   and, when some are covered, "2 already ticked" (`Coverage.isPartial`).
 - **Untick** uncovers exactly the contributions of that item's most recent
   `Tick`.
+  Since 2026-12-30 two things it covered go instead of coming back as needed: the
+  spare that fewer servings left of the purchase (below), and the share of a
+  recipe taken off the list since, unless nothing else is on the row (it stays,
+  so a mistaken tap can be taken back). Undo of the removal brings the share back.
 - Removing or rescaling a use deletes or rescales its contributions, covered or
   not.
   Since 2026-11-23 a servings change that needs less than was bought keeps the

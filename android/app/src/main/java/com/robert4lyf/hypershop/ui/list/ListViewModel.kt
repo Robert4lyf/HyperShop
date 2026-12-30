@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.robert4lyf.hypershop.catalog.EntryEdit
+import com.robert4lyf.hypershop.catalog.SaveResult
 import com.robert4lyf.hypershop.core.catalog.CatalogEntry
 import com.robert4lyf.hypershop.core.catalog.DisplayPolicy
 import com.robert4lyf.hypershop.core.merge.Display
@@ -15,9 +16,11 @@ import com.robert4lyf.hypershop.core.merge.addEach
 import com.robert4lyf.hypershop.core.model.AisleCode
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyBase
+import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.report.WrongReport
+import com.robert4lyf.hypershop.data.Finished
 import com.robert4lyf.hypershop.data.HandAdded
 import com.robert4lyf.hypershop.data.MANUAL_TITLE
 import com.robert4lyf.hypershop.data.Regular
@@ -181,11 +184,13 @@ data class RecipeSection(
     val photo: String? = null,
     /** How many the recipe is on the list for (a recipe's card only). */
     val servings: Int? = null,
+    /** Taken off the list with some of it bought: only what was bought is still here, so there is nothing to edit or remove. */
+    val removed: Boolean = false,
 ) {
     enum class Kind { RECIPE, SHARED, BY_HAND }
 }
 
-/** The shopping list (PLAN §3.5): grouped by aisle in store order, DONE rows sink within their aisle. */
+/** The shopping list (PLAN §3.5): grouped by aisle in store order. What is bought is under one "Bought" at the end. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ListViewModel(
     private val c: AppContainer,
@@ -383,7 +388,12 @@ class ListViewModel(
         val ids = byItem.values.flatten().toSet()
         if (ids.isEmpty()) return Sources(byItem, emptyMap(), emptyMap())
         val links = c.repository.useLinks(list, ids)
-        return Sources(byItem, links.mapValues { it.value.title }, links.mapNotNull { (id, l) -> l.libraryKey?.let { id to it } }.toMap())
+        return Sources(
+            byItem,
+            links.mapValues { it.value.title },
+            links.mapNotNull { (id, l) -> l.libraryKey?.let { id to it } }.toMap(),
+            links.filterValues { it.serves }.keys,
+        )
     }
 
     /** The recipe title for each live item that exactly one use put on the list, when that use is a recipe. */
@@ -400,7 +410,7 @@ class ListViewModel(
     /**
      * The recipe view: a card per recipe in the order they were added, then the
      * items more than one recipe needs (each naming them), then those added by
-     * hand. Within a card, aisles in walking order, ticked rows last.
+     * hand. Within a card, aisles in walking order.
      */
     private fun recipeSections(
         list: ShoppingList,
@@ -409,7 +419,7 @@ class ListViewModel(
         src: Sources,
     ): List<RecipeSection> {
         fun aisleRank(a: AisleCode) = ord.indexOf(a).let { if (it < 0) Int.MAX_VALUE else it }
-        val order = compareBy<Pair<ListRow, Int>>({ it.first.state == TickState.DONE }, { aisleRank(it.first.aisle) }, { it.second })
+        val order = compareBy<Pair<ListRow, Int>>({ aisleRank(it.first.aisle) }, { it.second })
         val recipe = { use: Long -> list.uses[use]?.kind == UseKind.RECIPE }
         val byKey =
             rows.groupBy { (row, _) ->
@@ -437,17 +447,20 @@ class ListViewModel(
                     RecipeSection(key, manual?.let { src.titles[it.id] } ?: MANUAL_TITLE, RecipeSection.Kind.BY_HAND, sorted)
                 }
                 // The card already names the recipe.
-                else ->
+                else -> {
+                    val id = key.removePrefix("use-").toLong()
                     RecipeSection(
                         key,
-                        src.titles[key.removePrefix("use-").toLong()] ?: "Recipe",
+                        src.titles[id] ?: "Recipe",
                         RecipeSection.Kind.RECIPE,
                         sorted.map {
                             it.copy(from = null)
                         },
-                        libraryKey = src.keys[key.removePrefix("use-").toLong()],
-                        servings = list.uses[key.removePrefix("use-").toLong()]?.servings,
+                        libraryKey = src.keys[id],
+                        servings = list.uses[id]?.servings?.takeIf { id in src.serves },
+                        removed = list.uses[id]?.archivedAt != null,
                     )
+                }
             }
         }
     }
@@ -485,11 +498,11 @@ class ListViewModel(
                 ) to item.position
             }
         // X.9: groups keep together in every view (the herbs, the salad), as arranged or in the catalogue's
-        // order; within a group what was arranged first, then the rest as added. Bought rows sink in their group.
+        // order; within a group what was arranged first, then the rest as added. A bought row keeps its place: the
+        // screen shows it under "Bought", and one just ticked must not move from under the finger that may untick it.
         val order =
             compareBy<Pair<ListRow, Int>>(
                 { shelf.groupSort(it.first.aisle, it.first.group, c.catalog.groupRank(it.first.aisle, it.first.group)) },
-                { it.first.state == TickState.DONE },
                 { shelf.itemSort(it.first.slot()) },
                 { it.second },
             )
@@ -508,15 +521,34 @@ class ListViewModel(
     /** After Finish with rows unbought: how many, while the "keep or drop?" prompt is up; null otherwise. */
     val carryOver = MutableStateFlow<Int?>(null)
 
-    /** "Keep them": the prompt goes, the rows stay for the next trip. */
+    /** The finish the prompt is about: its message's few seconds run out behind the question. */
+    private var asked: Pair<Finished, UiMessage>? = null
+
+    /** "Keep them": the prompt goes, the rows stay for the next trip. Finish can be undone from here, however long it took. */
     fun keepLeftovers() {
         carryOver.value = null
+        asked?.let { (_, said) -> messages.trySend(said) }
+        asked = null
     }
 
-    /** "Remove them": everything left (all unbought after a finish) goes, with the clear's Undo. */
+    /**
+     * "Remove them": what the finish left goes, and nothing put on the list since (the question waits, however long).
+     * One message, one Undo, for that and the finish.
+     */
     fun dropLeftovers() {
         carryOver.value = null
-        clearAll()
+        val finished = asked?.first ?: return
+        asked = null
+        viewModelScope.launch {
+            val (gone, ready) = c.repository.takeOffLeft(finished)
+            val rows = gone?.contributions.orEmpty().distinctBy { it.itemId }.size
+            messages.send(
+                UiMessage(finishedText(finished.removed, "$rows taken off", ready), undo = {
+                    gone?.let { c.repository.undoRemoveUnbought(it) }
+                    c.repository.undoFinish(finished)
+                }),
+            )
+        }
     }
 
     init {
@@ -531,8 +563,14 @@ class ListViewModel(
     /** The round tick: tick, or untick a DONE row. */
     fun toggle(row: ListRow) = toggle(row.id)
 
-    /** Tick, or untick a DONE item (the item sheet's button too). No snackbar: tapping again is the undo. */
+    /** Tick, or untick a DONE item. No snackbar: tapping again is the undo. */
     fun toggle(id: Long) = viewModelScope.launch { c.repository.toggle(id) }
+
+    /** The sheet's button: what it said when it was tapped, not the other way about because the watch ticked it meanwhile. */
+    fun setBought(
+        id: Long,
+        bought: Boolean,
+    ) = viewModelScope.launch { c.repository.setBought(id, bought) }
 
     /** "Can't find it" on the item's sheet: set aside for this trip, back on the next, with Undo. The sheet closes. */
     fun cantFind(
@@ -615,8 +653,7 @@ class ListViewModel(
         id: Long,
         name: String,
     ) = viewModelScope.launch {
-        openJob?.cancel()
-        _sheet.value = null
+        closeItem()
         val stamp = c.repository.softDelete(id)
         messages.send(UiMessage("Deleted $name", undo = { c.repository.undoDelete(stamp) }))
     }
@@ -637,18 +674,32 @@ class ListViewModel(
             }
         }
 
+    /** "Shopping finished: 43 bought · 1 to buy · 3 recipes ready to cook". */
+    private fun finishedText(
+        bought: Int,
+        rest: String?,
+        ready: Int,
+    ): String {
+        val recipes = (if (ready == 1) "1 recipe ready to cook" else "$ready recipes ready to cook").takeIf { ready > 0 }
+        return "Shopping finished: " + listOfNotNull("$bought bought", rest, recipes).joinToString(" · ")
+    }
+
     private suspend fun finishOnce() {
         // Counted inside the write: a tick still on its way to the screen is included.
         val finished = c.repository.finish()
         val n = finished.removed
         // Nothing was ticked: nothing finished, and no message to take the place of one that can still be undone.
         if (n == 0) return
-        val left = c.repository.snapshot().liveItems.size
+        val left = finished.left
         // Step Q: what Finish did, in plain words: the bought things recorded, the rest still on the list.
-        val text = if (left > 0) "Shopping finished: $n bought · $left to buy" else "Shopping finished: $n bought"
-        messages.send(UiMessage(text, undo = { c.repository.undoFinish(finished) }))
+        val text = finishedText(n, "$left to buy".takeIf { left > 0 }, finished.ready)
+        val said = UiMessage(text, undo = { c.repository.undoFinish(finished) })
+        messages.send(said)
         // Missing 3: what was not bought is asked about once, rather than carried over unnoticed.
-        if (left > 0) carryOver.value = left
+        if (left > 0) {
+            asked = finished to said
+            carryOver.value = left
+        }
     }
 
     /** Plain text contains only outstanding shopping, grouped in the selected store's aisle order. */
@@ -687,7 +738,12 @@ class ListViewModel(
             yield()
             // Read, not the list on screen: a tap right after a tick would otherwise show the sheet as still open.
             val list = c.repository.snapshot()
-            val item = list.items[id] ?: return@launch
+            val item = list.items[id]?.takeIf { it.deletedAt == null }
+            if (item == null) {
+                // Deleted or finished since (a sheet asked for again after a restart): there is nothing to show.
+                if (savedState.get<Long>("openItem") == id) savedState["openItem"] = null
+                return@launch
+            }
             val entry = item.catalogId?.let { c.catalog.byId[it] }
             val units = lastUnits ?: c.settings.units.first()
             val produce = item.aisle == AisleCode.PRODUCE
@@ -736,7 +792,7 @@ class ListViewModel(
                     list.isDone(id),
                     listOfNotNull(row.main, row.sub).joinToString(" · "),
                     // Step AC: the amount bought by, never empty for an item that has one; the rest said in words.
-                    ItemEdit.text(ItemEdit.buyBy(list.total(id)).first),
+                    ItemEdit.text(ItemEdit.buyBy(Display.shown(list.total(id))).first),
                     entry?.group,
                     AisleCode.entries.associateWith { c.catalog.groupsIn(it) },
                     revision = item.rev,
@@ -750,7 +806,7 @@ class ListViewModel(
                         } ?: packSize?.let { "Usual pack saved; no purchase suggestion is possible in a different measure." },
                     byHand = byUse.keys.all { list.uses[it]?.kind == com.robert4lyf.hypershop.core.merge.UseKind.MANUAL },
                     amountRest =
-                        ItemEdit.buyBy(list.total(id)).second.parts.mapNotNull { (k, v) ->
+                        ItemEdit.buyBy(Display.shown(list.total(id))).second.parts.mapNotNull { (k, v) ->
                             Display.amount(QtyBase(mapOf(k to v)), units, produce, hint, entry?.gramsPerCup, entry?.displayPolicy)
                         }.joinToString(" + ").ifEmpty { null },
                     explanation = itemExplanation(list, id, item.onHand),
@@ -782,7 +838,7 @@ class ListViewModel(
     /**
      * "Swap for": the item becomes [to] (merging into it if it's on the list).
      * [always] also sets "always use instead" on the ingredient in the library,
-     * so later recipes ask for [to] straight away.
+     * so later recipes ask for [to] straight away. [to] is taken as it is, whatever it is itself "always" swapped for.
      */
     fun swapItem(
         id: Long,
@@ -791,15 +847,21 @@ class ListViewModel(
     ) = viewModelScope.launch {
         val item = lastList.items[id] ?: c.repository.snapshot().items[id] ?: return@launch
         val from = item.catalogId?.let { c.catalog.byId[it] }
-        val name = c.repository.swapItem(id, to) ?: return@launch
+        val name = c.repository.swapItem(id, to, follow = false) ?: return@launch
         closeSheetOf(id)
         val target = c.catalog.lookup(to)
+        var kept = false
         if (always && from != null && target != null) {
-            c.library.save(EntryEdit.of(from).copy(replaceWith = target.id))
+            // The newest wish wins: an older one leading from the new ingredient back to this one would make a ring,
+            // which no backup takes.
+            if (c.catalog.replacementsLead(target.id, from.id)) {
+                c.library.save(EntryEdit.of(target).copy(replaceWith = null), typed = false)
+            }
+            kept = c.library.save(EntryEdit.of(from).copy(replaceWith = target.id), typed = false) is SaveResult.Saved
             c.repository.rekeyIfCatalogChanged()
         }
         val was = from?.name ?: item.displayName
-        messages.send(UiMessage(if (always) "Swapped $was for $name, from now on" else "Swapped $was for $name"))
+        messages.send(UiMessage(if (kept) "Swapped $was for $name, from now on" else "Swapped $was for $name"))
     }
 
     fun closeItem() {
@@ -835,7 +897,7 @@ class ListViewModel(
     ): Boolean {
         if (_sheet.value?.saving == true) return false
         val typed = ch.amount?.let { com.robert4lyf.hypershop.core.parse.QuantityInput.parse(it) ?: return false }
-        val pack = ch.pack?.takeIf { it.isNotBlank() }?.let { com.robert4lyf.hypershop.core.parse.QuantityInput.parse(it) ?: return false }
+        val pack = ch.pack?.takeIf { it.isNotBlank() }?.let { ItemEdit.pack(it) ?: return false }
         val opened = _sheet.value?.takeIf { it.id == id }
         _sheet.update { it?.copy(saving = true, saveError = null) }
         viewModelScope.launch {
@@ -851,12 +913,17 @@ class ListViewModel(
                 }
                 val list = c.repository.snapshot()
                 val before = list.items[id] ?: error("This item is no longer on the list")
+                // "2 x 250 g" of mince is 500 g, not two packs.
+                val asks = typed?.let { c.sizedAmount(ch.amount, ch.name ?: before.displayName) ?: it }
                 // Step AC: the form edits the amount bought by; the item's other kind of amount (a recipe's 200 g beside
-                // "2") is kept as it is unless the new amount is in that unit.
+                // "2") is kept as it is unless the new amount is in that unit. A bare number is of what it is counted in:
+                // "3" over 2 tins and 200 g is 3 tins, not 3 more things beside them.
                 val total =
-                    typed?.let { t ->
-                        val rest = ItemEdit.buyBy(list.total(id)).second
-                        QtyBase(t.parts + rest.parts.filterKeys { it !in t.parts })
+                    asks?.let { t ->
+                        val had = list.total(id)
+                        val (part, rest) = ItemEdit.buyBy(Display.shown(had))
+                        val read = list.sameCountUnit(part, t)
+                        Display.unshown(QtyBase(read.parts + rest.parts.filterKeys { it !in read.parts }), had)
                     }
                 // Step AB: a hand-added item moved to another aisle (its name unchanged) is remembered without asking.
                 val remember = opened?.byHand == true && ch.aisle != null && ch.aisle != before.aisle && ch.name == null
@@ -901,7 +968,7 @@ class ListViewModel(
                     messages.send(
                         UiMessage(
                             "Moved to ${to.displayName}. HyperShop will remember.",
-                            undo = { c.repository.undoRememberedMove(id, before.aisle, before.mergeKey, previous) },
+                            undo = { c.repository.undoRememberedMove(id, before.aisle, before.mergeKey, previous, before.position) },
                         ),
                     )
                 } else {
@@ -950,14 +1017,29 @@ class ListViewModel(
     }
 
     /** The amount typed before the name, as typed ("200 g", "1 1/2"), or null when there was none. */
-    private fun amountOf(p: ParsedIngredient): String? =
-        if (p.quantity == null) null else listOfNotNull(p.quantityText ?: p.quantity.toString(), p.unit?.serial).joinToString(" ")
+    private fun amountOf(p: ParsedIngredient): String? {
+        if (p.quantity == null) return null
+        // "1 loaf": counted in a word the app has no unit for, so the number alone. "fl_oz" is no way to say it.
+        val unit = p.unit?.takeIf { it != QtyUnit.OTHER }?.serial?.replace('_', ' ')
+        return listOfNotNull(p.quantityText ?: p.quantity.toString(), unit).joinToString(" ")
+    }
 
     /** A suggestion tapped: the amount typed in front of it stays, so "2 oni" + "onion" adds "2 onions". */
     fun addSuggested(
         typed: String,
         suggestion: String,
-    ) = addTyped(listOfNotNull(amountOf(c.ruleParser.parse(typed.trim())), suggestion).joinToString(" "))
+    ) = addTyped(withAmount(typed.trim(), suggestion))
+
+    /** What was typed with its name made [suggestion]: "1 loaf bre" is "1 loaf bread", "half a cucum" half a cucumber. */
+    private fun withAmount(
+        typed: String,
+        suggestion: String,
+    ): String {
+        val p = c.ruleParser.parse(typed)
+        val amount = amountOf(p) ?: return suggestion
+        val named = p.name.isNotBlank() && typed.endsWith(p.name, ignoreCase = true)
+        return if (named) typed.dropLast(p.name.length) + suggestion else "$amount $suggestion"
+    }
 
     /**
      * Enter in the field. Typed items are rule-parsed (no Claude) and skip
@@ -1058,21 +1140,24 @@ class ListViewModel(
 
     /**
      * A typed line read as a recipe's would be on its way to the list: "lime juice" is limes (V.2), whoever
-     * typed it, unless it says it comes in a bottle. Typed here, a pint is a British one (568 ml).
+     * typed it. Typed here, a pint is a British one (568 ml).
      */
-    private fun typed(line: String) = c.repository.merger.juiceAsFruit(c.ruleParser.parse(line), UnitLocale.UK)
+    private fun typed(line: String) = c.repository.merger.let { it.juiceAsFruit(it.oneCountUnit(c.ruleParser.parse(line)), UnitLocale.UK) }
+
+    /** What [p] asks to buy, as a recipe's line would: "1 bag potatoes" is a bag of them, not one potato. */
+    private fun asked(p: ParsedIngredient) = c.repository.merger.let { it.bought(p, it.catalogEntry(p.name), UnitLocale.UK) }
 
     private suspend fun addLine(line: String): HandAdded? {
         val p = typed(line)
         if (p.name.isBlank()) return null
-        return c.repository.addByHand(p.name, p.shopBase(UnitLocale.UK), p.shopUnit)
+        return c.repository.addByHand(p.name, asked(p), p.shopUnit)
     }
 
     /** "Add 1 more" tapped: the typed amount (or one more) goes on as a manual contribution. */
     private suspend fun addMore(line: String) {
         val parsed = typed(line)
         // As a typed add would: grams over spoons, the top of a range; one more when no amount was typed.
-        val amount = parsed.shopBase(UnitLocale.UK)
+        val amount = asked(parsed)
         val q = if (parsed.quantity == null || amount.isPresence) QtyBase.of(Rational.ONE, null, UnitLocale.UK) else amount
         val added = c.repository.addByHand(parsed.name, q, parsed.shopUnit.takeIf { parsed.quantity != null })
         flash(setOf(added.itemId))
@@ -1138,6 +1223,8 @@ private class Sources(
     val titles: Map<Long, String>,
     /** Every recipe use's library key. */
     val keys: Map<Long, String>,
+    /** The uses whose recipe says how many it serves. */
+    val serves: Set<Long> = emptySet(),
 )
 
 private const val SHARED = "shared"
@@ -1185,11 +1272,11 @@ internal fun itemExplanation(
     id: Long,
     onHand: QtyBase?,
 ): String {
-    val bought = ItemEdit.text(list.purchased(id))
+    val bought = ItemEdit.text(Display.shown(list.purchased(id)))
     val home = onHand?.let(ItemEdit::text).orEmpty()
     if (bought.isBlank() && home.isBlank()) return ""
     return listOf(
-        "Needed" to ItemEdit.text(list.total(id)),
+        "Needed" to ItemEdit.text(Display.shown(list.total(id))),
         "At home" to home,
         "Bought" to bought,
     ).filter { it.second.isNotBlank() }.joinToString(" · ") { "${it.first} ${it.second}" }

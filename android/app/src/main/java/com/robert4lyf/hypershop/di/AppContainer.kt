@@ -295,7 +295,9 @@ class AppContainer(
     ): Long? {
         // A share that opens the app lands before start-up has finished: it waits, never writes into a restore.
         awaitReady()
-        val input = SharedText.parse(text, subject)
+        // Another app's words: a title that long is none, and is kept with the import.
+        val title = subject?.trim()?.take(MAX_SUBJECT)?.takeIf { it.isNotEmpty() }
+        val input = SharedText.parse(text, title)
         val id =
             if (input != null) {
                 importJobs.enqueue(input)
@@ -305,7 +307,6 @@ class AppContainer(
                     offer(ShareOutcome.NoLink(synchronized(waitingShares) { ++shareSeq }))
                     return null
                 }
-                val title = subject?.trim()?.takeIf { it.isNotEmpty() }
                 val parsed = importer.fromLines(lines, title, allowClaude = false, model = settings.model.first())
                 importJobs.enqueueReady(ImportInput("", title), parsed)
             }
@@ -329,8 +330,10 @@ class AppContainer(
     )
 
     suspend fun usageHistory(): List<UsageRecord> =
-        db.dao().usage().map {
-            UsageRecord(LocalDate.parse(it.date), it.model, Usage(it.inputTokens, it.outputTokens, it.cacheWrite, it.cacheRead), it.calls)
+        db.dao().usage().mapNotNull {
+            // A row that names no day (a damaged backup, restored before they were checked) must not lock Settings.
+            val day = runCatching { LocalDate.parse(it.date) }.getOrNull() ?: return@mapNotNull null
+            UsageRecord(day, it.model, Usage(it.inputTokens, it.outputTokens, it.cacheWrite, it.cacheRead), it.calls)
         }
 
     /**
@@ -380,6 +383,7 @@ class AppContainer(
             }
             repository.checkEpoch(marker)
             repository.rekeyIfCatalogChanged()
+            importJobs.dropUnreadable()
             // Only now: an interrupted restore is resolved, so the photos it brought are named by the database
             // (or are not needed); and before Ready, so no restore (whose Undo needs the old photos) has started.
             runCatching {
@@ -425,6 +429,8 @@ class AppContainer(
     }
 
     companion object {
+        const val MAX_SUBJECT = 500
+
         /** Finished and failed jobs are purged after this. */
         private const val JOB_KEEP_MS = 7 * 24 * 60 * 60 * 1000L
     }

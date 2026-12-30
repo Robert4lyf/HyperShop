@@ -104,6 +104,30 @@ class ListViewModelTest {
         await(vm.ui) { names(it) == listOf("dill", "basil", "mint", "carrot", "lemon") }
     }
 
+    /** A tick moves nothing: the order shown is the order saved, and a move past something bought is seen. */
+    @Test
+    fun arrangingWithSomethingBoughtSavesTheOrderShown() {
+        val c = TestContainer.create()
+        c.add("2 onions", "4 potatoes", "3 carrots")
+        val vm = tracked(ListViewModel(c))
+
+        fun names(u: ListUi) = u.aisles.single().second.map { it.name }
+        var ui = await(vm.ui) { it.loaded && it.aisles.isNotEmpty() }
+        runBlocking { c.repository.toggle(ui.row("onion").id) }
+        ui = await(vm.ui) { it.row("onion").state == TickState.DONE }
+        assertEquals("ticked, and still where it was", listOf("onion", "potato", "carrot"), names(ui))
+        vm.arrange(true)
+        ui = await(vm.ui) { it.arranging }
+        assertEquals(listOf("onion", "potato", "carrot"), names(ui))
+        vm.moveItemToEnd(ui.row("potato"), top = false)
+        ui = await(vm.ui) { names(it) == listOf("onion", "carrot", "potato") }
+        vm.moveItem(ui.row("carrot"), -1)
+        await(vm.ui) { names(it) == listOf("carrot", "onion", "potato") }
+        vm.arrange(false)
+        ui = await(vm.ui) { !it.arranging }
+        assertEquals(listOf("carrot", "onion", "potato"), names(ui))
+    }
+
     @Test
     fun byRecipeGivesEachRecipeACardThenSharedThenByHand() {
         val c = TestContainer.create()
@@ -135,7 +159,7 @@ class ListViewModelTest {
     }
 
     @Test
-    fun groupedByAisleInStoreOrderAndDoneSinks() {
+    fun groupedByAisleInStoreOrderAndATickMovesNothing() {
         val c = TestContainer.create()
         c.add("2 onions", "1 carrot", "500g beef mince", "1 tsp ground cumin")
         val vm = tracked(ListViewModel(c))
@@ -147,7 +171,8 @@ class ListViewModelTest {
         assertEquals("Weeknight chilli", ui.row("onion").from)
         vm.toggle(ui.row("onion"))
         ui = await(vm.ui) { it.row("onion").state == TickState.DONE }
-        assertEquals(listOf("carrot", "onion"), ui.aisles.first().second.map { it.name })
+        // Under the finger that may untick it, until the screen puts it under "Bought".
+        assertEquals(listOf("onion", "carrot"), ui.aisles.first().second.map { it.name })
         assertEquals(3, ui.left)
     }
 
@@ -268,14 +293,15 @@ class ListViewModelTest {
     }
 
     @Test
-    fun limeJuiceTypedInIsLimesUnlessItSaysBottled() {
+    fun lemonAndLimeJuiceTypedInAreTheFruitBottledOrNot() {
         val c = TestContainer.create()
         val vm = tracked(ListViewModel(c))
         await(vm.ui) { it.isEmpty }
         vm.addTyped("4 tbsp lime juice")
         assertEquals("2 limes", await(vm.ui) { it.aisles.isNotEmpty() }.row("lime").main)
         vm.addTyped("bottled lemon juice")
-        await(vm.ui) { u -> u.aisles.flatMap { it.second }.size == 2 }
+        assertEquals("1 lemon", await(vm.ui) { u -> u.aisles.flatMap { it.second }.size == 2 }.row("lemon").main)
+        assertTrue(vm.suggestions("lemon j").isEmpty() && vm.suggestions("lime j").isEmpty())
     }
 
     @Test
@@ -650,5 +676,16 @@ class ListViewModelTest {
         val walked = listOf(AisleCode.DAIRY_EGGS, AisleCode.PRODUCE)
         val second = await(vm.ui) { it.activeStore == 2L && it.aisles.map { a -> a.first } == walked }
         assertEquals(walked, second.aisles.map { it.first })
+    }
+
+    /** Two millilitres more than the label's "2.27 l" made a second bottle. */
+    @Test
+    fun fourPintsOfMilkAreOneBottle() {
+        val c = TestContainer.create()
+        c.add("4 pints milk")
+        val vm = tracked(ListViewModel(c))
+        assertEquals("1 bottle milk", await(vm.ui) { it.loaded && it.aisles.isNotEmpty() }.row("milk").main)
+        c.add("4 pints milk")
+        await(vm.ui) { it.row("milk").main == "2 bottles milk" }
     }
 }

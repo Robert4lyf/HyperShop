@@ -26,6 +26,17 @@ class RationalTest {
         assertEquals(Rational.ZERO, Rational.of(0, 7))
     }
 
+    /** Multiplied out they are past a Long; what the two have in common is taken out first. */
+    @Test
+    fun fractionsWithLargeDenominatorsStayExact() {
+        val d = 6_000_000_000L
+        assertEquals(Rational.of(1, d / 2), Rational.of(1, d) + Rational.of(1, d))
+        assertEquals(Rational.of(1, d), Rational.of(3, d) - Rational.of(2, d))
+        assertEquals(Rational.ONE, Rational.of(d, 7) * Rational.of(7, d))
+        assertEquals(Rational.of(7), Rational.of(7, d) / Rational.of(1, d))
+        assertTrue(Rational.of(4_000_000_001, d / 2) > Rational.of(2_999_999_999, d / 2))
+    }
+
     @Test
     fun fromDoublePicksCookeryFractions() {
         assertEquals(Rational.of(1, 3), Rational.fromDouble(0.3333333))
@@ -69,6 +80,10 @@ class UnitsTest {
         assertEquals(Rational.of(250), QtyUnit.CUP.baseFactor(UnitLocale.METRIC))
         assertEquals(Rational.of(568), QtyUnit.PINT.baseFactor(UnitLocale.UK))
         assertEquals(Rational.of(473), QtyUnit.PINT.baseFactor(UnitLocale.US))
+        // A recipe in grams with a pint in it is British.
+        assertEquals(Rational.of(568), QtyUnit.PINT.baseFactor(UnitLocale.METRIC))
+        // One with a quart in it isn't.
+        assertEquals(Rational.of(946), QtyUnit.QUART.baseFactor(UnitLocale.METRIC))
         assertNull(QtyUnit.CLOVE.baseFactor(UnitLocale.US))
     }
 

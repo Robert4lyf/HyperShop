@@ -152,7 +152,8 @@ class SettingsViewModel(
             val text =
                 time?.let {
                     "Last manual backup: ${java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()} · " +
-                        "${parts.getOrNull(1) ?: "0"} photos included · ${parts.getOrNull(2) ?: "0"} missing"
+                        "${(parts.getOrNull(1) ?: "0").let { if (it == "1") "1 photo" else "$it photos" }} included · " +
+                        "${parts.getOrNull(2) ?: "0"} missing"
                 }
             copy(backupHealth = text)
         }

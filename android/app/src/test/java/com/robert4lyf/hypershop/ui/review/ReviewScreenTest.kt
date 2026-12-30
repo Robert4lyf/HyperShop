@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.robert4lyf.hypershop.core.model.AisleCode
@@ -104,9 +105,59 @@ class ReviewScreenTest {
 
     private val events = mutableListOf<String>()
 
+    /** An ingredient typed goes with the recipe, though its own Add wasn't tapped; one that can't be read stays, and stops it. */
+    @Test
+    fun whatIsTypedInTheFieldGoesWithTheRecipe() {
+        show(SAMPLE_REVIEW.copy(aisles = SAMPLE_REVIEW.aisles.map { (a, rows) -> a to rows.map { it.copy(inStock = true) } }))
+        compose.onNodeWithTag("add").assertIsNotEnabled()
+        compose.onNode(hasScrollAction()).performScrollToNode(androidx.compose.ui.test.hasTestTag("add-line"))
+        compose.onNodeWithTag("add-line").performTextInput("250g")
+        compose.onNodeWithTag("add").assertIsEnabled().performClick()
+        assertEquals(listOf("line 250g"), events)
+        compose.onNodeWithTag("add-line").assertTextContains("250g")
+        events.clear()
+        compose.onNodeWithTag("add-line").performTextReplacement("1 garlic bread")
+        compose.onNodeWithTag("add").performClick()
+        assertEquals(listOf("line 1 garlic bread", "add"), events)
+        compose.waitForIdle()
+        compose.onNodeWithTag("add").assertIsNotEnabled()
+    }
+
+    /** Left with an ingredient typed: it goes with the recipe that waits, by "Review later" or Back. */
+    @Test
+    fun whatIsTypedGoesWithARecipeLeftForLater() {
+        show()
+        for (leave in listOf({ compose.onNodeWithTag("later").performClick() }, { Espresso.pressBack() })) {
+            compose.onNode(hasScrollAction()).performScrollToNode(androidx.compose.ui.test.hasTestTag("add-line"))
+            compose.onNodeWithTag("add-line").performTextReplacement("1 swede")
+            compose.waitForIdle()
+            leave()
+            compose.waitForIdle()
+            assertEquals(listOf("line 1 swede", "later true"), events)
+            events.clear()
+        }
+        compose.onNodeWithTag("later").performClick()
+        assertEquals(listOf("later false"), events)
+    }
+
+    /** An edit has nowhere to wait: Back and Cancel say that something typed would go. */
+    @Test
+    fun leavingAnEditSaysSomethingWasTyped() {
+        show(later = false)
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(androidx.compose.ui.test.hasTestTag("add-line"))
+        compose.onNodeWithTag("add-line").performTextInput("1 swede")
+        compose.waitForIdle()
+        Espresso.pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(listOf("cancel false", "cancel true", "cancel true"), events)
+    }
+
     private fun show(
         ui: ReviewUi = SAMPLE_REVIEW,
         dark: Boolean = false,
+        later: Boolean = true,
     ) = compose.setContent {
         HyperShopTheme(dark = dark, dynamicColor = false) {
             ReviewScreen(
@@ -115,13 +166,18 @@ class ReviewScreenTest {
                 onRow = { events += "row $it" },
                 onServings = { events += "servings $it" },
                 onAdd = { events += "add" },
-                onCancel = { events += "cancel" },
+                onCancel = { typed -> events += "cancel $typed" },
                 onRetryClaude = { events += "retry" },
                 onAisleInStock = { events += "aisle $it" },
                 onClearInStock = { events += "clear" },
                 onSaveForLater = { events += "save only" },
-                onLater = { events += "later" },
-                edits = ReviewEdits(onChoose = { events += "choose $it" }, onSetAmount = { id, t -> events += "amount $id $t" }),
+                onLater = { typed: Boolean -> events += "later $typed" }.takeIf { later },
+                edits =
+                    ReviewEdits(
+                        onChoose = { events += "choose $it" },
+                        onSetAmount = { id, t -> events += "amount $id $t" },
+                        onAddLine = { t -> (t != "250g").also { events += "line $t" } },
+                    ),
             )
         }
     }
@@ -184,7 +240,7 @@ class ReviewScreenTest {
         compose.onNodeWithText("Serves 4").fetchSemanticsNode()
         // No help paragraphs.
         compose.onNodeWithTag("edit-hint").assertDoesNotExist()
-        assertEquals(listOf("add", "save only", "cancel", "retry"), events)
+        assertEquals(listOf("add", "save only", "cancel false", "retry"), events)
     }
 
     @Test
