@@ -119,15 +119,16 @@ class UseActions(
 
     /** "Edit" on "Added by hand": its items as lines on the review screen; saving puts them back by hand. */
     private suspend fun editByHand(use: UseSummary) {
-        val raw = c.repository.manualLines(use.useId)?.takeIf { it.isNotEmpty() } ?: return
+        val lines = c.repository.handLines(use.useId).ifEmpty { return }
+        val raw = lines.map { it.raw }
         val result =
             ImportResult(
                 url = null,
                 title = use.title,
                 servings = null,
-                locale = UnitLocale.METRIC,
+                locale = UnitLocale.UK,
                 method = ImportResult.BY_HAND,
-                lines = c.ruleParser.parseLines(raw),
+                lines = lines,
                 rawLines = raw,
                 preTick = false,
                 editsUse = use.useId,

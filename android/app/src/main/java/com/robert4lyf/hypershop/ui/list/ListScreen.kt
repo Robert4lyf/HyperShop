@@ -1011,7 +1011,7 @@ private fun RecipeTitle(
         } else {
             CountPill(said, content)
         }
-        if (section.kind != RecipeSection.Kind.SHARED) {
+        if (section.kind != RecipeSection.Kind.SHARED && !section.removed) {
             // The recipe's own actions, here on its card (cut 1 of the review): the Recipes tab is the recipe book.
             var menu by remember { mutableStateOf(false) }
             var renaming by rememberSaveable { mutableStateOf(false) }

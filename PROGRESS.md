@@ -1271,3 +1271,21 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - Search finds a renamed recipe by its new name. Choosing the side of "A or B" that is always at home starts it there.
   - At larger text both sides of "A or B" can be read (one had no width left), and the summary no longer runs down the side.
   - Check: `EditsKeptTest`, `ReviewLargeTextTest`
+- [x] [hunt-12] The shopping list.
+  - Edit on "Added by hand" read its amounts back from their words: a pint of milk bought was partly to buy again, and of
+    "2 onions" and "200 g" one was lost. Each amount goes to the review exactly as it is on the list.
+  - A suggestion tapped for "1 loaf bre" added "other bread", and for "16 fl oz" an item called "fl oz …". What was typed
+    stands, with the name completed.
+  - "Mark bought" on a sheet the watch had ticked under it unticked the item. It does what it says.
+  - Undo of a recipe taken off added a row deleted before that to one asked for since.
+  - "3" typed over 2 tins and 200 g made it 3 more things beside the tins. It is 3 tins.
+  - The card of a recipe taken off with some of it bought has no menu: nothing on it worked.
+  - "Reset to default" didn't bring back the aisle: the library kept it as an "always" too, and no longer does.
+  - Bought in two goes and then edited, an item took two taps to untick.
+  - The widget has the list's units, says "All bought" where it said the list was empty, and leaves out what couldn't be found.
+  - An ingredient of yours deleted while always at home stays so by its name (Settings showed "user_…").
+  - A recipe that gives no servings isn't "Serves 1", and a knob of ginger isn't "1 other" on its sheet.
+  - A deleted item's sheet came back after a restart. "Can't find it" outlives an Edit, and goes once the rest is bought.
+  - Finish can be undone after its question is answered; Undo after "Remove" takes back both.
+  - Left: an Edit counts what was bought up to the new amount, so more bought than that isn't remembered as spare.
+  - Check: `ListStandsTest`, `WidgetSaysTest`, `RestoreUseTest`, `TickingTest`

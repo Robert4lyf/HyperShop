@@ -380,6 +380,22 @@ object Display {
         return QtyBase(q.parts - OTHER) + QtyBase(mapOf(BaseKey.ITEMS.encode() to other))
     }
 
+    /**
+     * An amount given as [shown] shows it, as it is stored for an item that [had] this: "4" over 2 and a knob is 3 and
+     * the knob, so what is bought of either stays bought.
+     */
+    fun unshown(
+        q: QtyBase,
+        had: QtyBase,
+    ): QtyBase {
+        val items = BaseKey.ITEMS.encode()
+        val count = q.parts[items] ?: return q
+        val other = had.parts[OTHER] ?: return q
+        val kept = if (items !in had.parts || count < other) count else other
+        val rest = QtyBase(mapOf(items to count - kept)).takeIf { count > kept } ?: QtyBase.PRESENCE
+        return QtyBase(q.parts - items + (OTHER to kept)) + rest
+    }
+
     private val OTHER = BaseKey(Dimension.COUNT, QtyUnit.OTHER).encode()
 
     private fun Rational.coerceAtLeastOne() = if (this < Rational.ONE) Rational.ONE else this

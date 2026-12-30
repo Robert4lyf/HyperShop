@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.robert4lyf.hypershop.core.catalog.Catalog
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.merge.ApplyResult
+import com.robert4lyf.hypershop.core.merge.Contribution
 import com.robert4lyf.hypershop.core.merge.Display
 import com.robert4lyf.hypershop.core.merge.GoesWell
 import com.robert4lyf.hypershop.core.merge.LineStatus
@@ -23,6 +24,8 @@ import com.robert4lyf.hypershop.core.merge.UseState
 import com.robert4lyf.hypershop.core.merge.WatchTickResult
 import com.robert4lyf.hypershop.core.merge.Withdrawn
 import com.robert4lyf.hypershop.core.model.AisleCode
+import com.robert4lyf.hypershop.core.model.BaseKey
+import com.robert4lyf.hypershop.core.model.Dimension
 import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyBase
@@ -130,6 +133,8 @@ data class UseLink(
     val url: String?,
     /** Its recipe's library entry ([LibraryRecipe.key]), for the recipe's photo. */
     val libraryKey: String? = null,
+    /** The recipe says how many it serves (or you did): only then is there a number to show, or to scale by. */
+    val serves: Boolean = false,
 )
 
 /**
@@ -400,6 +405,9 @@ class ListRepository(
         aisle: AisleCode,
     ) = dao.putOverride(CategoryOverrideEntity(mergeKey, aisle.name, "USER"))
 
+    /** The ingredient's own aisle stands again. */
+    suspend fun dropOverride(mergeKey: String) = dao.deleteOverride(mergeKey)
+
     /** Adds one Claude call to today's usage row, atomically. */
     suspend fun recordUsage(
         date: String,
@@ -613,6 +621,7 @@ class ListRepository(
                 r?.title ?: if (u?.kind == UseKind.MANUAL) manual else "Recipe",
                 r?.url,
                 r?.let { it.libraryKey ?: it.url ?: "r:${it.id}" },
+                serves = r?.servingsOriginal != null,
             )
         }
     }
@@ -1165,25 +1174,64 @@ class ListRepository(
             )
         }
 
-    /**
-     * "Edit" on "Added by hand": its items as lines to review ("500 g mince"), in
-     * list order, or null when [useId] isn't the hand-added use.
-     */
+    /** "Show ingredients" on "Added by hand": its items in words ("500 g mince"), in list order; null when [useId] isn't that use. */
     suspend fun manualLines(useId: Long): List<String>? =
         db.withTransaction {
-            val l = load()
-            val use = l.uses[useId]?.takeIf { it.kind == UseKind.MANUAL } ?: return@withTransaction null
-            l.contributions
-                .filter { it.useId == use.id }
-                .groupBy { it.itemId }
-                .mapNotNull { (itemId, cs) -> l.items[itemId]?.takeIf { it.deletedAt == null }?.let { it to cs } }
-                .sortedBy { (item, _) -> item.position }
-                .map { (item, cs) ->
-                    val total = cs.map { it.qty }.reduce { a, b -> a + b }
-                    val produce = item.aisle == AisleCode.PRODUCE
-                    listOfNotNull(Display.amount(total, produce = produce, hint = cs.last().unitHint), item.displayName).joinToString(" ")
-                }
+            handItems(load(), useId)?.map { (item, cs) ->
+                val total = cs.map { it.qty }.reduce { a, b -> a + b }
+                val produce = item.aisle == AisleCode.PRODUCE
+                listOfNotNull(Display.amount(total, produce = produce, hint = cs.last().unitHint), item.displayName).joinToString(" ")
+            }
         }
+
+    /**
+     * "Edit" on "Added by hand": a line per item and kind of amount, each the amount exactly as it is on the list. Read
+     * back from [manualLines]' words, a pint of milk was 570 ml, and "2 + 200 g" of onions was two onions.
+     */
+    suspend fun handLines(useId: Long): List<ParsedIngredient> =
+        db.withTransaction {
+            handItems(load(), useId).orEmpty()
+                .flatMap { (item, cs) -> handLines(item, cs) }
+                .mapIndexed { i, p -> p.copy(sourceLine = i) }
+        }
+
+    private fun handLines(
+        item: ListItem,
+        cs: List<Contribution>,
+    ): List<ParsedIngredient> {
+        val parts = cs.map { it.qty }.reduce { a, b -> a + b }.parts.filterValues { it > Rational.ZERO }
+        if (parts.isEmpty()) return listOf(ParsedIngredient(raw = item.displayName, name = item.displayName))
+        return parts.map { (k, v) ->
+            val key = BaseKey.decode(k)
+            // In the unit it was typed in ("2 lb"), when that is a weight or a volume; a count's unit is part of what it is.
+            val typed = cs.last { k in it.qty.parts }.unitHint?.takeIf { it.dimension == key.dimension && key.dimension != Dimension.COUNT }
+            val unit =
+                when (key.dimension) {
+                    Dimension.MASS -> typed ?: QtyUnit.G
+                    Dimension.VOLUME -> typed ?: QtyUnit.ML
+                    Dimension.COUNT -> key.countUnit
+                }
+            val said = Display.amount(QtyBase(mapOf(k to v)), produce = item.aisle == AisleCode.PRODUCE, hint = unit)
+            ParsedIngredient(
+                raw = listOfNotNull(said, item.displayName).joinToString(" "),
+                name = item.displayName,
+                quantity = v / (typed?.baseFactor(UnitLocale.UK) ?: Rational.ONE),
+                unit = unit,
+            )
+        }
+    }
+
+    /** What the hand-added use [useId] has on the list, in list order; null when it isn't that use. */
+    private fun handItems(
+        l: ShoppingList,
+        useId: Long,
+    ): List<Pair<ListItem, List<Contribution>>>? {
+        if (l.uses[useId]?.kind != UseKind.MANUAL) return null
+        return l.contributionsOfUse(useId)
+            .groupBy { it.itemId }
+            .mapNotNull { (itemId, cs) -> l.items[itemId]?.takeIf { it.deletedAt == null }?.let { it to cs } }
+            .sortedBy { (item, _) -> item.position }
+    }
 
     /** The list a review shows against: without [replacing], the use an edit replaces. */
     private fun without(
@@ -1240,7 +1288,7 @@ class ListRepository(
             val (base, replaced) = replacing?.takeIf { it in old.uses }?.let { old.removeUseKeeping(it) } ?: (old to null)
             when (val r = merger.apply(base, preview, clock(), kind)) {
                 is ApplyResult.Applied -> {
-                    persist(old, replaced?.let { r.list.inheritPurchases(it, r.useId) } ?: r.list)
+                    persist(old, stillSetAside(old, replaced?.let { r.list.inheritPurchases(it, r.useId) } ?: r.list))
                     jobId?.let { dao.setJobState(it, "DONE") }
                     if (manual) {
                         // The review's stored copy was only there to be reviewed.
@@ -1260,6 +1308,15 @@ class ListRepository(
                 }
                 ApplyResult.Stale -> r
             }
+        }
+
+    /** An edit takes its rows off and puts them back: what couldn't be found on this trip still can't. */
+    private fun stillSetAside(
+        old: ShoppingList,
+        next: ShoppingList,
+    ): ShoppingList =
+        old.liveItems.filter { old.isUnavailable(it.id) }.fold(next) { l, was ->
+            l.itemByKey(was.mergeKey)?.let { l.markUnavailable(it.id, was.unavailableAt!!) } ?: l
         }
 
     /**
@@ -1440,6 +1497,19 @@ class ListRepository(
     // ---- ticking and manual changes (5.2b, 5.2c) -----------------------------------------
 
     suspend fun tick(itemId: Long): Boolean = write { l -> l.tick(itemId, clock(), TickSource.PHONE)?.let { it to true } } ?: false
+
+    /** The sheet's button: bought or not, as it said when it was tapped, whatever the watch did meanwhile. */
+    suspend fun setBought(
+        itemId: Long,
+        bought: Boolean,
+    ): Boolean =
+        write { l ->
+            when {
+                bought -> l.tick(itemId, clock(), TickSource.PHONE)
+                l.isDone(itemId) -> l.untick(itemId)
+                else -> null
+            }?.let { it to true }
+        } ?: false
 
     suspend fun untick(itemId: Long): Boolean = write { l -> l.untick(itemId)?.let { it to true } } ?: false
 
@@ -1792,8 +1862,9 @@ class ListRepository(
      * Run when the catalogue version changed. Overrides you set win over seeded ones.
      * One snapshot of the catalogue throughout: an ingredient edit saved meanwhile
      * swaps the live one, and Meta must name the version the list was re-keyed with.
+     * [deleted]: ingredients of yours that have just gone from it, id to name.
      */
-    suspend fun rekeyIfCatalogChanged(): Boolean =
+    suspend fun rekeyIfCatalogChanged(deleted: Map<String, String> = emptyMap()): Boolean =
         db.withTransaction {
             val snap = catalog.copy()
             val meta = dao.meta()!!
@@ -1804,19 +1875,27 @@ class ListRepository(
             // densities) even when its key doesn't.
             persist(old, recounted(r.list, snap).catalogueChanged())
             val overrides = dao.overrides().associateBy { it.key }
-            val named = r.renamed + namedSince(snap) - r.renamed.values
+            val named = r.renamed + namedSince(snap, deleted) - r.renamed.values
             // On the list or not: a choice made for an ingredient waits for the next time it is wanted.
             for ((from, to) in named) {
                 val o = overrides[from] ?: continue
                 val existing = overrides[to]
-                if (existing == null || (existing.source != "USER" && o.source == "USER")) dao.putOverride(o.copy(key = to))
+                if (!yoursIntoAnother(from, to) && (existing == null || (existing.source != "USER" && o.source == "USER"))) {
+                    dao.putOverride(
+                        o.copy(key = to),
+                    )
+                }
                 dao.deleteOverride(from)
             }
             val staples = dao.staples().associateBy { it.key }
             for ((from, to) in named) {
                 val st = staples[from] ?: continue
                 val existing = staples[to]
-                if (existing == null || (existing.source != "USER" && st.source == "USER")) dao.putStaple(st.copy(key = to))
+                if (!yoursIntoAnother(from, to) && (existing == null || (existing.source != "USER" && st.source == "USER"))) {
+                    dao.putStaple(
+                        st.copy(key = to),
+                    )
+                }
                 dao.deleteStaple(from)
             }
             for ((from, to) in named) {
@@ -1834,12 +1913,16 @@ class ListRepository(
      * What is always at home, in Buy again, or has an aisle, a shelf place or a usual pack of its own, under a name the
      * catalogue had no ingredient for and now does (or under an ingredient of yours since deleted): old key → new. The list's own rows are [Rekey]'s; these need not be on it.
      */
-    private suspend fun namedSince(snap: Catalog): Map<String, String> {
+    private suspend fun namedSince(
+        snap: Catalog,
+        deleted: Map<String, String>,
+    ): Map<String, String> {
         val normaliser = Normaliser(snap)
         val kept = dao.regulars().map { it.mergeKey to it.displayName } + dao.tripKeys().map { it.mergeKey to it.displayName }
         val gone =
             kept.filter { (k, _) -> k.startsWith("cat:") && snap.byId[k.removePrefix("cat:")] == null }
-                .associate { (k, name) -> k to normaliser.mergeKey(name) }
+                .associate { (k, name) -> k to normaliser.mergeKey(name) } +
+                deleted.filterKeys { snap.byId[it] == null }.map { (id, name) -> "cat:$id" to normaliser.mergeKey(name) }
         val since =
             (
                 dao.staples().map { it.key } + kept.map { it.first } + dao.overrides().map { it.key } +
@@ -1849,6 +1932,15 @@ class ListRepository(
                 .mapNotNull { k -> normaliser.entry(k.removePrefix("name:"))?.let { k to it.mergeKey } }
         return gone + since
     }
+
+    /**
+     * Your own "dried spaghetti", deleted, is the catalogue's spaghetti again. That yours was always at home, or had an
+     * aisle of its own, isn't said of that one for you: it would be left off lists unasked.
+     */
+    private fun yoursIntoAnother(
+        from: String,
+        to: String,
+    ) = from.startsWith("cat:user_") && to.startsWith("cat:")
 
     /**
      * What is still to buy, counted as an import would count it now ([Merger.bought]): "1 carton passata" already on the

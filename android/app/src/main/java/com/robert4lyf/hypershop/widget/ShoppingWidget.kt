@@ -77,21 +77,32 @@ class ShoppingWidget : AppWidgetProvider() {
             val ids = manager.getAppWidgetIds(ComponentName(context, ShoppingWidget::class.java))
             if (ids.isEmpty()) return
             val list = c.repository.snapshot()
-            // Step AC: the first things in walking order (aisles, then their groups as arranged), as on the list.
-            val rows = c.repository.inWalkingOrder(list.liveItems.filter { !list.isDone(it.id) }, c.settings.activeStore.first())
+            val units = c.settings.units.first()
+            // Step AC: the first things in walking order (aisles, then their groups as arranged), as on the list. What
+            // couldn't be found is not to buy on this trip.
+            val open = list.liveItems.filter { !list.isDone(it.id) && !list.isUnavailable(it.id) }
+            val rows = c.repository.inWalkingOrder(open, c.settings.activeStore.first())
+            val aside = list.liveItems.count { list.isUnavailable(it.id) }
+            val nothingLeft = if (aside > 0) "Nothing left to buy · $aside not found" else "All bought"
             val text =
-                if (rows.isEmpty()) {
+                if (list.liveItems.isEmpty()) {
                     "Your list is empty. Tap Add item to start."
+                } else if (rows.isEmpty()) {
+                    "$nothingLeft\nTap to open the list"
                 } else {
                     rows.take(4).joinToString("\n") { item ->
-                        Display.row(list, item, item.catalogId?.let { c.catalog.byId[it] }).main
+                        Display.row(list, item, item.catalogId?.let { c.catalog.byId[it] }, units).main
                     } + if (rows.size > 4) "\n+ ${rows.size - 4} more · tap to open the list" else "\nTap to open the list"
                 }
             val views = RemoteViews(context.packageName, R.layout.shopping_widget)
             views.setTextViewText(R.id.widget_items, text)
             views.setContentDescription(
                 R.id.widget_items,
-                if (rows.isEmpty()) "Shopping list is empty. Open HyperShop" else "Open the shopping list, ${rows.size} to buy",
+                when {
+                    list.liveItems.isEmpty() -> "Shopping list is empty. Open HyperShop"
+                    rows.isEmpty() -> "Open the shopping list. $nothingLeft"
+                    else -> "Open the shopping list, ${rows.size} to buy"
+                },
             )
             // Two actions, two intents: the preview opens the list as it is, Add item opens the Add field.
             val taps = intents(context)

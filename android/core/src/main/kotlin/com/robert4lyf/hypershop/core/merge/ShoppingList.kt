@@ -315,16 +315,19 @@ data class ShoppingList(
         ).bumped(setOf(itemId))
     }
 
-    /** Uncovers exactly the contributions of the item's most recent tick. */
+    /** Uncovers exactly the contributions of the item's most recent tick (of those that still cover something). */
     fun untick(itemId: Long): ShoppingList? {
-        val t = ticks.lastOrNull { it.itemId == itemId } ?: return null
+        val covering = contributionsOf(itemId).mapNotNull { it.coveredBy }.toSet()
+        val t = ticks.lastOrNull { it.itemId == itemId && it.id in covering } ?: return null
         return copy(
             ticks = ticks - t,
             contributions = contributions.map { if (it.coveredBy == t.id) it.copy(coveredBy = null, homeUsed = null) else it },
         ).bumped(setOf(itemId))
     }
 
-    fun isUnavailable(itemId: Long): Boolean = items[itemId]?.let { it.deletedAt == null && it.unavailableAt != null } == true
+    /** Set aside for this trip. Not once all that is left of it is bought (the rest swiped off): then it is simply bought. */
+    fun isUnavailable(itemId: Long): Boolean =
+        items[itemId]?.let { it.deletedAt == null && it.unavailableAt != null } == true && !isDone(itemId)
 
     /** X.8: "Not available" on this trip, for a live item with something still to buy; null when there is nothing to set aside. */
     fun markUnavailable(
@@ -493,8 +496,8 @@ data class ShoppingList(
      * Undo of [removeUse]: the use, its contributions and the ticks that only
      * covered them come back. An item removed with it comes back too, unless its
      * key is live again (re-added since), in which case its contributions join that
-     * item. Ids are never reused, so the old ids are free. Null when the use is
-     * back already.
+     * item; one deleted before the removal comes back deleted, not onto the live row.
+     * Ids are never reused, so the old ids are free. Null when the use is back already.
      */
     fun restoreUse(r: RemovedUse): ShoppingList? {
         if (r.use.id in uses) return null
@@ -503,7 +506,7 @@ data class ShoppingList(
         for (i in r.items) {
             if (i.id in items) continue
             val live = itemByKey(i.mergeKey)
-            if (live != null) redirect[i.id] = live.id else items = items + (i.id to i)
+            if (live != null && i.deletedAt == null) redirect[i.id] = live.id else items = items + (i.id to i)
         }
         // A tick that has gone since (an untick) no longer covers anything: what it covered is needed again.
         val tickIds = ticks.map { it.id }.toSet() + r.ticks.map { it.id }
@@ -595,10 +598,9 @@ data class ShoppingList(
                 // Where the purchase stays: its row if still there or finished; else the live row for the key; else its row back.
                 val row = items[oldItemId] ?: if (oldItem.deletedAt != null) oldItem else (itemByKey(oldItem.mergeKey) ?: oldItem)
                 if (row.id !in items) items = items + (row.id to row)
-                for (t in cs.mapNotNull { carried[it.coveredBy] }.distinctBy { it.id }) {
-                    if (ticks.none { it.id == t.id }) ticks = ticks + t.copy(itemId = row.id)
-                }
-                val coveredBy = cs.first().coveredBy!!.takeIf { id -> ticks.any { it.id == id } } ?: continue
+                // One share, one tick: a second one brought back would cover nothing, and take a tap of its own to undo.
+                val coveredBy = cs.first().coveredBy!!
+                if (ticks.none { it.id == coveredBy }) ticks = ticks + (carried[coveredBy] ?: continue).copy(itemId = row.id)
                 val first = cs.first()
                 contributions = contributions +
                     Contribution(
@@ -835,7 +837,7 @@ data class ShoppingList(
         for (i in w.items) {
             if (i.id in l.items) continue
             val live = l.itemByKey(i.mergeKey)
-            if (live != null) redirect[i.id] = live.id else l = l.copy(items = l.items + (i.id to i))
+            if (live != null && i.deletedAt == null) redirect[i.id] = live.id else l = l.copy(items = l.items + (i.id to i))
         }
         val have = l.contributions.map { it.id }.toSet()
         val back =
@@ -1038,7 +1040,7 @@ data class ShoppingList(
      * A bare number typed for an item counted in one unit means that unit:
      * "3" for "2 cloves garlic" is 3 cloves, not 3 garlic and no cloves.
      */
-    private fun sameCountUnit(
+    fun sameCountUnit(
         current: QtyBase,
         typed: QtyBase,
     ): QtyBase {
