@@ -181,15 +181,17 @@ class Merger(
         scale: Rational,
     ): Rational? = if (p.noScale) null else juiceAsFruit(p, locale, scale).takeIf { it !== p }?.quantity?.times(scale)
 
+    /** [follow] false: [name] itself, though another is "always" used instead (it was asked for by name, to swap to). */
     fun target(
         name: String,
         claudeAisle: com.robert4lyf.hypershop.core.model.AisleCode? = null,
         overrides: Map<String, com.robert4lyf.hypershop.core.model.AisleCode> = emptyMap(),
         raw: String = name,
+        follow: Boolean = true,
     ): NewItem {
         val found = normaliser.entry(name)
         // "Always use instead" (ingredient library): the line goes straight to the replacement.
-        found?.replaceWith?.let { catalog.byId[it] }?.let { r ->
+        found?.replaceWith?.takeIf { follow }?.let { catalog.byId[it] }?.let { r ->
             return NewItem(r.mergeKey, r.id, normaliser.normName(r.name), r.name, categoriser.aisle(r.name, overrides, claudeAisle).first)
         }
         val entry = found

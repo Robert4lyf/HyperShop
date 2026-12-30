@@ -50,8 +50,9 @@ build size to the job summary, compiles the tests for the device, and uploads
 - Storage: one value may take 32 KB, so the snapshot is stored as the aisles
   (`sa`) plus the items 48 to a key (`si0`, `si1`, …), each tagged with its
   listRev; see "Watch rules › Storage" in `docs/garmin-protocol.md`.
-- A snapshot that only changes ticks updates the rows in place; one that
-  adds or drops items rebuilds the list (the menu has no focus getter).
+- A snapshot with the same items in the same aisles updates the rows in
+  place, names and "N left" too; one that adds, drops or moves items, or puts
+  the aisles in another order, rebuilds the list (the menu has no focus getter).
 - Link retries: an unanswered hello backs off and is sent again (cached list
   or not), and a hello goes out whenever `phoneConnected` turns true. On the
   phone, `WatchLink.retry()` restarts the Connect IQ SDK after a failure or

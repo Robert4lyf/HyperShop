@@ -29,7 +29,9 @@ class ItemRow extends WatchUi.CustomMenuItem {
         return _done;
     }
 
-    function setState(done as Lang.Boolean, sub as Lang.String or Null) as Void {
+    //! The name too: the phone can change an item's amount or swap it while its row is on screen.
+    function setState(label as Lang.String, done as Lang.Boolean, sub as Lang.String or Null) as Void {
+        _label = label;
         _done = done;
         _sub = sub;
     }

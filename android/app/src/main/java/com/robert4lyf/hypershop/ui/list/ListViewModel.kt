@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.robert4lyf.hypershop.catalog.EntryEdit
+import com.robert4lyf.hypershop.catalog.SaveResult
 import com.robert4lyf.hypershop.core.catalog.CatalogEntry
 import com.robert4lyf.hypershop.core.catalog.DisplayPolicy
 import com.robert4lyf.hypershop.core.merge.Display
@@ -782,7 +783,7 @@ class ListViewModel(
     /**
      * "Swap for": the item becomes [to] (merging into it if it's on the list).
      * [always] also sets "always use instead" on the ingredient in the library,
-     * so later recipes ask for [to] straight away.
+     * so later recipes ask for [to] straight away. [to] is taken as it is, whatever it is itself "always" swapped for.
      */
     fun swapItem(
         id: Long,
@@ -791,15 +792,21 @@ class ListViewModel(
     ) = viewModelScope.launch {
         val item = lastList.items[id] ?: c.repository.snapshot().items[id] ?: return@launch
         val from = item.catalogId?.let { c.catalog.byId[it] }
-        val name = c.repository.swapItem(id, to) ?: return@launch
+        val name = c.repository.swapItem(id, to, follow = false) ?: return@launch
         closeSheetOf(id)
         val target = c.catalog.lookup(to)
+        var kept = false
         if (always && from != null && target != null) {
-            c.library.save(EntryEdit.of(from).copy(replaceWith = target.id))
+            // The newest wish wins: an older one leading from the new ingredient back to this one would make a ring,
+            // which no backup takes.
+            if (c.catalog.replacementsLead(target.id, from.id)) {
+                c.library.save(EntryEdit.of(target).copy(replaceWith = null), typed = false)
+            }
+            kept = c.library.save(EntryEdit.of(from).copy(replaceWith = target.id), typed = false) is SaveResult.Saved
             c.repository.rekeyIfCatalogChanged()
         }
         val was = from?.name ?: item.displayName
-        messages.send(UiMessage(if (always) "Swapped $was for $name, from now on" else "Swapped $was for $name"))
+        messages.send(UiMessage(if (kept) "Swapped $was for $name, from now on" else "Swapped $was for $name"))
     }
 
     fun closeItem() {

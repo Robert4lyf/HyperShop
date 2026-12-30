@@ -54,6 +54,16 @@ data class ShelfOrder(
 
     fun itemSort(s: Slot): Long = ranks[itemKey(s.aisle, s.group, s.mergeKey)]?.toLong() ?: UNRANKED
 
+    /** The same order with [to] standing wherever [from] does, and [from] left where it was. Null when nothing changed. */
+    fun copied(
+        from: String,
+        to: String,
+    ): ShelfOrder? {
+        val next = ranks.toMutableMap()
+        for ((k, r) in ranks) if (k.startsWith("i:") && k.endsWith(":$from")) next.putIfAbsent(k.removeSuffix(":$from") + ":$to", r)
+        return ShelfOrder(next).takeIf { next.size != ranks.size }
+    }
+
     /** The same order with every rank of [from] (an item key, in any aisle and group) now under [to]. Null when nothing changed. */
     fun renamed(
         from: String,
@@ -153,5 +163,10 @@ data class ShelfOrder(
             group: String?,
             mergeKey: String,
         ): String = "i:${aisle.name}:${group.orEmpty()}:$mergeKey"
+
+        /** The item an [itemKey] is for; null for a group's key. A merge key has a colon of its own ("name:zorblax"). */
+        fun mergeKeyIn(rankKey: String): String? = MERGE_KEY.find(rankKey)?.value?.takeIf { rankKey.startsWith("i:") }
+
+        private val MERGE_KEY = Regex("(?:cat|name):.*$")
     }
 }

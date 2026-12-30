@@ -14,8 +14,9 @@ using Toybox.WatchUi;
 // Start, walk, Start. Settings is pushed from the last row; Back from the list
 // leaves the app. Only a message ("Sync with phone") is pushed on top.
 //
-// The menu has no focus getter, so a snapshot that only changes ticks updates
-// the rows in place; one that adds or drops items rebuilds the list.
+// The menu has no focus getter, so a snapshot with the same items in the same
+// aisles updates the rows in place, names and counts too; one that adds, drops
+// or moves items, or puts the aisles in another order, rebuilds the list.
 //
 class Screens {
 
@@ -33,10 +34,14 @@ class Screens {
 
     private var _screen as Screen = LIST;
     private var _menu as WatchUi.Menu2 or Null = null;
-    //! The item ids and aisles the open list was built with, to tell a tick
-    //! from a change of items when a snapshot arrives.
+    //! The item ids, each one's aisle, the aisles and their codes the open list was
+    //! built with, to tell a tick from a change of items when a snapshot arrives.
     private var _builtItems as Lang.Array<Lang.Number> = [] as Lang.Array<Lang.Number>;
+    private var _builtWhere as Lang.Array<Lang.Number> = [] as Lang.Array<Lang.Number>;
     private var _builtAisles as Lang.Array<Lang.Number> = [] as Lang.Array<Lang.Number>;
+    private var _builtCodes as Lang.Array<Lang.String> = [] as Lang.Array<Lang.String>;
+    //! Each built aisle's heading, or null where it has none (all of it ticked).
+    private var _headers as Lang.Array<HeaderRow or Null> = [] as Lang.Array<HeaderRow or Null>;
     private var _lastPress as Lang.Number = -DEBOUNCE_MS;
     //! The item ticked last, for the "Undo" row.
     private var _lastTicked as Lang.Number = -1;
@@ -50,6 +55,7 @@ class Screens {
         }
         vibrate = !(stored instanceof Lang.Boolean) || (stored as Lang.Boolean);
         link.setOnChange(method(:onSyncChanged));
+        link.setOnMinute(method(:onMinute));
     }
 
     function initialView() as [WatchUi.Views, WatchUi.InputDelegates] {
@@ -71,13 +77,17 @@ class Screens {
         var focus = -1;
         var firstOpen = -1;
         _builtItems = [] as Lang.Array<Lang.Number>;
+        _builtWhere = [] as Lang.Array<Lang.Number>;
         _builtAisles = [] as Lang.Array<Lang.Number>;
+        _builtCodes = [] as Lang.Array<Lang.String>;
+        _headers = [] as Lang.Array<HeaderRow or Null>;
         var done = [] as Lang.Array<Lang.Array>;
         for (var a = 0; a < sync.aisles.size(); a++) {
             if (!showAisle(a, view)) {
                 continue;
             }
             _builtAisles.add(a);
+            _builtCodes.add(sync.aisles[a][0] as Lang.String);
             var open = [] as Lang.Array<Lang.Array>;
             for (var i = 0; i < sync.items.size(); i++) {
                 var item = sync.items[i];
@@ -92,14 +102,18 @@ class Screens {
             }
             var c = counts(a, view);
             if (open.size() == 0 && c[2] == 0) {
+                _headers.add(null);
                 continue;
             }
-            menu.addItem(new HeaderRow("a" + a, sync.aisles[a][1] as Lang.String, aisleSub(a, view)));
+            var header = new HeaderRow("a" + a, sync.aisles[a][1] as Lang.String, aisleSub(a, view));
+            _headers.add(header);
+            menu.addItem(header);
             rows += 1;
             for (var i = 0; i < open.size(); i++) {
                 var id = open[i][0] as Lang.Number;
                 menu.addItem(new ItemRow(id, open[i][1] as Lang.String, itemSub(open[i]), false));
                 _builtItems.add(id);
+                _builtWhere.add(a);
                 if (firstOpen < 0) {
                     firstOpen = rows;
                 }
@@ -120,6 +134,7 @@ class Screens {
                 var id = done[i][0] as Lang.Number;
                 menu.addItem(new ItemRow(id, done[i][1] as Lang.String, itemSub(done[i]), true));
                 _builtItems.add(id);
+                _builtWhere.add(done[i][3] as Lang.Number);
                 if (focusId != null && id == focusId) {
                     focus = rows;
                 }
@@ -263,6 +278,7 @@ class Screens {
         } else if (id == :undo && _lastTicked >= 0) {
             var undone = _lastTicked;
             var ticked = link.sync.view().get(undone) == true;
+            link.sync.notice = null;
             if (ticked && !link.toggle(undone)) {
                 return;
             }
@@ -289,6 +305,8 @@ class Screens {
         var wasDone = item.isDone();
         // The item to get after this one, before the tick moves it.
         var next = nextOpen(id);
+        // What the last tick was told says nothing about this one.
+        link.sync.notice = null;
         if (!link.toggle(id)) {
             WatchUi.pushView(
                 new MessageView(text(link.sync.outboxFull() ? Rez.Strings.SyncWithPhone : Rez.Strings.NoticeChanged)),
@@ -386,14 +404,18 @@ class Screens {
         }
         var view = link.sync.view();
         if (!sameItems(view)) {
-            // Items came or went: there is no place worth keeping.
+            // Items came, went or moved: there is no place worth keeping.
             showList(null);
             return;
         }
-        // Only ticks changed (here or on the phone): shown in place, sorted at the next tick.
-        var status = menu.getItem(0);
-        if (status instanceof TextRow) {
-            (status as TextRow).setText(statusLine(), noticeLine());
+        // The same rows, so the focus stays where it is: ticks are sorted at the next one. The name can
+        // have changed too ("2 onions", now "8 onions"), and a tick buys what the phone's newest list says.
+        setStatus(menu);
+        for (var i = 0; i < _headers.size(); i++) {
+            var header = _headers[i];
+            if (header != null) {
+                (header as HeaderRow).setCount(aisleSub(_builtAisles[i], view));
+            }
         }
         var items = link.sync.items;
         for (var i = 0; i < items.size(); i++) {
@@ -404,19 +426,37 @@ class Screens {
             }
             var row = menu.getItem(index);
             if (row instanceof ItemRow) {
-                (row as ItemRow).setState(view.get(id) == true, itemSub(items[i]));
+                (row as ItemRow).setState(items[i][1] as Lang.String, view.get(id) == true, itemSub(items[i]));
             }
         }
         WatchUi.requestUpdate();
     }
 
-    //! The same items and aisles as the open list was built with, in any order.
+    //! A minute has passed: "Synced just now" is no longer true. Only the status row is touched.
+    function onMinute() as Void {
+        var menu = _menu;
+        if (menu == null || _screen != LIST) {
+            return;
+        }
+        setStatus(menu);
+        WatchUi.requestUpdate();
+    }
+
+    private function setStatus(menu as WatchUi.Menu2) as Void {
+        var status = menu.getItem(0);
+        if (status instanceof TextRow) {
+            (status as TextRow).setText(statusLine(), noticeLine());
+        }
+    }
+
+    //! The same aisles in the same order, each with the same items, as the open list was built with.
     private function sameItems(view as Lang.Dictionary<Lang.Number, Lang.Boolean>) as Lang.Boolean {
         var sync = link.sync;
         var aisles = 0;
         for (var a = 0; a < sync.aisles.size(); a++) {
             if (showAisle(a, view)) {
-                if (_builtAisles.indexOf(a) < 0) {
+                if (aisles >= _builtCodes.size() || _builtAisles[aisles] != a ||
+                    !_builtCodes[aisles].equals(sync.aisles[a][0] as Lang.String)) {
                     return false;
                 }
                 aisles += 1;
@@ -426,7 +466,8 @@ class Screens {
             return false;
         }
         for (var i = 0; i < sync.items.size(); i++) {
-            if (_builtItems.indexOf(sync.items[i][0] as Lang.Number) < 0) {
+            var at = _builtItems.indexOf(sync.items[i][0] as Lang.Number);
+            if (at < 0 || _builtWhere[at] != (sync.items[i][3] as Lang.Number)) {
                 return false;
             }
         }

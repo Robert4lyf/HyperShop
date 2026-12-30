@@ -339,7 +339,7 @@ class ListRepository(
             throw e
         }
 
-    /** An item's ranks follow its key when the key changes (a catalogue re-key, "use instead"; review A.6). Inside a transaction. */
+    /** An item's ranks and usual pack follow its key when the catalogue changes it (review A.6). Inside a transaction. */
     private suspend fun renameShelfRanks(
         from: String,
         to: String,
@@ -354,6 +354,18 @@ class ListRepository(
             val order = shelfOrder(store.id)
             val next = order.renamed(from, to) ?: continue
             dao.deleteStoreShelfRanks(store.id, order.ranks.keys.filter { it.startsWith("i:") && it.endsWith(":$from") })
+            dao.putShelfRanks(next.ranks.map { (k, r) -> ShelfRankEntity(k, r, store.id) })
+            shelfCache = shelfCache.orEmpty() + (store.id to next)
+        }
+    }
+
+    /** A swap: what the item became stands where it stood, and the item keeps its own place for the next time it is wanted. */
+    private suspend fun copyShelfRanks(
+        from: String,
+        to: String,
+    ) {
+        for (store in dao.stores()) {
+            val next = shelfOrder(store.id).copied(from, to) ?: continue
             dao.putShelfRanks(next.ranks.map { (k, r) -> ShelfRankEntity(k, r, store.id) })
             shelfCache = shelfCache.orEmpty() + (store.id to next)
         }
@@ -1633,20 +1645,21 @@ class ListRepository(
     /**
      * Swaps the item for [name] (an ingredient, or anything typed): it merges into
      * that item if it is already on the list. The new item's name, or null when
-     * nothing changed (no such item, or it already is that).
+     * nothing changed (no such item, or it already is that). [follow] as in [Merger.target].
      */
     suspend fun swapItem(
         itemId: Long,
         name: String,
+        follow: Boolean = true,
     ): String? =
         db.withTransaction {
             val from = load().items[itemId]?.mergeKey
             val shown =
                 write { l ->
-                    val target = merger.target(name, null, overrides())
+                    val target = merger.target(name, null, overrides(), follow = follow)
                     l.swapItem(itemId, target)?.let { it to target.displayName }
                 }
-            if (shown != null && from != null) renameShelfRanks(from, merger.target(name, null, overrides()).mergeKey)
+            if (shown != null && from != null) copyShelfRanks(from, merger.target(name, null, overrides(), follow = follow).mergeKey)
             shown
         }
 
@@ -1768,13 +1781,14 @@ class ListRepository(
             // densities) even when its key doesn't.
             persist(old, recounted(r.list, snap).catalogueChanged())
             val overrides = dao.overrides().associateBy { it.key }
-            for ((from, to) in r.renamed) {
+            val named = r.renamed + namedSince(snap) - r.renamed.values
+            // On the list or not: a choice made for an ingredient waits for the next time it is wanted.
+            for ((from, to) in named) {
                 val o = overrides[from] ?: continue
                 val existing = overrides[to]
                 if (existing == null || (existing.source != "USER" && o.source == "USER")) dao.putOverride(o.copy(key = to))
                 dao.deleteOverride(from)
             }
-            val named = r.renamed + namedSince(snap) - r.renamed.values
             val staples = dao.staples().associateBy { it.key }
             for ((from, to) in named) {
                 val st = staples[from] ?: continue
@@ -1788,14 +1802,14 @@ class ListRepository(
                 dao.renameTripItems(from, to)
                 dao.deleteTripItems(from)
             }
-            for ((from, to) in r.renamed) renameShelfRanks(from, to)
+            for ((from, to) in named) renameShelfRanks(from, to)
             dao.putMeta(dao.meta()!!.copy(catalogVersion = snap.version))
             true
         }
 
     /**
-     * What is always at home, or in Buy again, under a name the catalogue had no ingredient for and now does (or under an
-     * ingredient of yours since deleted): old key → new. The list's own rows are [Rekey]'s; these need not be on it.
+     * What is always at home, in Buy again, or has an aisle, a shelf place or a usual pack of its own, under a name the
+     * catalogue had no ingredient for and now does (or under an ingredient of yours since deleted): old key → new. The list's own rows are [Rekey]'s; these need not be on it.
      */
     private suspend fun namedSince(snap: Catalog): Map<String, String> {
         val normaliser = Normaliser(snap)
@@ -1804,7 +1818,10 @@ class ListRepository(
             kept.filter { (k, _) -> k.startsWith("cat:") && snap.byId[k.removePrefix("cat:")] == null }
                 .associate { (k, name) -> k to normaliser.mergeKey(name) }
         val since =
-            (dao.staples().map { it.key } + kept.map { it.first }).distinct()
+            (
+                dao.staples().map { it.key } + kept.map { it.first } + dao.overrides().map { it.key } +
+                    dao.storePacks().map { it.key } + dao.shelfRanks().mapNotNull { ShelfOrder.mergeKeyIn(it.key) }
+            ).distinct()
                 .filter { it.startsWith("name:") }
                 .mapNotNull { k -> normaliser.entry(k.removePrefix("name:"))?.let { k to it.mergeKey } }
         return gone + since

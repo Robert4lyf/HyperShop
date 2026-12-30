@@ -7,6 +7,7 @@ import com.robert4lyf.hypershop.catalog.IngredientLibrary
 import com.robert4lyf.hypershop.claude.ClaudeModel
 import com.robert4lyf.hypershop.core.merge.UnitsSetting
 import com.robert4lyf.hypershop.data.BackupData
+import com.robert4lyf.hypershop.data.ClaudeUsageEntity
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.settings.ListView
 import com.robert4lyf.hypershop.settings.ThemeMode
@@ -395,8 +396,8 @@ class BackupManager(
                 return RestoreOutcome.Failed(rolledBack = true)
             }
         }
-        val target = withAvailablePhotos(f)
         val before = snapshot()
+        val target = withAvailablePhotos(f).let { t -> t.copy(data = t.data.copy(usage = spent(before.data.usage, t.data.usage))) }
         journal.begin(target, before)
         val problems =
             try {
@@ -410,6 +411,26 @@ class BackupManager(
         journal.end()
         return if (problems.isEmpty()) RestoreOutcome.Restored(before) else RestoreOutcome.Refused(problems)
     }
+
+    /**
+     * What Claude has cost, as both sides know it: the larger figure for each day and model. Money already spent is not
+     * undone by a restore, and the spending limits count from here.
+     */
+    private fun spent(
+        here: List<ClaudeUsageEntity>,
+        there: List<ClaudeUsageEntity>,
+    ): List<ClaudeUsageEntity> =
+        (here + there).groupBy { it.date to it.model }.values.map { rows ->
+            rows.reduce { a, b ->
+                a.copy(
+                    inputTokens = maxOf(a.inputTokens, b.inputTokens),
+                    outputTokens = maxOf(a.outputTokens, b.outputTokens),
+                    cacheWrite = maxOf(a.cacheWrite, b.cacheWrite),
+                    cacheRead = maxOf(a.cacheRead, b.cacheRead),
+                    calls = maxOf(a.calls, b.calls),
+                )
+            }
+        }
 
     /**
      * [f] with every photo name that will not be a whole file here taken off its recipe, so the database

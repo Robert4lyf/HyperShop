@@ -174,6 +174,17 @@ class Catalog(
         val byName: List<String> = entries.mapNotNull { it.group }.distinct().sorted()
     }
 
+    /** Whether following "always use instead" from [from] comes to [to]: setting the one for the other would then make a ring. */
+    fun replacementsLead(
+        from: String,
+        to: String,
+    ): Boolean {
+        var at: String? = from
+        val seen = HashSet<String>()
+        while (at != null && at != to && seen.add(at)) at = byId[at]?.replaceWith
+        return at == to
+    }
+
     @Volatile private var s = Snapshot(version, entries)
 
     val version: String get() = s.version

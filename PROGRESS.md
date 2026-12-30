@@ -1216,3 +1216,21 @@ Five reviewers, each given one part to break: `:core`, `:data`, the app's screen
   read where to open, when there is no navigation yet. It waits for the list now. A recipe already waiting for its review when
   the screens are made waits for navigation too, as a widget's request does.
   - Check: `FreezerRouteTest`, `EntryNavigationTest` (`:app`)
+
+### A second bug hunt (2026-12-30)
+
+Five reviewers read the app afresh, four others tried to disprove each of their 55 findings, and what stood was fixed.
+
+- [x] [hunt-8] The watch, and choices that should last.
+  - The watch's open list went on showing "2 onions" after the phone made it 8, and a tick then bought all 8 (`Screens.mc`):
+    a snapshot with the same items now brings their names and each aisle's "N left" too. An item moved to another aisle, or
+    the aisles put in another order, rebuilds the list. "1 more on phone" goes with the next tick, and "Synced just now" is
+    kept true. Read and compiled only: the screens have no tests (KNOWN_ISSUES 53).
+  - Three "Always" swaps could go round in a circle, and every backup after that failed. The newest wish wins now. Swapping
+    to an ingredient that is itself "always" swapped gives that ingredient, where it did nothing.
+  - "Just this time" took the old item's place on the shelf for good, and gave its usual pack to the new one. It keeps both.
+  - An aisle, shelf place or usual pack chosen for something the catalogue didn't know follows it when the catalogue learns
+    the name, on the list or not.
+  - Restoring a backup forgot what Claude had cost since, and the limits started again: the larger figure stands. A backup
+    with a date that is none is refused; it locked Settings.
+  - Check: `ChoicesKeptTest` (`:data`), `SwapAlwaysTest`, `UsageRestoreTest` (`:app`)

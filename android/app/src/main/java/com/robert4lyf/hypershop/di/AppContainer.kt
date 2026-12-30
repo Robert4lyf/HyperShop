@@ -329,8 +329,10 @@ class AppContainer(
     )
 
     suspend fun usageHistory(): List<UsageRecord> =
-        db.dao().usage().map {
-            UsageRecord(LocalDate.parse(it.date), it.model, Usage(it.inputTokens, it.outputTokens, it.cacheWrite, it.cacheRead), it.calls)
+        db.dao().usage().mapNotNull {
+            // A row that names no day (a damaged backup, restored before they were checked) must not lock Settings.
+            val day = runCatching { LocalDate.parse(it.date) }.getOrNull() ?: return@mapNotNull null
+            UsageRecord(day, it.model, Usage(it.inputTokens, it.outputTokens, it.cacheWrite, it.cacheRead), it.calls)
         }
 
     /**

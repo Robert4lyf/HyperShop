@@ -205,11 +205,8 @@ class LibraryViewModel(
             }
         if (replacement != null && replacement.id == f.id) return "It can't be used instead of itself"
         // Following "use instead" must end somewhere: A instead of B instead of A would never settle (and a backup refuses it).
-        if (replacement != null && f.id.isNotBlank()) {
-            var at: String? = replacement.id
-            val seen = HashSet<String>()
-            while (at != null && at != f.id && seen.add(at)) at = c.catalog.byId[at]?.replaceWith
-            if (at == f.id) return "\"${replacement.name}\" already uses this instead — they can't swap both ways"
+        if (replacement != null && f.id.isNotBlank() && c.catalog.replacementsLead(replacement.id, f.id)) {
+            return "\"${replacement.name}\" already uses this instead — they can't swap both ways"
         }
         // The same caps a backup holds a library edit to.
         if (f.name.trim().length > MAX_NAME || f.plural.trim().length > MAX_NAME) return "The name is too long"
