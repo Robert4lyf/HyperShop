@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Step AB: adding by hand through the Add field's usual items (Buy again's data): what is suggested, a chip's add at
- * its usual amount, the next candidate taking its place, Don't suggest, last shop's items in one go, and Undo that
+ * its usual amount, the next candidate taking its place, Don't suggest, and Undo that
  * never takes back what was bought.
  */
 @RunWith(AndroidJUnit4::class)

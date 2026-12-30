@@ -2,9 +2,11 @@ package com.robert4lyf.hypershop.extract
 
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertAll
+import java.time.Duration
 
 /** Ingredients a page has that were left behind: found by the second bug hunt ([hunt-10]). */
 class WholePageTest {
@@ -68,7 +70,6 @@ class WholePageTest {
                 "<h3>US measurements</h3><ul><li>1½ cups flour</li><li>4 eggs</li></ul>",
                 "<h3>Ingredients for 8</h3><ul><li>400g flour</li><li>8 eggs</li></ul>",
                 "<h3>Vegan version</h3><ul><li>200g flour</li><li>200ml oat milk</li></ul>",
-                "<h3>A bigger one</h3><ul><li>1.5kg flour, sifted</li><li>30 eggs</li></ul>",
                 "<h2>Carrot cake</h2><h3>Ingredients</h3><ul><li>3 carrots</li></ul>",
             ).map { aside ->
                 {
@@ -120,6 +121,14 @@ class WholePageTest {
             },
             { assertEquals("200g flour\n200 g sugar", text("<ul><li>200g<br>flour</li><li><p>200</p><p>g</p><p>sugar</p></li></ul>")) },
             { assertEquals("flour 200g\neggs 2", text("<ul><li><p>flour</p><p>200g</p></li><li><p>eggs</p><p>2</p></li></ul>")) },
+            { assertEquals("2 x 400g tins chopped tomatoes", text("<ul><li><p>2 x 400g tins</p><p>chopped tomatoes</p></li></ul>")) },
+            { assertEquals("200g flour\nsifted", text("<ul><li><p>200g</p><p>flour</p><p>sifted</p></li></ul>")) },
+            {
+                // Several to a row, the name first: whose an amount is isn't said, and is not guessed.
+                val cells = listOf("Plain flour", "200g", "Butter", "50g")
+                val row = cells.joinToString("") { "<td><p>$it</p></td>" }
+                assertEquals(cells.joinToString("\n"), text("<table><tr>$row</tr></table>"))
+            },
             // A page laid out in a table: its lines stay lines.
             { assertEquals("200g flour\n2 eggs", text("<table><tr><td>200g flour<br>2 eggs</td></tr></table>")) },
         )
@@ -138,4 +147,41 @@ class WholePageTest {
             { assertEquals(null, text("<div>We use cookies to make this site work.</div><button>Accept all</button>")) },
             { assertEquals("Take a handful of basil and some oil.", text("<div>Take a handful of basil and some oil.</div>")) },
         )
+
+    /** Parts of the recipe, whatever words their headings share with a list that isn't one. */
+    @Test
+    fun aPartIsReadWhateverItsHeadingSays() =
+        assertAll(
+            listOf(
+                "For the icing you will need:",
+                "For the icing you'll need",
+                "For 2 toppings",
+                "For 500g shortcrust pastry",
+                "Filling (metric)",
+                "Topping (my version)",
+                "To serve (all you need)",
+                "Vanilla sponge",
+                "Starter",
+            ).map { heading ->
+                {
+                    // The same things as before, in other amounts: a second sponge is not the first over again.
+                    val part = "<h3>$heading</h3><ul><li>100g flour</li><li>2 eggs</li></ul>"
+                    val after = "<h3>For the drizzle</h3><ul><li>1 lemon</li></ul>"
+                    val lines = Extractor.extract("$cake$part$after$method", "https://example.com/r").recipes.single().lines
+                    assertEquals(5, lines.count { !it.endsWith(":") }, "$heading: $lines")
+                }
+            },
+        )
+
+    @Test
+    fun theOnlyListIsTheIngredientsWhoeverItIsFor() {
+        val page = "<h3>Ingredients</h3><h3>For 4 people</h3><ul><li>200g flour</li><li>4 eggs</li></ul>$method"
+        assertTrue("200g flour" in Extractor.extract(page, "https://example.com/r").recipes.single().lines)
+    }
+
+    @Test
+    fun aPageMadeToBeSlowIsNot() {
+        val page = "<ul><li>".repeat(300) + "<p>" + "1".repeat(2_000_000) + "q</p><p>flour</p>" + "<p>" + "1g.".repeat(200_000) + "</p>"
+        assertTimeoutPreemptively(Duration.ofSeconds(15)) { Extractor.extract(page, "https://example.com/r") }
+    }
 }

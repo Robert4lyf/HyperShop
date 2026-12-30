@@ -202,5 +202,15 @@ class ReadAsWrittenTest {
             "2 bottles fish sauce" to listOf("2 bottles fish sauce"),
             "2 bottles red wine" to listOf("1 bottle red wine", "200ml red wine"),
             "soy sauce" to listOf("2 splashes soy sauce"),
+            // No size known: as many as were asked for.
+            "1 bottle vodka" to listOf("1 bottle vodka", "60ml vodka"),
+            "2 bottles vodka" to listOf("2 bottles vodka", "100ml vodka"),
+            "lemon juice" to listOf("2 lemon juice"),
+            // A little of a big one; and measures, not bottles.
+            "1 bottle tomato ketchup" to listOf("1 bottle tomato ketchup", "60ml tomato ketchup"),
+            "1 bottle vodka" to listOf("2 x 25ml vodka"),
+            "1 bottle red wine" to listOf("2 x 125ml red wine"),
+            "2 bottles red wine" to listOf("2 x 75cl bottles red wine"),
+            "2 bottles lemon juice" to listOf("2 bottles lemon juice"),
         )
 }

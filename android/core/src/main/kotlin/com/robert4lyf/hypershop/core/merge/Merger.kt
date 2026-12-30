@@ -228,7 +228,13 @@ class Merger(
     ): QtyBase {
         val q = p.shopBase(locale)
         val n = p.quantityMax ?: p.quantity
-        if (entry == null || n == null || n <= Rational.ZERO || p.unit !in HOLDERS) return q
+        if (entry == null || n == null || n <= Rational.ZERO) return q
+        if (p.unit == null && Display.isBottled(entry)) {
+            // "2 x 25ml vodka" is 50 ml of it, where a bare 2 is bottles.
+            val size = sizeOf(p, CountedLine.of(p.raw), locale) ?: return q
+            return QtyBase.of(size.amount, size.unit, locale).times(size.of ?: n)
+        }
+        if (p.unit !in HOLDERS) return q
         val line = CountedLine.of(p.raw)
         val held = held(p, n, entry, line, locale)
         if (held != null && held.first !in NEARLY) return held.second.times(n)

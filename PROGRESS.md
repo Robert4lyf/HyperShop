@@ -1308,3 +1308,13 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
     opened when read, the row left out.
   - More of something set aside and since bought is looked for again; the watch and the phone agree on it.
   - Undo of deleting your own ingredient brings back its "always in" aisle. Sliced almonds have a cup weight again.
+- [x] [hunt-14] A fourth reviewer on `[hunt-13]`, whose rules for a page's other lists went too far; and a clear-out.
+  - A second sponge with the first one's ingredients, "For the icing you will need", "Filling (metric)" and all after them were
+    left out. Only headings that say what they are ("Special equipment", "Per serving", "For 8 people") end the ingredients now.
+  - "Plain flour | 200g | Butter | 50g" in one row became "200g Butter". An amount is joined to a name only where the row says whose
+    it is, and a page made to be slow to read (a million digits in one paragraph) isn't.
+  - Vodka and others with no known bottle size lost their bottles beside a measure, "2 x 25ml vodka" was two bottles, and 60 ml
+    of ketchup asked for a second one. "2 lemon juice" is not bottles.
+  - Undo of a recipe taken off the list brings back "Can't find it" too.
+  - What was left of "Last shop's items" (the chip itself went on 2026-12-07) is gone: the date of the last trip that nothing read,
+    three pictures that still showed it, and its rows in `docs/design/simple-ux.md`.

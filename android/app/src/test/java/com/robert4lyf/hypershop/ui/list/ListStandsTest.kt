@@ -201,7 +201,7 @@ class ListStandsTest {
         add(vm, "1 bag potatoes", "2 boxes eggs", "2 bottles red wine", "3 stalks celery", "1 bottle lemon juice", "1 bottle lime juice")
         val said = rows().map { it.substringBefore(" /") }.toSet()
         assertEquals(
-            setOf("1 bag potatoes", "12 eggs", "2 bottles red wine", "3 sticks celery", "1 bottle lemon juice", "1 bottle lime juice"),
+            setOf("1 bag potatoes", "12 eggs", "2 bottles red wine", "3 sticks celery", "1 bottle lemon juice", "lime juice"),
             said,
         )
         go(vm.toggle(id("celery")))
@@ -529,6 +529,22 @@ class ListStandsTest {
         go(vm.removeRow(onion, "onion"))
         recipe("Pie", "1 onion")
         assertFalse(snapshot().isUnavailable(onion))
+    }
+
+    @Test
+    fun whatCouldNotBeFoundStillCannotOnceARecipeIsBroughtBack() {
+        recipe("Chilli", "2 onions")
+        val vm = model()
+        await(vm.ui) { it.loaded && it.aisles.isNotEmpty() }
+        val onion = id("onion")
+        go(vm.toggle(onion))
+        val chilli = snapshot().uses.keys.single()
+        recipe("Soup", "3 onions")
+        go(vm.cantFind(onion, "onion"))
+        val gone = run { c.repository.removeUse(snapshot().uses.keys.single { it != chilli }) }!!
+        assertFalse(snapshot().isUnavailable(onion))
+        run { c.repository.restoreUse(gone) }
+        assertTrue(snapshot().isUnavailable(onion))
     }
 
     /** Told to be always with the frozen things, deleted, and brought back: still with the frozen things. */

@@ -508,6 +508,11 @@ data class ShoppingList(
             val live = itemByKey(i.mergeKey)
             if (live != null && i.deletedAt == null) redirect[i.id] = live.id else items = items + (i.id to i)
         }
+        // Couldn't be found, and bought but for what this use wanted: still not found, now that is back.
+        for (i in r.items) {
+            val now = items[i.id]?.takeIf { i.unavailableAt != null && it.unavailableAt == null && isDone(i.id) } ?: continue
+            items = items + (i.id to now.copy(unavailableAt = i.unavailableAt))
+        }
         // A tick that has gone since (an untick) no longer covers anything: what it covered is needed again.
         val tickIds = ticks.map { it.id }.toSet() + r.ticks.map { it.id }
         val cs =
@@ -837,7 +842,8 @@ data class ShoppingList(
         val rest = contributions.filter { it.id !in goneIds }
         val affected = gone.map { it.itemId }.toSet()
         val empty = affected.filter { id -> rest.none { it.itemId == id } }.toSet()
-        val aside = (affected - empty).mapNotNull { id -> items[id]?.unavailableAt?.let { id to it } }.toMap()
+        val wanted = rest.filter { it.coveredBy == null }.map { it.itemId }.toSet()
+        val aside = (affected - empty - wanted).mapNotNull { id -> items[id]?.unavailableAt?.let { id to it } }.toMap()
         return copy(
             items = items - empty,
             contributions = rest,
@@ -1110,7 +1116,7 @@ enum class WatchTickResult { OK, NOOP, PARTIAL, STILL_DONE }
 data class Withdrawn(
     val contributions: List<Contribution>,
     val items: List<ListItem>,
-    /** Rows left that couldn't be found, with when: one bought but for these is found, until they are back. */
+    /** Rows that couldn't be found, with when, and are bought but for these: found, until these are back. */
     val setAside: Map<Long, Long> = emptyMap(),
 )
 
