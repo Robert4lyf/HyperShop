@@ -251,7 +251,13 @@ class Importer(
                 else -> if (note.startsWith("Claude declined")) "Claude declined this page" else note
             }
 
-        private val AMERICAN = setOf(QtyUnit.CUP, QtyUnit.STICK, QtyUnit.QUART)
+        /** A cup, a quart, or a stick of butter; a stick of celery is anyone's. */
+        private fun american(
+            line: String,
+            unit: QtyUnit?,
+        ) = unit == QtyUnit.CUP || unit == QtyUnit.QUART || unit == QtyUnit.STICK && BY_THE_STICK.containsMatchIn(line)
+
+        private val BY_THE_STICK = Regex("butter|margarine|shortening", RegexOption.IGNORE_CASE)
         private val ML_IN_LINE = Regex("""(\d+(?:,\d{3})*(?:[.,]\d+)?)\s*(ml|l)\b""", RegexOption.IGNORE_CASE)
 
         /** "1,000": a comma before exactly three digits groups thousands (as the tokeniser reads it). */
@@ -294,7 +300,7 @@ class Importer(
             val metric =
                 sample.count { (_, p) -> p.unit.let { it == QtyUnit.G || it == QtyUnit.ML || it == QtyUnit.KG || it == QtyUnit.L } }
             if (metric * 3 >= maxOf(1, sample.size)) return UnitLocale.METRIC
-            return if (host.isEmpty() && sample.none { (_, p) -> p.unit in AMERICAN }) UnitLocale.UK else UnitLocale.US
+            return if (host.isEmpty() && sample.none { (l, p) -> american(l, p.unit) }) UnitLocale.UK else UnitLocale.US
         }
     }
 }

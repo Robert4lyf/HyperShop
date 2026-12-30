@@ -257,6 +257,35 @@ class ReadAsWrittenTest {
             "1 tin chopped tomatoes" to listOf("1 tin - 400g chopped tomatoes"),
         )
 
+    /** What the third hunt's own fixes got wrong. */
+    @Test
+    fun wordsAndAmountsThatMatterStay() {
+        check(
+            "500g strong white flour" to listOf("500g strong white or wholemeal flour"),
+            "500g gluten-free plain flour" to listOf("500g gluten-free plain or self-raising flour"),
+            "200g dried black beans" to listOf("200g dried black or kidney beans"),
+            "4 fillets smoked cod" to listOf("4 smoked cod or haddock fillets"),
+            "1kg beef mince" to listOf("800g-1kg beef mince"),
+            "1kg beef mince" to listOf("800g to 1kg beef mince"),
+            "1kg mussels" to listOf("900g - 1kg mussels"),
+            "1 packet beef mince" to listOf("500g-600g pack beef mince"),
+            "3 tins chopped tomatoes" to listOf("800g-1kg tin chopped tomatoes"),
+            "1l vegetable stock" to listOf("500ml-1 litre vegetable stock"),
+            "2 lemons" to listOf("zest of 1 lemon and juice of 2"),
+            "1 lemon" to listOf("zest of 1 lemon and the juice of 1 lemon"),
+            "4 tomatoes" to listOf("4 large (800g) tomatoes"),
+        )
+        for ((line, second) in listOf(
+            "zest of 1 lemon and juice of 2 limes" to "2 limes",
+            "zest of 1 orange and juice of 1 lemon" to "1 lemon",
+            "juice of 1 lemon and the juice of 1 orange" to "1 orange",
+        )) {
+            val p = RuleParser().parse(line)
+            assertTrue(second in p.name, "$line: ${p.name}")
+            assertTrue(p.check, line)
+        }
+    }
+
     /** As Claude names them, whose "lemon, 8" would be eight and "spinach, 2" two of nothing. */
     @Test
     fun wedgesAndHandfulsFromClaude() {

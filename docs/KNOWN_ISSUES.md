@@ -62,3 +62,4 @@
 | 57 | List | An item renamed on its sheet ("chicken stock cubes") has the catalogue's name again after an Edit of what put it there. Stalks of celery added by hand by an older version lose their amount on Edit once bought (new ones are kept as sticks). | open (low) |
 | 58 | List | An amount lowered on an item's sheet (800 g of mince made 500 g), or an aisle changed with "Always" unticked, goes back to the recipe's after an Edit of that recipe. The review shows the recipe's amount before it is saved. A swap is kept since `[hunt-19]`. | open (left) |
 | 59 | List | Something bought in two goes, its recipe then made for fewer, then unticked: a little more than is needed can be asked for (4½ eggs, not 3). | open (low) |
+| 60 | Import | A page added by a short link and shared again by its full address isn't asked about ("Already on your shopping list"): only the link it came by is kept. The other way round it is. | open (low) |

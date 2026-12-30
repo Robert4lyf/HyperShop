@@ -161,7 +161,12 @@ class WatchSyncCoordinator(
      * even when it already has this listRev. Nothing is loaded until a watch
      * is ready and the push is due.
      */
-    suspend fun push(force: Boolean) {
+    suspend fun push(force: Boolean) = push(force, tries = 0)
+
+    private suspend fun push(
+        force: Boolean,
+        tries: Int,
+    ) {
         ready()
         if (link.state.value != WatchLinkState.APP_READY) return
         val to = install ?: repository.lastInstall()?.also { install = it } ?: return
@@ -169,7 +174,7 @@ class WatchSyncCoordinator(
         // Connect IQ delivers to the device, whatever install runs there. Acks belong to the install that
         // sent the ops; one that has not spoken since this process started gets the list and no acks
         // (nothing has seq <= 0), rather than another install's ackedThrough (review D.34).
-        sendSnapshot(to, onlyIfNew = !force) { if (spoken == to) repository.watchAck(to) else WatchReply(0, emptyList(), true) }
+        sendSnapshot(to, onlyIfNew = !force, tries) { if (spoken == to) repository.watchAck(to) else WatchReply(0, emptyList(), true) }
     }
 
     private suspend fun sendAckOnly(reply: WatchReply) {
@@ -182,6 +187,8 @@ class WatchSyncCoordinator(
     private suspend fun sendSnapshot(
         installId: Int,
         onlyIfNew: Boolean,
+        /** How many times this one has been sent again already. */
+        tries: Int = 0,
         reply: suspend () -> WatchReply,
     ) = sending.withLock {
         val v = repository.watchView(store())
@@ -190,29 +197,28 @@ class WatchSyncCoordinator(
         if (sendPages(pages)) {
             sentRev = v.list.listRev.toInt()
             retry?.cancel()
-            failed = 0
         } else {
             // Not even a listRev it had: a hello is answered with it because the watch may have lost it.
             sentRev = -1
-            retryLater()
+            retryLater(tries)
         }
     }
 
-    /** The next try, and how many have failed in a row. Both only touched under [sending]. */
+    /** The next try. Only touched under [sending]. */
     private var retry: Job? = null
-    private var failed = 0
 
-    /** The watch cannot tell a list it never got from one that never changed, so it does not ask. */
-    private fun retryLater() {
+    /**
+     * The watch cannot tell a list it never got from one that never changed, so it does not ask. A change made meanwhile
+     * starts the waits again: only one sent again after the last of them is given up on.
+     */
+    private fun retryLater(tries: Int) {
+        val wait = retryAfterMs.getOrNull(tries) ?: return
         retry?.cancel()
-        val wait = retryAfterMs.getOrNull(failed)
-        failed = if (wait == null) 0 else failed + 1
-        if (wait == null) return
         retry =
             scope.launch {
                 delay(wait)
                 // On its own: a send that gets through cancels [retry], and must not cancel itself.
-                scope.launch { push(force = false) }
+                scope.launch { push(force = false, tries + 1) }
             }
     }
 

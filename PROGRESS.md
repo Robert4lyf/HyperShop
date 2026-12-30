@@ -1409,3 +1409,15 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - Undo of "Moved to Frozen" puts the item back in its place, not last in its aisle.
   - Left as they are: KNOWN_ISSUES 58 and 59.
   - Check: `TickingTest`, `RegressionTest`, `UsesTest`, `ListStandsTest`.
+- [x] [hunt-20] The third hunt's fixes reviewed by three others: what those to recipes, imports and the watch got wrong.
+  - "4 large (800g) tomatoes" was forty: a size in brackets may be of them all. Only a written "2 x 250g" is multiplied.
+  - "Zest of 1 lemon and juice of 2 limes" lost the limes; both stay in the name. "… and juice of 2" is two lemons.
+  - "800g-1kg beef mince" bought 800 g without a word, and "800g to 1kg" kept its second half in the name. Both are up to 1 kg.
+    "500g-600g pack" was 600 packs.
+  - "Strong white or wholemeal flour" was plain flour, "dried black or kidney beans" a tin, "gluten-free plain or …" not. The words
+    that say which one it is stay; "hot" and "good" still go.
+  - After exactly four changes that didn't reach the watch, the list was not sent again. Each change starts the tries again.
+  - A recipe shared as text with a link to a log-in page: its own lines are offered first, and Claude isn't paid to read the form.
+  - Sticks of celery don't make a typed recipe American, and a quart in a recipe in grams is an American one.
+  - Left as it is: KNOWN_ISSUES 60.
+  - Check: `ReadAsWrittenTest`, `DisplayBuyTest`, `WatchSyncCoordinatorTest`, `ReviewLeavingTest`, `LocaleForTest`, `ModelTest`.

@@ -242,6 +242,32 @@ class WatchSyncCoordinatorTest {
             assertEquals("the watch may not have this list", -1, sync.sent.value)
         }
 
+    /** Four things changed on the phone while nothing gets through: each starts the tries again, and the last is not given up on. */
+    @Test
+    fun howeverManyChangesFailedTheListIsSentAgain() =
+        runBlocking {
+            for (changes in 1..6) {
+                val c = TestContainer.create()
+                c.addTyped(listOf("milk"))
+                c.hello()
+                val link = Flaky()
+                val sync =
+                    WatchSyncCoordinator(
+                        link = link,
+                        repository = c.repository,
+                        catalog = c.catalog,
+                        units = { c.settings.units.first() },
+                        scope = c.applicationScope,
+                        retryAfterMs = listOf(400L, 400L, 400L),
+                    )
+                link.failing = changes
+                repeat(changes) { sync.push(force = true) }
+                assertEquals(changes, link.tried)
+                withTimeout(10_000) { while (link.got.isEmpty()) delay(20) }
+                assertEquals("after $changes", c.repository.epochAndRev().second.toInt(), sync.sent.value)
+            }
+        }
+
     /** A link that is up and loses the next [failing] messages. */
     private class Flaky : WatchLink {
         override val state = MutableStateFlow(WatchLinkState.APP_READY)

@@ -18,6 +18,8 @@ internal class CountedLine private constructor(
     val counted: String?,
     /** The size written between the count and that word: what each one holds. */
     val sized: Size?,
+    /** "2 x 250g": [sized] is of each, where "4 large (800g) tomatoes" may be of them all. */
+    val times: Boolean,
     /** Every size of what is counted: [sized], one before a container ("800g tins"), or by itself in brackets or commas. */
     val sizes: List<Size>,
     /** "Drained", of anything in the line: a size after it may be of what is left. */
@@ -168,6 +170,7 @@ internal class CountedLine private constructor(
                 },
                 counted,
                 sized,
+                sizedAt > 0 && isTimes(sizedAt - 1),
                 listOfNotNull(sized) + more,
                 toks.indices.any { word(it) == "drained" },
             )

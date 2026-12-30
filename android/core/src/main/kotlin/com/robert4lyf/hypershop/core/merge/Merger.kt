@@ -294,7 +294,8 @@ class Merger(
         entry: CatalogEntry,
         locale: UnitLocale,
     ): QtyBase? {
-        val size = CountedLine.of(p.raw).sized?.let { QtyBase.of(it.amount, it.unit, locale) } ?: return null
+        val line = CountedLine.of(p.raw)
+        val size = line.sized?.takeIf { line.times }?.let { QtyBase.of(it.amount, it.unit, locale) } ?: return null
         val measured = entry.displayPolicy == DisplayPolicy.MASS || entry.displayPolicy == DisplayPolicy.VOLUME
         val holdsMany = entry.gramsEach?.let { size[BaseKey.MASS] >= it * Rational.of(2) } == true
         return size.takeIf { measured || holdsMany }

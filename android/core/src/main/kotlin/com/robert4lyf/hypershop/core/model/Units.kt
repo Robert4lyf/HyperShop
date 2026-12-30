@@ -120,7 +120,8 @@ enum class QtyUnit(
             CUP -> if (locale == UnitLocale.US) Rational.of(240) else Rational.of(250)
             FL_OZ -> if (locale == UnitLocale.US) Rational.of(2957, 100) else Rational.of(2841, 100)
             PINT -> if (locale == UnitLocale.US) Rational.of(473) else Rational.of(568)
-            QUART -> if (locale == UnitLocale.US) Rational.of(946) else Rational.of(1137)
+            // Hardly a British recipe says it: one in grams that does is American.
+            QUART -> if (locale == UnitLocale.UK) Rational.of(1137) else Rational.of(946)
             else -> null
         }
 

@@ -265,18 +265,31 @@ class RuleParser(
                     // R3.4: 400g tin chopped tomatoes
                     val tin = sizedContainer(unit)
                     if (tin != null) {
-                        altQty = qty
+                        // "500g-600g pack beef mince": one pack, of up to that.
+                        altQty = qtyMax ?: qty
                         altUnit = unit
                         qty = Rational.ONE
+                        qtyMax = null
                         unit = tin
                     }
-                    // 2 cups/225 grams, 500g - 1lb
-                    if (unit != null && (kind(i) == Kind.SLASH || kind(i) == Kind.DASH) && kind(i + 1) == Kind.NUM) {
+                    // 2 cups/225 grams, 500g - 1lb, 800g to 1kg
+                    val another = kind(i) == Kind.SLASH || kind(i) == Kind.DASH || word(i) == "to"
+                    if (unit != null && another && kind(i + 1) == Kind.NUM) {
                         val save = i
                         i++
                         val a = readNumber()
                         val au = readUnit()
-                        if (a != null && au != null) {
+                        val most = if (kind(save) != Kind.SLASH && a != null) rangeEnd(qty!!, unit, a, au) else null
+                        if (most != null) {
+                            qtyMax = most
+                            sizedContainer(unit)?.let {
+                                altQty = most
+                                altUnit = unit
+                                qty = Rational.ONE
+                                qtyMax = null
+                                unit = it
+                            }
+                        } else if (a != null && au != null) {
                             altQty = a
                             altUnit = au
                             // 500g/1lb 2oz: the rest of a compound alt goes to the note with it.
@@ -573,6 +586,20 @@ class RuleParser(
             return null
         }
 
+        /** "800g-1kg": the end of a range, in [unit]. "500g - 1lb" and "1 pint - 600ml" are one amount said twice: null. */
+        fun rangeEnd(
+            from: Rational,
+            unit: QtyUnit,
+            to: Rational,
+            toUnit: QtyUnit?,
+        ): Rational? {
+            if (toUnit == null || toUnit.dimension != unit.dimension) return null
+            val one = unit.baseFactor(UnitLocale.UK) ?: return null
+            val end = to * (toUnit.baseFactor(UnitLocale.UK) ?: return null) / one
+            val same = if (unit in METRIC && toUnit in METRIC) from else from * Rational.of(115, 100)
+            return end.takeIf { it > same }
+        }
+
         // ---- units -----------------------------------------------------------------
 
         /** Size and qualifier words between the amount and the unit go to the note. */
@@ -805,6 +832,8 @@ class RuleParser(
                     aWords.indices.takeUnless { alone }
                         ?.map { (aWords.drop(it) + bWords.drop(1)).joinToString(" ") to aWords.take(it) }
                         ?.firstOrNull { entryOf(it.first) != null }
+                        // What says which one it is stays: "strong white or wholemeal flour" is not plain flour.
+                        ?.let { l -> if (l.second.all(::saysLittle)) l else (aWords + bWords.drop(1)).joinToString(" ") to emptyList() }
                 if (lent != null && lent.second.isNotEmpty()) notes.add(0, lent.second.joinToString(" "))
                 name = if (sharesHead) "$a ${bWords.drop(1).joinToString(" ")}" else lent?.first ?: a
                 notes.add(0, "or $b")
@@ -833,6 +862,9 @@ class RuleParser(
             head.isNotEmpty() &&
                 head.all { it.kind == Kind.WORD && it.text.lowercase() in COMMA_ADJECTIVES } &&
                 catalog.lookup(joinWords(head)) == null
+
+        /** "Hot" stock, "good" beef: how it is, not which. */
+        fun saysLittle(w: String) = w in Lexicon.prep || w in Lexicon.qualifiers || w in HOW_HOT
 
         /** "Peeled, diced butternut squash": only prep so far, and a thing the catalogue knows after the comma(s). */
         fun describesNext(
@@ -1065,6 +1097,9 @@ class RuleParser(
         /** What may stand before "of" in "finely grated zest and juice of". */
         val PART_WORDS = Regexless.PARTS + setOf("finely", "freshly", "grated", "pared", "squeezed", "the", "and")
 
+        val METRIC = setOf(QtyUnit.G, QtyUnit.KG, QtyUnit.ML, QtyUnit.L)
+        val HOW_HOT = setOf("hot", "boiling", "weak")
+
         /** Small amounts that are counted in the plural after "a couple of". */
         val SMALL_COUNTS = setOf("handful", "handfuls", "sprig", "sprigs")
 
@@ -1137,11 +1172,8 @@ internal object Regexless {
         val part = words[idx - 1]
         if (part !in PARTS) return null
         var rest = words.drop(idx + 1)
-        // "2", "½", "1/2" (one number token) or a number word; "half a lemon" drops the article too.
-        val n =
-            rest.firstOrNull()?.let { w ->
-                Tokeniser.tokenise(w).singleOrNull()?.takeIf { it.kind == Kind.NUM }?.value ?: Lexicon.numberWords[w]
-            }
+        // "Half a lemon" drops the article too.
+        val n = rest.firstOrNull()?.let(::numberOf)
         if (n != null) rest = rest.drop(if (rest[0] == "half" && rest.getOrNull(1) in setOf("a", "an")) 2 else 1)
         // "Zest of 2 lemons and juice of": the fruit is said, the rest is what else is done with it.
         val and =
@@ -1149,11 +1181,28 @@ internal object Regexless {
                     k ->
                 k > 0 && rest[k] in setOf("and", "&") && rest.drop(k + 1).firstOrNull { it != "the" } in PARTS
             }
-        if (and != null) rest = rest.take(and)
-        rest = rest.filter { it !in Lexicon.qualifiers && it !in Lexicon.prep && !it.endsWith("-scrubbed") }
+
+        fun fruit(words: List<String>) = words.filter { it !in Lexicon.qualifiers && it !in Lexicon.prep && !it.endsWith("-scrubbed") }
+        var most = n
+        if (and != null) {
+            val first = fruit(rest.take(and))
+            val after = rest.drop(and + 1).dropWhile { it in PARTS || it in setOf("the", "of", "from", "and", "&") }
+            val more = after.firstOrNull()?.let(::numberOf)
+            val second = fruit(after.drop(if (more == null) 0 else 1).filter { it != "a" && it != "an" })
+            // "Zest of 1 lemon and juice of 2 limes": two fruits, and both stay in the name for whoever reads it.
+            if (second.isEmpty() || second.map { it.removeSuffix("s") } == first.map { it.removeSuffix("s") }) {
+                rest = rest.take(and)
+                if (more != null && n != null && more > n) most = more
+            }
+        }
+        rest = fruit(rest)
         if (rest.isEmpty()) return null
-        return Triple(part, rest.joinToString(" "), n)
+        return Triple(part, rest.joinToString(" "), most)
     }
+
+    /** "2", "½", "1/2" (one number token) or a number word. */
+    private fun numberOf(w: String): Rational? =
+        Tokeniser.tokenise(w).singleOrNull()?.takeIf { it.kind == Kind.NUM }?.value ?: Lexicon.numberWords[w]
 }
 
 /** [RuleParser.sectionHeader], for code that reads lines without parsing them (a header is not an ingredient). */

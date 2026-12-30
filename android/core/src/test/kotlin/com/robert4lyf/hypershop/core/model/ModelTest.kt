@@ -71,6 +71,8 @@ class UnitsTest {
         assertEquals(Rational.of(473), QtyUnit.PINT.baseFactor(UnitLocale.US))
         // A recipe in grams with a pint in it is British.
         assertEquals(Rational.of(568), QtyUnit.PINT.baseFactor(UnitLocale.METRIC))
+        // One with a quart in it isn't.
+        assertEquals(Rational.of(946), QtyUnit.QUART.baseFactor(UnitLocale.METRIC))
         assertNull(QtyUnit.CLOVE.baseFactor(UnitLocale.US))
     }
 

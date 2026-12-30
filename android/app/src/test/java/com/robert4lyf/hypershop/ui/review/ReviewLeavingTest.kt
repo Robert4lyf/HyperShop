@@ -331,4 +331,21 @@ class ReviewLeavingTest {
         val failed = await(ReviewViewModel(c, job).state) { it is ReviewState.Failed } as ReviewState.Failed
         assertEquals(listOf("Nan's lasagne", "500g beef mince", "1 onion"), failed.candidates)
     }
+
+    /** The link opens on a form to log in: the recipe is in the message, so Claude isn't paid to read the form. */
+    @Test
+    fun aLogInPageIsNotReadInsteadOfTheRecipeThatCameWithIt() {
+        val claude = MockWebServer().apply { start() }
+        val c = TestContainer.create(claude = claude, key = "sk-ant-test")
+        c.reviewGate.acquire()
+        val input = SharedText.parse("Nan's lasagne\n500g beef mince\n1 onion\nhttps://example.com/p/1")!!
+        val page =
+            ImportResult(input.url, "Log in", null, UnitLocale.UK, "text", pageText = "Log in to see photos\n© 2026", claudePending = true)
+        val job = runBlocking { c.importJobs.enqueueReady(input, page) }
+        val failed = await(ReviewViewModel(c, job).state) { it is ReviewState.Failed } as ReviewState.Failed
+        assertEquals(listOf("Nan's lasagne", "500g beef mince", "1 onion", "Log in to see photos", "© 2026"), failed.candidates)
+        assertEquals(null, failed.reason)
+        assertEquals(0, claude.requestCount)
+        claude.shutdown()
+    }
 }

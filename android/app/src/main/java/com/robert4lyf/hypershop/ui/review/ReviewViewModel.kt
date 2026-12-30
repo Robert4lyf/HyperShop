@@ -497,6 +497,8 @@ class ReviewViewModel(
      * gate is not asked twice.
      */
     private suspend fun readFirst(r: ImportResult): ImportResult {
+        // The recipe came with the link, and the page has none that shows: the lines are offered, not the page paid for.
+        if (shared.count { c.ruleParser.parse(it).quantity != null } >= 2) return r.copy(claudePending = false)
         _state.value = ReviewState.Loading(STAGE_CLAUDE)
         c.reviewGate.visible.first { it }
         return parseWithClaude(r.copy(askClaude = true))
@@ -649,10 +651,11 @@ class ReviewViewModel(
         }
     }
 
-    private fun candidates(r: ImportResult): List<String> =
-        r.rawLines.ifEmpty {
-            r.pageText.orEmpty().lines().map { it.trim() }.filter { it.length in 2..500 }.distinct().take(300)
-        }.ifEmpty { shared }
+    private fun candidates(r: ImportResult): List<String> {
+        val page = r.rawLines.ifEmpty { r.pageText.orEmpty().lines().map { it.trim() }.filter { it.length in 2..500 } }
+        // What came with the link first: the page may be nothing but a log-in form.
+        return (shared + page).distinct().take(300)
+    }
 
     /** "Taking a while": stop waiting for the page (and the fetch itself) and paste the ingredients instead. */
     fun pasteInstead() {

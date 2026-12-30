@@ -411,6 +411,10 @@ class DisplayBuyTest {
             "2 x 150g chicken breasts" to "count 2",
             "4 x 400g chopped tomatoes" to "count 4",
             "2 x 190g pesto" to "count 2",
+            // In brackets, it is what they all weigh.
+            "4 large (800g) tomatoes" to "count 4",
+            "3 (350g) carrots" to "count 3",
+            "4 (600g) chicken breasts" to "count 4",
         )) {
             val p = RuleParser().parse(line)
             val got = merger.bought(p, merger.catalogEntry(p.name), UnitLocale.METRIC).parts.entries.single()

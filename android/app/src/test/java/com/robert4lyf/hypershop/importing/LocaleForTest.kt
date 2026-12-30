@@ -55,5 +55,6 @@ class LocaleForTest {
         assertEquals(UnitLocale.UK, Importer.localeFor(null, listOf("1 pint beef stock", "8oz plain flour", "2 eggs")))
         assertEquals(UnitLocale.US, Importer.localeFor(null, listOf("1 pint heavy cream", "2 sticks butter", "2 eggs")))
         assertEquals(UnitLocale.US, Importer.localeFor("https://www.example.com/x", listOf("1 pint beef stock", "2 eggs")))
+        assertEquals(UnitLocale.UK, Importer.localeFor(null, listOf("1 pint beef stock", "2 sticks celery", "2 eggs")))
     }
 }
