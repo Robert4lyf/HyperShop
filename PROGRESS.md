@@ -1212,3 +1212,7 @@ Five reviewers, each given one part to break: `:core`, `:data`, the app's screen
   - Check: `ExtractorTest` (`:extract`), `DisplayBuyTest`, `JuiceAsFruitTest`, `RuleParserTest`, `LineScalerTest`,
     `QuantityInputTest` (`:core`), `WatchAndRekeyTest` (`:data`), `ReviewLeavingTest`, `CookingNotesTurnTest`,
     `BackupManagerTest` (`:app`)
+- [x] [hunt-7] `FreezerRouteTest` failed on `main` after #113 (it had passed on the PR): it went to Recipes before the app had
+  read where to open, when there is no navigation yet. It waits for the list now. A recipe already waiting for its review when
+  the screens are made waits for navigation too, as a widget's request does.
+  - Check: `FreezerRouteTest`, `EntryNavigationTest` (`:app`)

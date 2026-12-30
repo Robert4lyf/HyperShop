@@ -66,7 +66,8 @@ class FreezerRouteTest {
             nav = rememberNavController()
             HyperShopTheme(dynamicColor = false) { HyperShopApp(c, nav) }
         }
-        compose.waitForIdle()
+        // Where to open is read off the main thread, which being idle doesn't wait for; there is nowhere to go before it.
+        waitFor("add-item")
         compose.runOnUiThread { nav.navigate(Routes.RECIPES) }
         waitFor("lib-$key")
         compose.onNodeWithTag("lib-$key").performClick()

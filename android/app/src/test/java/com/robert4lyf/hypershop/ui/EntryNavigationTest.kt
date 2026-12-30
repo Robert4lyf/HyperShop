@@ -14,6 +14,7 @@ import com.robert4lyf.hypershop.di.Startup
 import com.robert4lyf.hypershop.testutil.Photos.saved
 import com.robert4lyf.hypershop.testutil.TestContainer
 import com.robert4lyf.hypershop.testutil.awaitTrue
+import com.robert4lyf.hypershop.testutil.readyJob
 import com.robert4lyf.hypershop.ui.theme.HyperShopTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -157,6 +158,17 @@ class EntryNavigationTest {
         waitFor("add-item")
         compose.waitUntil(5_000) { runBlocking { c.settings.lastTab.first() } == Routes.LIST }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun aRecipeAlreadyWaitingForItsReviewOpensOnceTheAppIsThere() {
+        // As when the phone is turned with a second shared recipe waiting: the screens are made afresh, and the queue is not.
+        val c = TestContainer.create()
+        val job = runBlocking { c.readyJob("2 onions") }
+        c.queueReview(job)
+        show(c)
+        awaitRoute(Routes.REVIEW)
+        assertEquals(emptyList<Long>(), c.pendingReviews.value)
     }
 
     @Test
