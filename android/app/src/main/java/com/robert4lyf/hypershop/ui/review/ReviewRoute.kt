@@ -148,7 +148,7 @@ fun ReviewRoute(
                 onAdd = vm::confirm,
                 onSaveForLater = vm::saveForLater,
                 // A cancelled import has Undo on its snackbar; only an edit of a saved recipe (no Undo) asks first.
-                onCancel = { if (s.ui.changed && vm.isThrowaway) confirmDiscard = true else vm.cancel() },
+                onCancel = { typed -> if ((s.ui.changed || typed) && vm.isThrowaway) confirmDiscard = true else vm.cancel() },
                 onRetryClaude = vm::retryWithClaude,
                 onAisleInStock = vm::aisleInStock,
                 onClearInStock = vm::clearInStock,
@@ -165,7 +165,7 @@ fun ReviewRoute(
                     }),
                 onStopRetry = vm::stopRetry,
                 // A shared import can wait on the card; an edit or a library re-add cannot (nothing to come back to).
-                onLater = if (vm.isThrowaway) null else onDone,
+                onLater = if (vm.isThrowaway) null else { typed -> if (typed) vm.afterEdits(onDone) else onDone() },
             )
         is ReviewState.Failed ->
             ManualLinesView(

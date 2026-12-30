@@ -156,6 +156,21 @@ class RecipesViewModelTest {
         await(vm.ui) { it.library.singleOrNull()?.onList == false }
     }
 
+    /** In the shop with everything ticked, "make it for more" is still the stepper's: Add to list would buy it all again. */
+    @Test
+    fun aRecipeAllBoughtIsOnTheListUntilTheShopIsFinished() {
+        val c = TestContainer.create()
+        c.add(*CHILLI)
+        val vm = RecipesViewModel(c).shown()
+        val use = runBlocking { c.repository.usesOnList() }.single().useId
+        runBlocking { for (i in c.repository.snapshot().liveItems) c.repository.tick(i.id) }
+        val row = await(vm.ui) { u -> u.uses.singleOrNull()?.progress?.toBuy == 0 && u.library.isNotEmpty() }.library.single()
+        assertTrue(row.onList)
+        vm.setServings(row, row.servings!! * 2)
+        await(vm.ui) { it.uses.single().progress.toBuy > 0 }
+        assertEquals(listOf(use), runBlocking { c.repository.usesOnList() }.map { it.useId })
+    }
+
     @Test
     fun theSizeShoppedForOutlivesTheShopForAFortnight() {
         val now = java.util.concurrent.atomic.AtomicLong(1_763_510_400_000)

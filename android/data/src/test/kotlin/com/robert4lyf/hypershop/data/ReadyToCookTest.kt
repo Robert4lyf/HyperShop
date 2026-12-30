@@ -90,8 +90,10 @@ class ReadyToCookTest {
             r.repo.finish()
             val since = r.repo.recipeNote(stew)!!.readySince
             r.now += 5000
-            val before = r.repo.markCooked(stew)
+            val before = r.repo.markCooked(stew)!!
             assertEquals(emptySet<String>(), ready())
+            // The second of two taps changes nothing: the first one's Undo still brings it back.
+            assertNull(r.repo.markCooked(stew))
             r.repo.undoCooked(stew, before)
             assertEquals(since, r.repo.recipeNote(stew)!!.readySince)
             assertNull(r.repo.recipeNote(stew)!!.lastCookedAt)
@@ -116,6 +118,106 @@ class ReadyToCookTest {
             buy("onion")
             assertEquals(1, r.repo.finish().ready)
             assertEquals(setOf(stew), ready())
+        }
+
+    /** The other half of it is swiped away between shops, or cleared with the rest: nothing is left to buy for it. */
+    @Test
+    fun theRestTakenOffAfterTheShopMakesItReadyToo() =
+        runBlocking {
+            val stew = onList("Stew", "2 onions", "3 carrots")
+            onList("Soup", "2 leeks")
+            buy("onion")
+            r.repo.finish()
+            assertEquals(emptySet<String>(), ready())
+            val carrots = r.repo.snapshot().itemByKey("cat:carrot")!!.id
+            r.now += 1000
+            val swiped = r.repo.removeUnbought(carrots)!!
+            assertEquals(setOf(stew), ready())
+            r.now += 1000
+            assertTrue(r.repo.undoRemoveUnbought(swiped))
+            assertEquals(emptySet<String>(), ready())
+            for (off in listOf<suspend () -> Long>({ r.repo.softDelete(carrots) }, { r.repo.clearAll() })) {
+                r.now += 1000
+                val stamp = off()
+                assertEquals(setOf(stew), ready())
+                r.now += 1000
+                r.repo.undoDelete(stamp)
+                assertEquals(emptySet<String>(), ready())
+            }
+        }
+
+    /** Mid-shop it is finishing that says so. */
+    @Test
+    fun theRestTakenOffInTheShopWaitsForFinish() =
+        runBlocking {
+            val stew = onList("Stew", "2 onions", "3 carrots")
+            buy("onion")
+            r.repo.removeUnbought(r.repo.snapshot().itemByKey("cat:carrot")!!.id)
+            assertEquals(emptySet<String>(), ready())
+            assertEquals(1, r.repo.finish().ready)
+            assertEquals(setOf(stew), ready())
+        }
+
+    /** Finish on a trip that bought nothing for the stew, "Remove them" after it: the stew waits for nothing either. */
+    @Test
+    fun whatALaterShopTakesOffCountsForAnEarlierOne() =
+        runBlocking {
+            val stew = onList("Stew", "2 onions", "3 carrots")
+            buy("onion")
+            r.repo.finish()
+            r.now += 1000
+            r.repo.manualAdd("milk", QtyBase.PRESENCE, null)
+            buy("milk")
+            val second = r.repo.finish()
+            assertEquals(0, second.ready)
+            assertEquals(1, r.repo.takeOffLeft(second).second)
+            assertEquals(setOf(stew), ready())
+        }
+
+    /** Its onions share a row with another recipe's that are still to buy: the row stays, and the stew is ready. */
+    @Test
+    fun aRowSharedWithSomethingStillToBuyDoesNotHoldItBack() =
+        runBlocking {
+            val stew = onList("Stew", "2 onions")
+            buy("onion")
+            onList("Soup", "1 onion", "2 leeks")
+            buy("leek")
+            assertEquals(1, r.repo.finish().ready)
+            assertEquals(setOf(stew), ready())
+        }
+
+    /** On next week's list before last week's is cooked: cooking that doesn't stop the next shop making it ready. */
+    @Test
+    fun cookedWithTheNextOneAlreadyOnTheList() =
+        runBlocking {
+            val stew = onList("Stew", "2 onions")
+            buy("onion")
+            r.repo.finish()
+            r.now += 1000
+            checkNotNull(planner.addToList(stew))
+            r.now += 1000
+            r.repo.markCooked(stew)
+            r.now += 1000
+            buy("onion")
+            assertEquals(1, r.repo.finish().ready)
+            assertEquals(setOf(stew), ready())
+        }
+
+    /** Deleted from Recipes and saved again weeks later, it isn't ready from before; Undo of the delete keeps it ready. */
+    @Test
+    fun deletingTheRecipeClearsIt() =
+        runBlocking {
+            val stew = onList("Stew", "2 onions")
+            r.repo.setRating(stew, 4)
+            r.repo.markReady(stew)
+            val removed = r.repo.removeFromLibrary(stew)
+            assertEquals(emptySet<String>(), ready())
+            r.repo.restoreToLibrary(removed)
+            assertEquals(setOf(stew), ready())
+            r.repo.removeFromLibrary(stew)
+            r.save("Stew", "2 onions")
+            assertEquals(emptySet<String>(), ready())
+            assertEquals(4, r.repo.recipeNote(stew)!!.rating)
         }
 
     @Test

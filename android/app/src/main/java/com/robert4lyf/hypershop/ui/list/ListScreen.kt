@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -221,12 +222,22 @@ private fun ListBody(
     // it goes to "Bought", below everything still to buy. Only the latest tick's timer lets it go.
     var stamps by remember { mutableStateOf(emptyMap<Long, Int>()) }
     val lingering = stamps.keys
+    // The same for one unticked under "Bought" by a slip: it was gone to its own aisle, screens above, before it was seen.
+    var slips by remember { mutableStateOf(emptyMap<Long, Int>()) }
     // Only the linger timer: on the composition's own clock (the test clock in tests), not the main dispatcher.
     val scope = rememberCoroutineScope()
     val actions =
         remember(actions) {
             actions.copy(onToggle = { row ->
-                if (row.state != TickState.DONE) {
+                val done = row.state == TickState.DONE
+                if (row.id in slips || done && row.id !in stamps) {
+                    val stamp = (slips[row.id] ?: 0) + 1
+                    slips = slips + (row.id to stamp)
+                    scope.launch {
+                        delay(LINGER_MS)
+                        if (slips[row.id] == stamp) slips = slips - row.id
+                    }
+                } else if (!done) {
                     val stamp = (stamps[row.id] ?: 0) + 1
                     stamps = stamps + (row.id to stamp)
                     scope.launch {
@@ -256,7 +267,8 @@ private fun ListBody(
                 ui.aisles.associate { (a, rows) -> a.name to rows.count { it.state != TickState.DONE } }
             }
         }
-    val lastLeft = remember { LeftMemo(leftByAisle) }
+    // Kept with [collapsed]: what was added while another tab was open opens its aisle too.
+    val lastLeft = rememberSaveable(saver = LeftMemo.Saver) { LeftMemo(leftByAisle) }
     LaunchedEffect(leftByAisle) {
         val before = lastLeft.counts
         lastLeft.counts = leftByAisle
@@ -281,7 +293,7 @@ private fun ListBody(
     val ime = WindowInsets.ime.getBottom(LocalDensity.current)
     val keyboard = with(LocalDensity.current) { (ime - below).coerceAtLeast(0).toDp() }
     // On its way to "Bought" a row waits where it was ticked; while arranging, everything is in its place.
-    val upTop = { r: ListRow -> ui.arranging || r.state != TickState.DONE || r.id in lingering }
+    val upTop = { r: ListRow -> ui.arranging || r.id !in slips && (r.state != TickState.DONE || r.id in lingering) }
     val bought =
         if (byRecipe) {
             // The card named the recipe; here the row does.
@@ -376,7 +388,7 @@ private fun ListBody(
             val count = if (boughtOpen) bought.size + 1 else 1
             item(key = "bought", contentType = "aisle") {
                 BoughtTitle(
-                    bought.size,
+                    bought.count { it.state == TickState.DONE },
                     boughtOpen,
                     onToggle = { boughtOpen = !boughtOpen },
                     modifier = sliding().padding(top = 16.dp).sectionItem(sectionPosition(0, count), card),
@@ -578,7 +590,11 @@ private fun MoveArrows(
 /** The left-to-buy count per aisle as last seen; deliberately not snapshot state. */
 private class LeftMemo(
     var counts: Map<String, Int>,
-)
+) {
+    companion object {
+        val Saver = Saver<LeftMemo, HashMap<String, Int>>(save = { HashMap(it.counts) }, restore = { LeftMemo(it) })
+    }
+}
 
 /**
  * The top of the list. Step AA: once the list has items, one compact row (the count, the progress bar, the gear and the

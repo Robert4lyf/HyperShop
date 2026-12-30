@@ -8,7 +8,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.robert4lyf.hypershop.core.merge.GoesWell
-import com.robert4lyf.hypershop.core.merge.UseState
 import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
@@ -297,9 +296,9 @@ class RecipesViewModel(
         ) { uses, (lib, added, groups, freezer), notes, photos, (search, view, chosenId, places) ->
             val (q, typing) = search
             val (sort, highly) = view
-            // "On the shopping list" only while something of it is still to buy: a recipe bought (or removed with
-            // only bought shares left) stays a use for a week, and the badge said so long after the shop.
-            val live = uses.filter { it.progress.state == UseState.STILL_NEEDED && it.libraryKey != null }.groupBy { it.libraryKey!! }
+            // "On the shopping list" until the shop is finished: a recipe bought stays a use for a week, and the badge said
+            // so long after. Not only while something is to buy: "make it for six" in the shop would add it all again.
+            val live = uses.filter { it.onList && it.libraryKey != null }.groupBy { it.libraryKey!! }
             val onList = live.keys
             val frozen = freezer.filter { it.libraryKey != null }.groupBy { it.libraryKey!! }
             val rows =
@@ -653,8 +652,7 @@ class RecipesViewModel(
             )
         }
 
-    private suspend fun onListNow(key: String) =
-        c.repository.usesOnList().filter { it.libraryKey == key && it.progress.state == UseState.STILL_NEEDED }
+    private suspend fun onListNow(key: String) = c.repository.usesOnList().filter { it.libraryKey == key && it.onList }
 
     private suspend fun latestOnList(key: String) = onListNow(key).maxByOrNull { it.useId }
 
@@ -833,7 +831,7 @@ class RecipesViewModel(
     fun markReady(row: LibraryRow) =
         viewModelScope.launch {
             c.awaitReady()
-            c.repository.markReady(row.key)
+            if (!c.repository.markReady(row.key)) return@launch
             messages.send(UiMessage("${row.title} is ready to cook", undo = { c.repository.unmarkReady(row.key) }))
         }
 
@@ -846,7 +844,8 @@ class RecipesViewModel(
         say: Boolean = true,
     ) = viewModelScope.launch {
         c.awaitReady()
-        val before = c.repository.markCooked(row.key)
+        // Null at the second of two taps: the first one's Undo stands.
+        val before = c.repository.markCooked(row.key) ?: return@launch
         cooked = row.key to before
         if (say) messages.send(UiMessage("Cooked ${row.title}", undo = { c.repository.undoCooked(row.key, before) }))
     }
@@ -869,8 +868,8 @@ class RecipesViewModel(
     /** "Delete recipe" (what's on the list stays); Undo brings it back. */
     fun removeFromLibrary(row: LibraryRow) =
         viewModelScope.launch {
-            val copies = c.repository.removeFromLibrary(row.key)
-            messages.send(UiMessage("Deleted ${row.title}", undo = { c.repository.restoreToLibrary(copies) }))
+            val removed = c.repository.removeFromLibrary(row.key)
+            messages.send(UiMessage("Deleted ${row.title}", undo = { c.repository.restoreToLibrary(removed) }))
         }
 
     private val messages = Channel<UiMessage>(Channel.BUFFERED)

@@ -2,6 +2,7 @@ package com.robert4lyf.hypershop.ui.list
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
@@ -342,6 +343,59 @@ class ListScreenTest {
         ui = ui.bought(5)
         compose.onNodeWithTag("item-6").assertIsDisplayed()
         compose.onNodeWithTag("bought").assertDoesNotExist()
+    }
+
+    /** A slip under "Bought": the row waits there too, to be tapped again, before it goes back to its aisle. */
+    @Test
+    fun aRowUntickedUnderBoughtStaysAMomentThere() {
+        var ui by mutableStateOf(SAMPLE_LIST.bought(3))
+        val live =
+            actions.copy(onToggle = { r ->
+                fun ListRow.tapped() = if (state == TickState.DONE) copy(state = TickState.OPEN) else copy(state = TickState.DONE)
+                ui = ui.copy(aisles = ui.aisles.map { (a, rows) -> a to rows.map { if (it.id == r.id) it.tapped() else it } })
+            })
+        compose.mainClock.autoAdvance = false
+        compose.setContent { HyperShopTheme(dynamicColor = false) { ListScreen(ui, live) } }
+
+        fun underBought() =
+            compose.onNodeWithTag("item-3").getBoundsInRoot().top >= compose.onNodeWithTag("bought").getBoundsInRoot().bottom - 1.dp
+
+        fun tap(tag: String) {
+            compose.onNodeWithTag(tag).performClick()
+            compose.mainClock.advanceTimeBy(LINGER_MS - 1000)
+        }
+        tap("bought")
+        tap("tick-3")
+        assertTrue(underBought())
+        // Put right where it happened, it stays bought.
+        tap("tick-3")
+        compose.mainClock.advanceTimeBy(LINGER_MS)
+        assertTrue(underBought())
+        tap("tick-3")
+        compose.mainClock.advanceTimeBy(LINGER_MS)
+        compose.onNodeWithTag("bought").assertDoesNotExist()
+        compose.onNodeWithTag("item-3").assertExists()
+    }
+
+    /** An aisle shut and then all bought, and something added to it while another tab was open: it isn't hidden. */
+    @Test
+    fun whatIsAddedFromAnotherTabOpensAShutAisle() {
+        var ui by mutableStateOf(SAMPLE_LIST)
+        var here by mutableStateOf(true)
+        compose.setContent {
+            val tabs = rememberSaveableStateHolder()
+            HyperShopTheme(dynamicColor = false) { if (here) tabs.SaveableStateProvider("list") { ListScreen(ui, actions) } }
+        }
+        compose.onNodeWithTag("aisle-DAIRY_EGGS").performClick()
+        compose.onNodeWithTag("item-4").assertDoesNotExist()
+        ui = SAMPLE_LIST.bought(4)
+        compose.waitForIdle()
+        here = false
+        compose.waitForIdle()
+        ui = SAMPLE_LIST
+        here = true
+        compose.waitForIdle()
+        compose.onNodeWithTag("item-4").assertExists()
     }
 
     @Test

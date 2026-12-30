@@ -1112,12 +1112,13 @@ class ReviewViewModel(
      */
     fun saveForLater() {
         val ready = _state.value as? ReviewState.Ready ?: return
-        if (busy) return
-        val s = stored ?: return
+        if (busy || stored == null) return
         busy = true
         _state.value = ready.copy(ui = ready.ui.copy(busy = true))
         act {
             try {
+                // Read here: an ingredient typed just before is stored first, as another copy.
+                val s = stored ?: return@act
                 c.repository.saveToLibrary(s.recipe.id, jobId)
                 offerPhoto(s.recipe.id)
                 stored = null
@@ -1144,6 +1145,9 @@ class ReviewViewModel(
             if (url != null) c.recipePhotos.offer(key, url)
         }
     }
+
+    /** [then] once what was done here is kept with the recipe: an ingredient typed as the screen is left. */
+    fun afterEdits(then: () -> Unit) = act { then() }
 
     /**
      * Back or swipe away without Add or Cancel: the job stays ready to review, and

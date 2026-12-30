@@ -332,6 +332,19 @@ class ReviewLeavingTest {
         assertEquals(listOf("Nan's lasagne", "500g beef mince", "1 onion"), failed.candidates)
     }
 
+    /** "Save recipe only" straight after an ingredient typed: it was said to be saved, and wasn't. */
+    @Test
+    fun saveRecipeOnlyKeepsWhatWasTypedJustBefore() {
+        val c = TestContainer.create(background = true)
+        val job = runBlocking { c.readyJob("2 onions", title = "Stew") }
+        val vm = ReviewViewModel(c, job)
+        await(vm.state) { it is ReviewState.Ready && !it.ui.busy }
+        assertTrue(vm.addLine("1 swede"))
+        vm.saveForLater()
+        await(vm.state) { it is ReviewState.Added }
+        assertEquals(listOf("Stew" to 2), runBlocking { c.repository.observeLibrary().first() }.map { it.title to it.lines })
+    }
+
     /** The link opens on a form to log in: the recipe is in the message, so Claude isn't paid to read the form. */
     @Test
     fun aLogInPageIsNotReadInsteadOfTheRecipeThatCameWithIt() {

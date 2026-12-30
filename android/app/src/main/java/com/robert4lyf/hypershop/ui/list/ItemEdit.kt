@@ -53,11 +53,20 @@ object ItemEdit {
      * an amount ("6"). Null for neither ("1 loaf").
      */
     fun pack(text: String): QtyBase? {
-        val (size, key) = Display.packSize(text) ?: return QuantityInput.parse(text)
+        // Read whole first, with or without what it comes in: "1/2 kg bag" ends like "2 kg" to a reader of packs.
+        val said = QuantityInput.parse(text)
+        for (q in listOf(said, QuantityInput.parse(text.trim().replace(LAST_WORD, "")))) {
+            if (q?.parts?.keys?.all { BaseKey.decode(it).dimension != Dimension.COUNT } == true) return q
+        }
+        // "100-150 g" is no one size.
+        if (NOT_ONE_NUMBER.containsMatchIn(text)) return null
+        val (size, key) = Display.packSize(text) ?: return said
         val many = SO_MANY.find(text)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 } ?: 1
         return QtyBase(mapOf(key.encode() to size * Rational.of(many)))
     }
 
+    private val LAST_WORD = Regex("""\s+\p{L}+$""")
+    private val NOT_ONE_NUMBER = Regex("""[\d½¼¾⅓⅔]\s*(?:[-–/⁄]|to\b)\s*[\d½¼¾⅓⅔]|\d\s*[½¼¾⅓⅔]""")
     private val SO_MANY = Regex("""^\s*(\d{1,2})\s*[x×]\s*\d""", RegexOption.IGNORE_CASE)
 
     /** The unit chips under the amount; "each" is a plain count. */

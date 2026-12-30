@@ -1157,6 +1157,8 @@ data class Withdrawn(
     val items: List<ListItem>,
     /** Rows that couldn't be found, with when, and are bought but for these: found, until these are back. */
     val setAside: Map<Long, Long> = emptyMap(),
+    /** When, for what else was written with it; 0 for nothing. */
+    val at: Long = 0,
 )
 
 /** What [ShoppingList.removeUseKeeping] took off the list, for Undo. */

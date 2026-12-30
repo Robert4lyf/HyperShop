@@ -26,6 +26,17 @@ class RationalTest {
         assertEquals(Rational.ZERO, Rational.of(0, 7))
     }
 
+    /** Multiplied out they are past a Long; what the two have in common is taken out first. */
+    @Test
+    fun fractionsWithLargeDenominatorsStayExact() {
+        val d = 6_000_000_000L
+        assertEquals(Rational.of(1, d / 2), Rational.of(1, d) + Rational.of(1, d))
+        assertEquals(Rational.of(1, d), Rational.of(3, d) - Rational.of(2, d))
+        assertEquals(Rational.ONE, Rational.of(d, 7) * Rational.of(7, d))
+        assertEquals(Rational.of(7), Rational.of(7, d) / Rational.of(1, d))
+        assertTrue(Rational.of(d + 1, d) > Rational.of(d - 1, d))
+    }
+
     @Test
     fun fromDoublePicksCookeryFractions() {
         assertEquals(Rational.of(1, 3), Rational.fromDouble(0.3333333))

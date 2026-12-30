@@ -48,6 +48,13 @@ class ItemEditTest {
         assertEquals(q(BaseKey.VOLUME, Rational.of(750)), ItemEdit.pack("750ml bottle"))
         assertEquals(q(BaseKey.ITEMS, Rational.of(6)), ItemEdit.pack("6"))
         assertNull(ItemEdit.pack("a loaf"))
+        // A fraction is not its last number, and a range is no one size.
+        assertEquals(q(BaseKey.MASS, Rational.of(500)), ItemEdit.pack("1/2 kg"))
+        assertEquals(q(BaseKey.VOLUME, Rational.of(1500)), ItemEdit.pack("1 1/2 l"))
+        assertEquals(q(BaseKey.VOLUME, Rational.of(1500)), ItemEdit.pack("1½ l bottle"))
+        assertEquals(q(BaseKey.MASS, Rational.of(500)), ItemEdit.pack("1/2 kg bag"))
+        assertNull(ItemEdit.pack("100-150 g"))
+        assertNull(ItemEdit.pack("100 to 150 g pack"))
     }
 
     @Test

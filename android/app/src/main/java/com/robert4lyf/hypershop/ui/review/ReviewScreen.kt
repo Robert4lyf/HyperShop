@@ -1,5 +1,6 @@
 package com.robert4lyf.hypershop.ui.review
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -178,7 +179,8 @@ fun ReviewScreen(
     onRow: (String) -> Unit,
     onServings: (Int) -> Unit,
     onAdd: () -> Unit,
-    onCancel: () -> Unit,
+    /** True with something typed and not added. */
+    onCancel: (Boolean) -> Unit,
     onRetryClaude: () -> Unit,
     onAisleInStock: (AisleCode) -> Unit,
     onClearInStock: () -> Unit,
@@ -186,8 +188,11 @@ fun ReviewScreen(
     onStopRetry: () -> Unit = {},
     /** X.11: keep the recipe without planning it; only for a new recipe (not an edit, not typed-in items). */
     onSaveForLater: () -> Unit = {},
-    /** "Later": back to the tab with the import kept on the ready card; null for an edit, where there is no card. */
-    onLater: (() -> Unit)? = null,
+    /**
+     * "Later": back to the tab with the import kept on the ready card; null for an edit, where there is no card. True when
+     * an ingredient in the field was added to it just now.
+     */
+    onLater: ((Boolean) -> Unit)? = null,
 ) {
     val list = rememberLazyListState()
     val addFocus = remember { FocusRequester() }
@@ -196,6 +201,9 @@ fun ReviewScreen(
     // What is typed in the field goes with the recipe, though its own Add was not tapped: it was dropped without a word.
     var typed by rememberSaveable { mutableStateOf("") }
     val addTyped = { (typed.isBlank() || edits.onAddLine(typed)).also { if (it) typed = "" } }
+    // Leaving the recipe on its card, what is typed goes with it; leaving an edit, it is something to ask about.
+    val later = onLater?.let { leave -> { leave(typed.isNotBlank() && addTyped()) } }
+    BackHandler(enabled = typed.isNotBlank()) { if (later != null) later() else onCancel(true) }
     val itemCount = 1 + (if (ui.notice != null) 1 else 0) + ui.aisles.sumOf { it.second.size + 1 } + 1
     LaunchedEffect(focusAdd) {
         if (focusAdd == 0) return@LaunchedEffect
@@ -205,10 +213,10 @@ fun ReviewScreen(
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().imePadding()) {
             TopBar(
-                onCancel,
+                { onCancel(typed.isNotBlank()) },
                 onClearInStock.takeUnless { ui.savedOnly },
                 onAddIngredient = { focusAdd++ },
-                onLater = onLater,
+                onLater = later,
                 onSaveOnly =
                     { if (addTyped()) onSaveForLater() }.takeIf { !ui.editing && !ui.byHand && !ui.savedOnly && !ui.busy },
             )

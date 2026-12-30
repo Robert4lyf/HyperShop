@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -104,7 +105,9 @@ class LibraryScreenTest {
         Espresso.pressBack()
         compose.onNodeWithTag("form-keep").performClick()
         assertEquals(0, closed)
-        compose.onNodeWithText("form").assertExists()
+        // On the screen again: Back had slid it away before it asked.
+        compose.waitForIdle()
+        compose.onNodeWithText("form").assertIsDisplayed()
         Espresso.pressBack()
         compose.onNodeWithTag("form-discard").performClick()
         assertEquals(1, closed)

@@ -54,7 +54,10 @@ class Rational private constructor(
 
     fun min(o: Rational): Rational = if (this <= o) this else o
 
-    override fun compareTo(other: Rational): Int = (num * other.den).compareTo(other.num * den)
+    override fun compareTo(other: Rational): Int {
+        val g = gcd(den, other.den)
+        return (num * (other.den / g)).compareTo(other.num * (den / g))
+    }
 
     override fun equals(other: Any?): Boolean = other is Rational && other.num == num && other.den == den
 

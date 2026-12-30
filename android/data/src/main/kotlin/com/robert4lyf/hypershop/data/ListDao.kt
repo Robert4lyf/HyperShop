@@ -647,7 +647,7 @@ interface ListDao {
     @Upsert
     suspend fun putRecipeNote(n: RecipeNoteEntity)
 
-    /** Undo of a finish: what it marked ready to cook is not. */
+    /** Undo of a finish, or of what was taken off: what it marked ready to cook is not. */
     @Query("UPDATE RecipeNote SET readySince = NULL WHERE readySince = :stamp")
     suspend fun clearReadyAt(stamp: Long)
 

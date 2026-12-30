@@ -1421,3 +1421,19 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - Sticks of celery don't make a typed recipe American, and a quart in a recipe in grams is an American one.
   - Left as it is: KNOWN_ISSUES 60.
   - Check: `ReadAsWrittenTest`, `DisplayBuyTest`, `WatchSyncCoordinatorTest`, `ReviewLeavingTest`, `LocaleForTest`, `ModelTest`.
+- [x] [hunt-21] The rest of what the reviewers found: "Ready to cook", "Bought", and two screens.
+  - "Save recipe only" straight after typing an ingredient said the recipe was saved, and it wasn't.
+  - Back on a form, then "Keep editing": the form stayed off the screen. It comes back.
+  - "Ready to cook" looked only at what the last shop bought. Now a recipe is ready whichever shops its things came from, and when
+    the last thing it waited for is swiped off, deleted or cleared after one. Undo takes the mark back.
+  - Cooked while next week's shopping for it was already on the list: the next shop still makes it ready.
+  - Deleting a recipe clears the mark. A double tap on "Mark as cooked" no longer loses its Undo.
+  - Everything ticked, and before Finish, Recipes offered to add the whole recipe again. It is on the list until Finish, so
+    "− Serves N +" asks for only the extra.
+  - A slip under "Bought": the row waits there a moment too, to be tapped again.
+  - An aisle shut, all bought, and something added to it from another tab: it opens.
+  - A usual pack of "1/2 kg" was 2 kg, and "1½ l bottle" nothing. "100-150 g" is asked about.
+  - An ingredient typed and not added goes with a recipe left for later; leaving an edit asks first.
+  - Left as it is: KNOWN_ISSUES 61.
+  - Check: `ReadyToCookTest`, `ReviewLeavingTest`, `ReviewScreenTest`, `LibraryScreenTest`, `ListScreenTest`, `RecipesViewModelTest`,
+    `ItemEditTest`, `RationalTest`.
