@@ -259,6 +259,9 @@ class ReviewViewModel(
     private var epoch: Long? = null
     private var preview: Preview? = null
     private var decisions: MutableMap<String, RowDecision> = mutableMapOf()
+
+    /** What is always at home, for a review that pre-ticks it ([ImportResult.preTick]); else nothing. Before init, as [ops]. */
+    private var staples: Set<String> = emptySet()
     private var servings: Int? = null
     private var units = UnitsSetting.METRIC
     private val aisleMoves = mutableMapOf<String, AisleCode>()
@@ -294,11 +297,17 @@ class ReviewViewModel(
     /** An edit or a library re-add: leaving it changes nothing, so there's nothing to undo or come back to. */
     val isThrowaway: Boolean get() = result?.throwaway == true
 
+    /** The Claude call in flight, or the last one: an answer that lands after Stop is laid over by [stopRetry]. */
+    private var pendingAnswer: Deferred<ImportResult>? = null
+
     /** See [act]. Declared before init, which uses it. */
     private val ops = Mutex()
 
     /** The load, so Cancel and "paste instead" need not wait for a slow page behind [ops]. */
     private val loadJob: Job
+
+    /** Pasted lines or a photo being read ([useLines], [retryPhoto]): for Cancel, as [loadJob]. */
+    private var readJob: Job? = null
 
     init {
         loadJob = act { load() }
@@ -331,9 +340,6 @@ class ReviewViewModel(
 
     private fun finished() = _state.value.let { it is ReviewState.Added || it == ReviewState.Cancelled || it == ReviewState.Gone }
 
-    /** The Claude call in flight, or the last one: an answer that lands after Stop is laid over by [stopRetry]. */
-    private var pendingAnswer: Deferred<ImportResult>? = null
-
     /**
      * Claude, and saving its answer on the job, run in the app's scope: leaving the
      * screen mid-call (the request is billed whether or not anyone waits) still
@@ -345,13 +351,13 @@ class ReviewViewModel(
         keep: (ImportResult) -> Boolean = { true },
     ): Deferred<ImportResult> =
         c
-            .claudeParse(jobId) {
+            .claudeParse(jobId) { current ->
                 c.importer
                     .parse(
                         r,
                         allowClaude = true,
                         model = c.settings.model.first(),
-                    ).also { if (keep(it)) c.importJobs.finish(jobId, withReviewOf(it, c.importJobs.get(jobId)?.result)) }
+                    ).also { if (keep(it) && current()) c.importJobs.finish(jobId, withReviewOf(it, c.importJobs.get(jobId)?.result)) }
             }.also { pendingAnswer = it }
 
     private suspend fun parseWithClaude(
@@ -377,6 +383,8 @@ class ReviewViewModel(
             targetServings = now.targetServings,
             inStockKeys = now.inStockKeys,
             decisionsSaved = now.decisionsSaved,
+            decidedKeys = now.decidedKeys,
+            atHomeLines = now.atHomeLines,
             aisleMoves = now.aisleMoves,
             corrections = now.corrections,
             claudeBefore = ReviewLines(now.lines, LineIdentity.originsOf(now)).takeIf { now.corrections.isNotEmpty() },
@@ -396,12 +404,20 @@ class ReviewViewModel(
                 delay(SLOW_MS)
                 (_state.value as? ReviewState.Loading)?.let { _state.value = it.copy(slow = true) }
             }
-        val job =
+        var job =
             try {
                 c.importJobs.awaitFinished(jobId)
             } finally {
                 slowTimer.cancel()
             }
+        if (job?.result?.lines.isNullOrEmpty()) {
+            // Lines pasted before the review was left, still being read: waited for, not asked for (and paid for) again.
+            c.parseInFlight(jobId)?.let {
+                _state.value = ReviewState.Loading(STAGE_CLAUDE)
+                it.join()
+                job = c.importJobs.get(jobId)
+            }
+        }
         var r = job?.result
         if (r == null) {
             // No result: a fetch given up on for pasted lines ([pasteInstead]), opened again before any were.
@@ -476,8 +492,8 @@ class ReviewViewModel(
         servings = r.targetServings ?: r.servings
         if (r.decisionsSaved) aisleMoves.putAll(r.aisleMoves)
         store(r)
-        decisions = c.repository.merger.defaultDecisions(preview!!.incoming, c.repository.staples()).toMutableMap()
-        if (!r.preTick) decisions.replaceAll { _, d -> d.copy(inStock = false) }
+        staples = if (r.preTick) c.repository.staples() else emptySet()
+        decisions = c.repository.merger.defaultDecisions(preview!!.incoming, staples).toMutableMap()
         if (r.editsUse != null) {
             // As it went on the list: a row is in stock when its lines were (and none was added).
             val lines = preview!!.incoming.lines
@@ -486,14 +502,46 @@ class ReviewViewModel(
             for (k in keys) decisions[k] = (decisions[k] ?: RowDecision()).copy(inStock = true)
         }
         if (r.decisionsSaved) {
-            // Back here after leaving (or Undo after Cancel): the decisions as they were left.
+            // Back here after leaving (or Undo after Cancel): the decisions as they were left. A row that was not there
+            // yet (Claude's reading arrived meanwhile) starts as [decideNewRows] has it.
             val saved = r.inStockKeys.toSet()
+            val decided = r.decidedKeys.toSet()
             for (row in preview!!.rows) {
                 val k = row.target.mergeKey
-                decisions[k] = (decisions[k] ?: RowDecision()).copy(inStock = k in saved)
+                if (decided.isEmpty() || k in decided) {
+                    decisions[k] = (decisions[k] ?: RowDecision()).copy(inStock = k in saved)
+                } else {
+                    decisions.remove(k)
+                }
             }
+            decideNewRows(r, r.atHomeLines)
         }
         recompute()
+    }
+
+    /**
+     * Claude can read a line as other items than the rules did: "Salt and pepper" was one, and becomes salt and black
+     * pepper. A row nothing was decided for starts as on any import (always at home, or to add), or at home when all of
+     * its lines were in rows put there by hand ([atHome]).
+     */
+    private fun decideNewRows(
+        r: ImportResult,
+        atHome: List<LineOrigin>,
+    ) {
+        val origins = LineIdentity.originsOf(r)
+        val byHand = atHome.toSet()
+        val lines = preview!!.incoming.lines
+        for ((key, at) in lines.indices.groupBy { lines[it].target.mergeKey }) {
+            if (key !in decisions) decisions[key] = RowDecision(inStock = key in staples || at.all { origins.getOrNull(it) in byHand })
+        }
+    }
+
+    /** The lines of the rows that are "At home" because they were put there on this review. */
+    private fun atHomeByHand(r: ImportResult): List<LineOrigin> {
+        val origins = LineIdentity.originsOf(r)
+        return preview?.incoming?.lines.orEmpty().withIndex()
+            .filter { (_, l) -> l.target.mergeKey.let { decisions[it]?.inStock == true && it !in staples } }
+            .mapNotNull { (i, _) -> origins.getOrNull(i) }
     }
 
     // Not cancellable part-way: a cancel between storing the recipe and taking it as [stored] would leak the row.
@@ -545,6 +593,8 @@ class ReviewViewModel(
                 targetServings = servings,
                 inStockKeys = decisions.filterValues { it.inStock }.keys.sorted(),
                 decisionsSaved = true,
+                decidedKeys = decisions.keys.sorted(),
+                atHomeLines = atHomeByHand(r),
                 aisleMoves = aisleMoves.toMap(),
                 corrections = corrections.values.toList(),
             )
@@ -574,25 +624,32 @@ class ReviewViewModel(
         ImportResult(input?.url, input?.subject, null, Importer.localeFor(input?.url, emptyList()), Method.MANUAL.name)
 
     /** "Select lines manually": the picked or pasted lines, parsed as a recipe and reviewed as usual. */
-    fun useLines(lines: List<String>) =
-        act {
-            val picked = lines.flatMap { it.lines() }.map { it.trim() }.filter { it.isNotEmpty() }
-            if (picked.isEmpty()) return@act
-            val claude = c.reviewGate.visible.value && c.apiKeyStore.get() != null
-            _state.value = ReviewState.Loading(if (claude) STAGE_CLAUDE else STAGE_LINES)
-            val from = failedFrom
-            // In the app's scope, as [parseWithClaude]: Back mid-call must not drop a billed answer's usage.
-            val r =
-                c
-                    .claudeParse(jobId) {
-                        val allow = c.reviewGate.visible.value
-                        c.importer.fromLines(picked, from?.title, allowClaude = allow, model = c.settings.model.first())
-                    }.await()
-                    .copy(url = from?.url?.takeIf { it.isNotEmpty() })
-            if (r.lines.isEmpty()) return@act fail(ImportError.NO_RECIPE, picked)
-            result = r
-            begin(r)
-        }
+    fun useLines(lines: List<String>) {
+        readJob = act { readLines(lines) }
+    }
+
+    private suspend fun readLines(lines: List<String>) {
+        val picked = lines.flatMap { it.lines() }.map { it.trim() }.filter { it.isNotEmpty() }
+        if (picked.isEmpty()) return
+        val claude = c.reviewGate.visible.value && c.apiKeyStore.get() != null
+        _state.value = ReviewState.Loading(if (claude) STAGE_CLAUDE else STAGE_LINES)
+        val from = failedFrom
+        // In the app's scope, as [parseWithClaude]: Back mid-call must not drop a billed answer. Saved on the job as
+        // soon as it is read, which also makes a job whose page could not be had one that is ready to review: it was
+        // left as failed, and "Review later" lost it.
+        val r =
+            c
+                .claudeParse(jobId, of = picked) { current ->
+                    val allow = c.reviewGate.visible.value
+                    c.importer
+                        .fromLines(picked, from?.title, allowClaude = allow, model = c.settings.model.first())
+                        .copy(url = from?.url?.takeIf { it.isNotEmpty() })
+                        .also { if (it.lines.isNotEmpty() && current()) c.importJobs.finish(jobId, it) }
+                }.await()
+        if (r.lines.isEmpty()) return fail(ImportError.NO_RECIPE, picked)
+        result = r
+        begin(r)
+    }
 
     private fun fail(
         e: ImportError,
@@ -615,16 +672,17 @@ class ReviewViewModel(
 
     /** "Try again" on a photo Claude could not read: the same photo (kept until it is read), asked again. */
     fun retryPhoto() {
-        act {
-            val r = failedFrom?.takeIf { it.photo != null && it.lines.isEmpty() } ?: return@act
-            _state.value = ReviewState.Loading(STAGE_CLAUDE)
-            val asked = r.copy(askClaude = true, claudePending = true, claudeTried = false, claudeNote = null, error = null)
-            val again = parseWithClaude(asked)
-            failedFrom = again
-            if (again.lines.isEmpty()) return@act failRead(again)
-            result = again
-            begin(again)
-        }
+        readJob =
+            act {
+                val r = failedFrom?.takeIf { it.photo != null && it.lines.isEmpty() } ?: return@act
+                _state.value = ReviewState.Loading(STAGE_CLAUDE)
+                val asked = r.copy(askClaude = true, claudePending = true, claudeTried = false, claudeNote = null, error = null)
+                val again = parseWithClaude(asked)
+                failedFrom = again
+                if (again.lines.isEmpty()) return@act failRead(again)
+                result = again
+                begin(again)
+            }
     }
 
     private suspend fun recompute(notice: String? = null) {
@@ -752,7 +810,7 @@ class ReviewViewModel(
     private fun lineQty(
         l: IncomingLine,
         inc: Incoming,
-    ): QtyBase = l.parsed.shopBase(inc.locale).times(inc.scale)
+    ): QtyBase = l.parsed.shopBase(inc.locale).let { if (l.noScale) it else it.times(inc.scale) }
 
     fun setInStock(
         key: String,
@@ -856,9 +914,7 @@ class ReviewViewModel(
                             // Laid over the review as it is now, not as it was when the call started: rows ticked
                             // and lines corrected meanwhile stand, and a second Ask Claude after Stop and an edit
                             // joins the first call (AppContainer.claudeParse).
-                            val kept = keepCorrections(again, result ?: asked, corrections.toMap())
-                            store(kept)
-                            result = kept
+                            lay(again, result ?: asked)
                         }
                     } finally {
                         busy = false
@@ -868,6 +924,18 @@ class ReviewViewModel(
                     if (!finished()) recompute()
                 }
             }
+    }
+
+    /** Claude's reading [again] in place of the review's lines ([before]), with what was corrected and decided on them. */
+    private suspend fun lay(
+        again: ImportResult,
+        before: ImportResult,
+    ) {
+        val atHome = atHomeByHand(before)
+        val kept = keepCorrections(again, before, corrections.toMap())
+        store(kept)
+        result = kept
+        decideNewRows(kept, atHome)
     }
 
     /** Claude's reading with the user's corrections laid over it, line by line ([LineIdentity.reconcile]). */
@@ -907,9 +975,7 @@ class ReviewViewModel(
             act {
                 val r = result ?: return@act
                 if (r.parsedBy == ParsedBy.CLAUDE || busy) return@act
-                val kept = keepCorrections(again, r, corrections.toMap())
-                store(kept)
-                result = kept
+                lay(again, r)
                 recompute("Claude's reading arrived")
             }
         }
@@ -1013,6 +1079,7 @@ class ReviewViewModel(
     fun cancel() {
         loadJob.cancel()
         retryJob?.cancel()
+        readJob?.cancel()
         act {
             stored?.let { c.repository.discardRecipe(it.recipe.id) }
             // Off the ready card while Undo shows: opening it from there meanwhile would be undone by the timer.
@@ -1235,7 +1302,7 @@ class ReviewViewModel(
     private fun isChoice(p: ParsedIngredient): Boolean = p.checkReason?.startsWith("\"A or B\"") == true && alternatives.nameOf(p) != null
 
     private fun aboutTheAmount(reason: String?): Boolean =
-        reason != null && listOf("amount", "unit", "count", "range").any { reason.contains(it) }
+        reason != null && listOf("amount", "unit", "count", "range", "the fruit is listed").any { reason.contains(it) }
 
     /** Edit the source line; it is parsed again with the rule parser. [onKey] gets the row's new key. */
     fun editLine(

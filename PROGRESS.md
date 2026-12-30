@@ -1166,3 +1166,14 @@ Five reviewers, each given one part to break: `:core`, `:data`, the app's screen
     watch's number for a row merged twice still finds it.
   - Check: `BugHuntDataTest`, `RecipeServingsTest` (`:data`), `RekeyTest` (`:core`), `LibraryOutboxTest`, `BackupManagerTest`,
     `BackupFileValidatorTest`, `ReviewViewModelTest` (`:app`)
+- [x] [hunt-4] The app's screens.
+  - The list closed the app at every open: items moved to an aisle that isn't their category's (chickpeas, tomatoes and
+    beans put under Pasta) were sorted into each other, and a category label came twice. Categories keep together there too.
+  - "Salt and pepper" was bought once Claude had read it as two; a row put "At home" by hand came back under Claude's name.
+  - Ingredients pasted for a page that couldn't be had were lost on "Review later"; now they wait on the ready card, and an
+    answer that lands after leaving is kept. Cancel closes at once while Claude reads them.
+  - Moving an item to another aisle took its category away for good. It keeps it.
+  - A row swiped away and put back could stay hidden. "All bought" with everything set aside is "Nothing left to buy".
+  - A photo taken holding the phone upright is kept upright; one chosen while Android had closed the app is kept too.
+  - Cooking notes typed and left without Save are kept. The next add after an Undo speaks for itself only.
+  - Check: `ListLabelsTest`, `ReviewLeavingTest`, `RecipePhotosTest`, `RecipesViewModelTest`, `RecipesScreenTest` (`:app`)

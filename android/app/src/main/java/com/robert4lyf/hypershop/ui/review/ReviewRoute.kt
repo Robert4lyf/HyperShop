@@ -202,7 +202,7 @@ fun ReviewRoute(
                     }
                     // Outlives this screen: the snackbar and its Undo belong to the list.
                     container.applicationScope.launch(Dispatchers.Main) {
-                        val r = snackbar.showTimed("Added ${s.count} items", "Undo", 6)
+                        val r = snackbar.showTimed(if (s.count == 1) "Added 1 item" else "Added ${s.count} items", "Undo", 6)
                         if (r == SnackbarResult.ActionPerformed) container.repository.undoImport(s.useId)
                     }
                 }

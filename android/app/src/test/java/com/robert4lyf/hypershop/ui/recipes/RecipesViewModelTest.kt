@@ -224,6 +224,23 @@ class RecipesViewModelTest {
         }
 
     @Test
+    fun anAddAfterAnUndoneOneSpeaksForItselfOnly() {
+        val c = TestContainer.create()
+        val keys = listOf(c.saved("Soup", "2 onions"), c.saved("Stew", "3 carrots"))
+        val vm = RecipesViewModel(c).shown()
+        val got = java.util.concurrent.CopyOnWriteArrayList<UiMessage>()
+        val watching = CoroutineScope(Dispatchers.Main).launch { vm.events.collect { got += it } }
+        val rows = await(vm.ui) { it.library.size == 2 }.library.associateBy { it.key }
+        vm.addToList(rows.getValue(keys[0]))
+        com.robert4lyf.hypershop.testutil.awaitTrue { got.size == 1 }
+        runBlocking { got[0].undo!!.invoke() }
+        vm.addToList(rows.getValue(keys[1]))
+        com.robert4lyf.hypershop.testutil.awaitTrue { got.size == 2 }
+        assertEquals("Added Stew · 1 to buy", got[1].text)
+        watching.cancel()
+    }
+
+    @Test
     fun addsWhileTheMessageIsUpMakeOneMessageWhoseUndoTakesThemAllBack() {
         // Step AA.7: three quick adds, one "3 recipes added" message; its Undo takes back all three (only the unbought).
         val c = TestContainer.create()

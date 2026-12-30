@@ -176,8 +176,9 @@ fun RecipesRoute(
     var photoFor by rememberSaveable { mutableStateOf<String?>(null) }
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            val row = ui.libraryRow(photoFor)
-            if (uri != null && row != null) vm.choosePhoto(row, uri)
+            // By its key: closed behind the picker, the app comes back before its recipes are read.
+            val key = photoFor
+            if (uri != null && key != null) vm.choosePhoto(key, uri)
             photoFor = null
         }
     detail?.let { snap ->
@@ -791,7 +792,7 @@ fun RecipeDetailContent(
                 Text("Your rating", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
                 StarRating(row.rating, onRate = { notes.onRate(row, it) })
                 RecipeCollections(row, collections, onCollections)
-                CookingNotes(row.notes, onSave = { notes.onNotes(row, it) }, modifier = Modifier.padding(top = 4.dp))
+                key(row.key) { CookingNotes(row.notes, onSave = { notes.onNotes(row, it) }, modifier = Modifier.padding(top = 4.dp)) }
                 row.photo?.let { path ->
                     RecipePhoto(
                         path,

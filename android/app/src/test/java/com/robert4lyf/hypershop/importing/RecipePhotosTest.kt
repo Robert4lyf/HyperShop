@@ -106,6 +106,20 @@ class RecipePhotosTest {
     }
 
     @Test
+    fun aPhotoTakenHoldingThePhoneUprightIsKeptUpright() {
+        val f = java.io.File.createTempFile("side", ".jpg").apply { writeBytes(jpeg(400, 200)) }
+        android.media.ExifInterface(f.path).apply {
+            setAttribute(android.media.ExifInterface.TAG_ORIENTATION, "6")
+            saveAttributes()
+        }
+        val key = saved("Upright")
+        assertTrue(runBlocking { c.recipePhotos.pick(key, android.net.Uri.fromFile(f)) })
+        val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(c.recipePhotos.file(note(key)!!.photo!!)!!.path, size)
+        assertEquals(200 to 400, size.outWidth to size.outHeight)
+    }
+
+    @Test
     fun aPhotoKnownButNotOnThisPhoneIsFetchedAgain() {
         // As after a restore onto another phone: the address came in the backup, the file did not.
         val key = saved("Dal")

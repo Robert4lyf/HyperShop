@@ -569,6 +569,26 @@ class RecipesScreenTest {
     }
 
     @Test
+    fun notesTypedAndLeftWithoutSaveAreKeptButNotAfterCancel() {
+        var open by mutableStateOf(true)
+        val got = mutableListOf<String>()
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) { if (open) CookingNotes("Simmer", onSave = { got += it }) }
+        }
+        compose.onNodeWithTag("cooking-notes").performTextReplacement("Simmer, then rest it")
+        compose.onNodeWithText("Cancel").performClick()
+        open = false
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), got)
+        open = true
+        compose.onNodeWithTag("cooking-notes").performTextReplacement("Simmer, then rest it")
+        // Swiped down, or Add to list tapped.
+        open = false
+        compose.waitForIdle()
+        assertEquals(listOf("Simmer, then rest it"), got)
+    }
+
+    @Test
     fun theRecipeSheetTakesStarsNotesAndAPhoto() {
         val photo =
             java.io.File.createTempFile("dal", ".jpg").apply {
@@ -594,7 +614,7 @@ class RecipesScreenTest {
         // The rating is one choice of five, read as such.
         compose.onNodeWithTag("rating").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4 of 5 stars"))
         compose.onNodeWithTag("rate-2").performClick()
-        // Notes are saved on Save only: typing alone changes nothing.
+        // Notes are saved on Save (or on leaving the page).
         compose.onNodeWithText("Simmer 10 min longer").assertExists()
         compose.onNodeWithTag("cooking-notes-save").assertDoesNotExist()
         compose.onNodeWithTag("cooking-notes").performTextReplacement("Simmer 10 min longer. Half the chilli.")

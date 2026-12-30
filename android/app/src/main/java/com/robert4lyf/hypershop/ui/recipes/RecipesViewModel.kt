@@ -535,7 +535,11 @@ class RecipesViewModel(
         val now = android.os.SystemClock.uptimeMillis()
         val joined = adds?.takeIf { it.message === lastShown && now - it.at < it.message.seconds * 1000L }
         val uses = joined?.uses.orEmpty() + added.useId
-        val undo: suspend () -> Unit = { for (u in uses.asReversed()) c.planner.takeBack(u) }
+        val undo: suspend () -> Unit = {
+            // Taken back: the next add's message is its own, not "2 recipes added".
+            adds = null
+            for (u in uses.asReversed()) c.planner.takeBack(u)
+        }
         val m =
             if (uses.size == 1) {
                 UiMessage("Added ${row.title} · ${added.toBuy} to buy", undo = undo)
@@ -698,12 +702,13 @@ class RecipesViewModel(
         notes: String,
     ) = c.applicationScope.launch { c.repository.setCookingNotes(row.key, notes) }
 
-    /** A photo chosen from the phone's photos for the recipe. */
+    /** A photo chosen from the phone's photos for the recipe saved under [key]: the app may have been closed meanwhile. */
     fun choosePhoto(
-        row: LibraryRow,
+        key: String,
         uri: Uri,
     ) = c.applicationScope.launch {
-        if (!c.recipePhotos.pick(row.key, uri)) messages.send(UiMessage("Couldn't use that photo"))
+        c.awaitReady()
+        if (!c.recipePhotos.pick(key, uri)) messages.send(UiMessage("Couldn't use that photo"))
     }
 
     /** The recipe page's own photo, for a recipe saved before photos were kept (or after one was removed). */

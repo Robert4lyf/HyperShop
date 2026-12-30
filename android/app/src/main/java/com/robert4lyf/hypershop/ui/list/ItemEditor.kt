@@ -218,11 +218,9 @@ internal fun ItemEditor(
                                 trailingIcon = { if (a == aisle) Icon(Icons.Rounded.Check, contentDescription = null) },
                                 onClick = {
                                     aisleMenu = false
-                                    if (a != aisle) {
-                                        aisle = a
-                                        // A category is the aisle's: one from the old aisle does not follow it.
-                                        if (group != null && group !in sheet.groups[a].orEmpty()) group = null
-                                    }
+                                    // The category stays: it is the ingredient's own, for good, and moving one row must
+                                    // not take it away (nor could the move's Undo give it back).
+                                    aisle = a
                                 },
                                 modifier = Modifier.testTag("aisle-${a.name}"),
                             )

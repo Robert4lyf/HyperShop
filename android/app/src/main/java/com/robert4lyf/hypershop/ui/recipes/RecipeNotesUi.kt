@@ -27,9 +27,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -183,8 +185,9 @@ fun StarRating(
 }
 
 /**
- * Cooking notes: typed freely, kept when Save is tapped (it only shows when there is
- * something to save), so an accidental tap in the field never changes what was there.
+ * Cooking notes: typed freely, kept when Save is tapped (it only shows when there is something to save) and when the
+ * page is left without: swiped down or Add to list tapped, what was typed was gone without a word. Cancel puts back
+ * what was there.
  */
 @Composable
 fun CookingNotes(
@@ -193,6 +196,8 @@ fun CookingNotes(
     modifier: Modifier = Modifier,
 ) {
     var text by rememberSaveable(notes) { mutableStateOf(notes.orEmpty()) }
+    val leave by rememberUpdatedState { if (text.trim() != notes.orEmpty()) onSave(text) }
+    DisposableEffect(Unit) { onDispose { leave() } }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedTextField(
             value = text,

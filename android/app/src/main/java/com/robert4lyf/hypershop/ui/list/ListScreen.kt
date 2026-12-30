@@ -50,9 +50,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +63,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -389,8 +391,10 @@ private sealed interface Cell {
     data class Label(
         val name: String,
         val group: String?,
+        /** How many labels of this name come before it: two cells with one key close the app. */
+        val nth: Int = 0,
     ) : Cell {
-        override fun key(aisle: AisleCode): Any = "group-${aisle.name}-$name"
+        override fun key(aisle: AisleCode): Any = "group-${aisle.name}-$name" + if (nth == 0) "" else "-$nth"
     }
 
     /** "3 bought": the aisle's bought rows, out of the way until asked for (and the untick one tap away). */
@@ -443,11 +447,15 @@ private fun BoughtRow(
 /** The rows with a label before each group's first ("Other" for rows without one). */
 private fun withLabels(rows: List<ListRow>): List<Cell> =
     buildList {
-        var last: String? = null
+        val seen = HashMap<String, Int>()
         rows.forEachIndexed { i, r ->
             val name = r.group ?: "Other"
-            if (i == 0 || name != last) add(Cell.Label(name, r.group))
-            last = name
+            // A category of yours called "Other" is not the rows without one.
+            if (i == 0 || r.group != rows[i - 1].group) {
+                val nth = seen.getOrDefault(name, 0)
+                seen[name] = nth + 1
+                add(Cell.Label(name, r.group, nth))
+            }
             add(Cell.Item(r))
         }
     }
@@ -618,12 +626,13 @@ private fun ListTop(
     }
 }
 
-/** "5 to buy · 2 bought", "5 to buy" before anything is ticked, "All bought" at the end. */
+/** "5 to buy · 2 bought", "5 to buy" before anything is ticked, "All bought" at the end (not when all of it is set aside). */
 internal fun listCount(
     left: Int,
     bought: Int,
 ): String =
     when {
+        left == 0 && bought == 0 -> "Nothing left to buy"
         left == 0 -> "All bought"
         bought == 0 -> "$left to buy"
         else -> "$left to buy · $bought bought"
@@ -694,6 +703,19 @@ private fun ListMenu(
     }
 }
 
+/** A card's count of [rows]: "3 to buy", "1 set aside" when that is all that's left of it, else "Bought ✓". */
+internal fun cardCount(rows: List<ListRow>): String {
+    val open = rows.filter { it.state != TickState.DONE }
+    val left = open.count { !it.unavailable }
+    return when {
+        left > 0 -> "$left to buy"
+        open.isNotEmpty() -> "${open.size} set aside"
+        else -> BOUGHT
+    }
+}
+
+private const val BOUGHT = "Bought ✓"
+
 @Composable
 private fun AisleTitle(
     aisle: AisleCode,
@@ -702,18 +724,18 @@ private fun AisleTitle(
     onToggle: () -> Unit,
     modifier: Modifier,
 ) {
-    val left = rows.count { it.state != TickState.DONE }
+    val count = cardCount(rows)
     val tint = aisle.style
     AisleHeading(
         aisle,
-        if (left == 0) "Bought ✓" else "$left to buy",
+        count,
         modifier
             .clickable(onClickLabel = if (open) "Collapse" else "Expand", role = Role.Button, onClick = onToggle)
             .semantics(mergeDescendants = true) {
                 heading()
                 stateDescription = if (open) "Expanded" else "Collapsed"
             }.testTag("aisle-${aisle.name}"),
-        countColor = if (left == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        countColor = if (count == BOUGHT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
         Icon(
             if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
@@ -773,11 +795,27 @@ private fun ListRowItem(
     }
     // A new state when the row changes, so a row that stays (partly bought) comes back settled.
     key(row.main, row.state) {
+        // Remembered, not saved: a row put back by Undo has its old id, and a saved state brought it back swiped away.
+        val density = LocalDensity.current
+        val reach = SwipeToDismissBoxDefaults.positionalThreshold
+        val remove by rememberUpdatedState { actions.onRemove(row) }
         val swipe =
-            rememberSwipeToDismissBoxState(confirmValueChange = { v ->
-                if (v != SwipeToDismissBoxValue.Settled) actions.onRemove(row)
-                true
-            })
+            remember {
+                var removed = false
+                SwipeToDismissBoxState(
+                    SwipeToDismissBoxValue.Settled,
+                    density,
+                    confirmValueChange = { v ->
+                        // Asked more than once on the way out: removed once.
+                        if (v != SwipeToDismissBoxValue.Settled && !removed) {
+                            removed = true
+                            remove()
+                        }
+                        true
+                    },
+                    positionalThreshold = reach,
+                )
+            }
         SwipeToDismissBox(
             swipe,
             modifier = tile.testTag("swipe-${row.id}"),
@@ -926,7 +964,7 @@ private fun RecipeTitle(
     actions: ListActions = ListActions({}, {}, {}),
 ) {
     val dark = LocalDarkTheme.current
-    val left = section.rows.count { it.state != TickState.DONE }
+    val said = cardCount(section.rows)
     val (container, content, icon) =
         when (section.kind) {
             RecipeSection.Kind.RECIPE -> {
@@ -968,10 +1006,10 @@ private fun RecipeTitle(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (left == 0) {
-            Text("Bought ✓", style = MaterialTheme.typography.labelLarge, color = content)
+        if (said == BOUGHT) {
+            Text(said, style = MaterialTheme.typography.labelLarge, color = content)
         } else {
-            CountPill("$left to buy", content)
+            CountPill(said, content)
         }
         if (section.kind != RecipeSection.Kind.SHARED) {
             // The recipe's own actions, here on its card (cut 1 of the review): the Recipes tab is the recipe book.
