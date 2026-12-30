@@ -43,16 +43,16 @@ data class CatalogEntry(
 }
 
 /**
- * Ingredients the catalogue no longer has, and what is bought instead. Lemon juice is always squeezed from a fresh lemon
- * (asked for, December 2026): there is no bottle of it to pick, swap to or land on. Lists, library edits and backups from
+ * Ingredients the catalogue no longer has, and what is bought instead. Lemon and lime juice are always squeezed from the fresh
+ * fruit (asked for, December 2026): there is no bottle of either to pick, swap to or land on. Lists, library edits and backups from
  * before still name them.
  */
 object Retired {
     /** Old id → the one that has its name now. */
-    val into = mapOf("lemon_juice" to "lemon")
+    val into = mapOf("lemon_juice" to "lemon", "lime_juice" to "lime")
 
     /** The words that came with them: your own edit of the ingredient, made before, doesn't have them. */
-    val words = mapOf("lemon" to listOf("lemon juice", "bottled lemon juice"))
+    val words = mapOf("lemon" to listOf("lemon juice", "bottled lemon juice"), "lime" to listOf("lime juice", "bottled lime juice"))
 }
 
 /**

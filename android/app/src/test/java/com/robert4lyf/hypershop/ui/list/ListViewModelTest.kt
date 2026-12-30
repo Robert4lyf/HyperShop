@@ -268,7 +268,7 @@ class ListViewModelTest {
     }
 
     @Test
-    fun limeJuiceTypedInIsLimesUnlessItSaysBottledAndLemonJuiceIsAlwaysLemons() {
+    fun lemonAndLimeJuiceTypedInAreTheFruitBottledOrNot() {
         val c = TestContainer.create()
         val vm = tracked(ListViewModel(c))
         await(vm.ui) { it.isEmpty }
@@ -276,8 +276,7 @@ class ListViewModelTest {
         assertEquals("2 limes", await(vm.ui) { it.aisles.isNotEmpty() }.row("lime").main)
         vm.addTyped("bottled lemon juice")
         assertEquals("1 lemon", await(vm.ui) { u -> u.aisles.flatMap { it.second }.size == 2 }.row("lemon").main)
-        vm.addTyped("bottled lime juice")
-        await(vm.ui) { u -> u.aisles.flatMap { it.second }.size == 3 }
+        assertTrue(vm.suggestions("lemon j").isEmpty() && vm.suggestions("lime j").isEmpty())
     }
 
     @Test

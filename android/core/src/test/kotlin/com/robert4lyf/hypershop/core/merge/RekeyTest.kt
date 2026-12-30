@@ -126,6 +126,8 @@ class RekeyTest {
             val l = rekeyed(juice to amount)
             assertEquals(mapOf(BaseKey.ITEMS.encode() to Rational.of(lemons)), l.total(l.liveItems.single().id).parts, "$amount")
         }
+        val limes = rekeyed(NewItem("cat:lime_juice", "lime_juice", "lime juice", "lime juice", AisleCode.DRINKS) to q(100, QtyUnit.ML))
+        assertEquals("cat:lime" to Rational.of(4), limes.liveItems.single().let { it.mergeKey to limes.total(it.id)[BaseKey.ITEMS] })
         // Beside lemons already there: one row.
         val both = rekeyed(NewItem("cat:lemon", "lemon", "lemon", "lemon", AisleCode.PRODUCE) to q(2, null), juice to QtyBase.PRESENCE)
         assertEquals(Rational.of(3), both.total(both.liveItems.single().id)[BaseKey.ITEMS])

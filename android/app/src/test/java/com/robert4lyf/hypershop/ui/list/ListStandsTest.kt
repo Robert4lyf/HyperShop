@@ -201,7 +201,7 @@ class ListStandsTest {
         add(vm, "1 bag potatoes", "2 boxes eggs", "2 bottles red wine", "3 stalks celery", "1 bottle lemon juice", "1 bottle lime juice")
         val said = rows().map { it.substringBefore(" /") }.toSet()
         assertEquals(
-            setOf("1 bag potatoes", "12 eggs", "2 bottles red wine", "3 sticks celery", "6 lemons", "lime juice"),
+            setOf("1 bag potatoes", "12 eggs", "2 bottles red wine", "3 sticks celery", "6 lemons", "9 limes"),
             said,
         )
         go(vm.toggle(id("celery")))

@@ -1324,6 +1324,8 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - `Retired` maps the old ingredient: a row of it on the list becomes lemons in Fruit & veg, and library edits, swaps and
     backups that name it mean lemons. That it was always at home, or had an aisle of its own, isn't said of lemons.
   - Found on the way: a size in brackets after a bag, bottle or box ("1 bag (200g) spinach") hid the ingredient, "bag spinach".
-  - Lime juice is as before: limes, unless the recipe says bottled.
   - Check: `JuiceAsFruitTest`, `RekeyTest`, `ReadAsWrittenTest` (`:core`), `ChoicesKeptTest` (`:data`), `IngredientLibraryTest`,
     `ListStandsTest`, `ListViewModelTest` (`:app`).
+- [x] [lime-1] The same for lime juice (asked for): limes, about 30 ml each, whatever the recipe says it comes in.
+  - "Bottled lime juice" is out of the catalogue too, and an old row, edit or backup of it means limes.
+  - Check: as for `[lemon-1]`.

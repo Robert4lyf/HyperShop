@@ -6,7 +6,7 @@ import com.robert4lyf.hypershop.core.model.UnitLocale
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
-/** V.2: lemon and lime juice in a recipe go on the list as the fruit; lime juice unless the recipe says bottled, lemon always. */
+/** V.2: lemon and lime juice in a recipe go on the list as the fruit, whatever the recipe says it comes in. */
 class JuiceAsFruitTest {
     private fun row(line: String) = recipe(listOf(line)).lines.single()
 
@@ -81,8 +81,10 @@ class JuiceAsFruitTest {
     }
 
     @Test
-    fun bottledLimeJuiceStaysJuice() {
-        assertEquals("cat:lime_juice", row("2 tbsp bottled lime juice").target.mergeKey)
+    fun soIsLimeJuice() {
+        val lines =
+            mapOf("2 tbsp bottled lime juice" to 1, "1 bottle lime juice" to 9, "2 lime juice" to 2, "lime juice from concentrate" to 1)
+        for ((line, n) in lines) assertEquals(mapOf("cat:lime" to Rational.of(n.toLong())), added(listOf(line)), line)
     }
 
     @Test

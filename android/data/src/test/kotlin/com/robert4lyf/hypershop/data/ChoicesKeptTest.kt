@@ -105,7 +105,7 @@ class ChoicesKeptTest {
         runBlocking {
             val base = CatalogLoader.default
             val juice =
-                base.byId["lime_juice"]!!.copy(id = "lemon_juice", name = "lemon juice", plural = "lemon juice", synonyms = emptyList())
+                base.byId["orange"]!!.copy(id = "lemon_juice", name = "lemon juice", plural = "lemon juice", synonyms = emptyList())
             val fruit = base.byId["lemon"]!!.let { l -> l.copy(synonyms = l.synonyms.filterNot { "juice" in it }) }
             val old = ListRepository(r.db, Catalog("old", base.entries.filter { it.id != "lemon" } + fruit + juice), clock = { r.now })
             old.rekeyIfCatalogChanged()

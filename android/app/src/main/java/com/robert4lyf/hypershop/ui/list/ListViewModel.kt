@@ -1129,7 +1129,7 @@ class ListViewModel(
 
     /**
      * A typed line read as a recipe's would be on its way to the list: "lime juice" is limes (V.2), whoever
-     * typed it, unless it says it comes in a bottle. Typed here, a pint is a British one (568 ml).
+     * typed it. Typed here, a pint is a British one (568 ml).
      */
     private fun typed(line: String) = c.repository.merger.let { it.juiceAsFruit(it.oneCountUnit(c.ruleParser.parse(line)), UnitLocale.UK) }
 

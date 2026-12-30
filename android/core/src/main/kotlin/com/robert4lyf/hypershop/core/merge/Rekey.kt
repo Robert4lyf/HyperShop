@@ -108,26 +108,31 @@ object Rekey {
         list: ShoppingList,
         catalog: Catalog,
     ): ShoppingList {
-        val now =
-            list.liveItems.mapNotNull { i ->
-                val old = i.mergeKey.removePrefix("cat:").takeIf { it !in catalog.byId }
-                val entry = Retired.into[old]?.let { catalog.byId[it] } ?: return@mapNotNull null
-                if (catalog.lookup(i.displayName)?.id != entry.id) return@mapNotNull null
-                i.copy(displayName = entry.name, aisle = entry.aisle, onHand = i.onHand?.let(::asLemons))
-            }.associateBy { it.id }
+        val now = HashMap<Long, ListItem>()
+        for (i in list.liveItems) {
+            val old = i.mergeKey.removePrefix("cat:").takeIf { it !in catalog.byId }
+            val entry = Retired.into[old]?.let { catalog.byId[it] } ?: continue
+            if (catalog.lookup(i.displayName)?.id != entry.id) continue
+            now[i.id] = i.copy(displayName = entry.name, aisle = entry.aisle, onHand = i.onHand?.let { asFruit(it, entry.id) })
+        }
         if (now.isEmpty()) return list
         return list.copy(
             items = list.items + now,
             contributions =
-                list.contributions.map {
-                    if (it.itemId in now) it.copy(qty = asLemons(it.qty), unitHint = null, homeUsed = it.homeUsed?.let(::asLemons)) else it
+                list.contributions.map { c ->
+                    val fruit = now[c.itemId]?.let { Retired.into[it.mergeKey.removePrefix("cat:")] } ?: return@map c
+                    c.copy(qty = asFruit(c.qty, fruit), unitHint = null, homeUsed = c.homeUsed?.let { asFruit(it, fruit) })
                 },
         )
     }
 
-    /** So much juice as the lemons it takes; a bottle, or no amount, is one: nothing says how much of it was wanted. */
-    private fun asLemons(q: QtyBase): QtyBase {
-        val n = Juice.lemons(q[BaseKey.VOLUME] + q[BaseKey.MASS]) + q[BaseKey.ITEMS]
+    /** So much juice as the [fruit] it takes; a bottle, or no amount, is one: nothing says how much of it was wanted. */
+    private fun asFruit(
+        q: QtyBase,
+        fruit: String,
+    ): QtyBase {
+        val ml = q[BaseKey.VOLUME] + q[BaseKey.MASS]
+        val n = (if (ml.isZero) ml else Juice.whole(ml, Juice.YIELD.getValue(fruit))) + q[BaseKey.ITEMS]
         return QtyBase.of(if (n.isZero) Rational.ONE else n, null, UnitLocale.UK)
     }
 }

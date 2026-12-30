@@ -1221,10 +1221,7 @@ class ListRepository(
                 name = item.displayName,
                 quantity = v / (typed?.baseFactor(UnitLocale.UK) ?: Rational.ONE),
                 unit = unit,
-            ).let { p ->
-                // On the list as juice, so it was typed as a bottle of it: a recipe's "lime juice" would be limes.
-                if (merger.juiceAsFruit(p, UnitLocale.UK) == p) p else p.copy(note = "bottled")
-            }
+            )
         }
     }
 

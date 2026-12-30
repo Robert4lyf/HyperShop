@@ -217,9 +217,9 @@ object Display {
         entry.displayPolicy == DisplayPolicy.VOLUME || isBottled(entry) ||
             entry.gramsEach != null && entry.packNote?.let(::packSize) == entry.gramsEach to BaseKey.MASS
 
-    /** Soy sauce, wine, vanilla: a bottle of it, whatever a recipe's spoons come to. Not lime juice: "2 lime juice" is that of two. */
+    /** Soy sauce, wine, vanilla: a bottle of it, whatever a recipe's spoons come to. */
     fun isBottled(entry: CatalogEntry): Boolean =
-        entry.displayPolicy == DisplayPolicy.PRESENCE && entry.shoppingUnit.trim().lowercase() == "bottle" && entry.id != "lime_juice"
+        entry.displayPolicy == DisplayPolicy.PRESENCE && entry.shoppingUnit.trim().lowercase() == "bottle"
 
     /** Nothing, three tablespoons or a fifth of a bottle: out of the one that is bought anyway, not a reason for another. */
     private fun isLittle(

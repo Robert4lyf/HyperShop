@@ -123,20 +123,23 @@ class IngredientLibraryTest {
         runBlocking {
             val (lib, catalog) = library()
             val lemon = EntryEdit.of(base.byId.getValue("lemon"))
-            val lime = EntryEdit.of(base.byId.getValue("lime_juice"))
+            val orange =
+                EntryEdit.of(
+                    base.byId.getValue("lime"),
+                ).copy(id = "orange", name = "orange", plural = "oranges", synonyms = emptyList())
             val before =
                 listOf(
-                    lime.copy(id = "lemon_juice", name = "lemon juice", plural = "lemon juice", synonyms = listOf("bottled lemon juice")),
-                    lemon.copy(synonyms = listOf("lemon zest"), swaps = listOf("lemon_juice", "lime"), replaceWith = "lemon_juice"),
-                    lime.copy(replaceWith = "lemon_juice", swaps = listOf("lemon_juice", "lemon")),
+                    orange.copy(id = "lemon_juice", name = "lemon juice", plural = "lemon juice", synonyms = listOf("bottled lemon juice")),
+                    lemon.copy(synonyms = listOf("lemon zest"), swaps = listOf("lemon_juice", "lime_juice"), replaceWith = "lemon_juice"),
+                    orange.copy(replaceWith = "lemon_juice", swaps = listOf("lemon_juice", "lemon")),
                 )
             lib.replaceAll(before)
             val (again, now) = library()
             for (c in listOf("mended" to IngredientLibrary.mended(before), "read" to again.edits.value.values.toList())) {
                 val byId = c.second.associateBy { it.id }
-                assertEquals(c.first, setOf("lemon", "lime_juice"), byId.keys)
+                assertEquals(c.first, setOf("lemon", "orange"), byId.keys)
                 assertEquals(c.first, listOf("lime") to null, byId.getValue("lemon").let { it.swaps to it.replaceWith })
-                assertEquals(c.first, listOf("lemon") to "lemon", byId.getValue("lime_juice").let { it.swaps to it.replaceWith })
+                assertEquals(c.first, listOf("lemon") to "lemon", byId.getValue("orange").let { it.swaps to it.replaceWith })
             }
             assertEquals("lemon", now.lookup("lemon juice")?.id)
             assertEquals("lemon", now.lookup("bottled lemon juice")?.id)

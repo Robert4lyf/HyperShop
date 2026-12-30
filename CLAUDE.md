@@ -85,8 +85,8 @@ and retry; `verify.sh` already does.
   relabelled (`relabelUse`), not rescaled. Only "− Serves N +" on something already known scales (`rescaleUse`).
 - **Juice is rounded to whole fruit after the servings, never before.** `Merger.juiceAsFruit` takes the scale, and a
   change of servings on the list goes through `ListRepository.rescaled`, not `ShoppingList.rescaleUse` alone.
-  Lemon juice is always fresh lemons, never a bottle, even where the recipe says bottled: the catalogue has no such ingredient
-  (`Retired` turns what older lists, edits and backups say of one into lemons). Bottled lime juice is still a bottle.
+  Lemon and lime juice are always the fresh fruit, never a bottle, even where the recipe says bottled: the catalogue has no such
+  ingredients (`Retired` turns what older lists, edits and backups say of one into the fruit).
 - **A review's "at home" choices are kept by line as well as by row** (`ImportResult.atHomeLines`): Claude's reading gives a
   row another key, and a new row of its starts as an import's would.
 - **"Goes well with" claims only what the list would say.** `GoesWell` says "1 pot does both" from `Display.whole`, the list's

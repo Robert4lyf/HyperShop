@@ -170,7 +170,7 @@ boneless chicken thigh,chicken_thigh
 boneless lamb shoulder,lamb
 boneless skinless chicken breast,chicken_breast
 bottled lemon juice,lemon
-bottled lime juice,lime_juice
+bottled lime juice,lime
 bouillon,stock_cube
 bouillon cube,stock_cube
 bouquet garni,mixed_herbs_fresh
@@ -1031,7 +1031,8 @@ lightly salted butter,salted_butter
 lima bean,butter_beans
 lima beans,butter_beans
 lime,lime
-lime juice,lime_juice
+lime juice,lime
+lime juice concentrate,lime
 lime leaf,lime_leaves
 lime leaves,lime_leaves
 lime wedge,lime
