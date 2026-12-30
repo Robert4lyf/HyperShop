@@ -167,9 +167,16 @@ object Display {
             // the measure fills on top.
             val packed = parts.filterKeys { isPackOf(it, entry) }
             val loose = parts - packed.keys
-            if (loose.keys.any { it.dimension == Dimension.COUNT && it != BaseKey.ITEMS }) return null
+            val whole = packed.values.fold(Rational.ZERO) { a, v -> a + v }
+            // A jar of a spice, a bunch of a herb: shown by name alone when one will do. More than one whole pack asked
+            // for is said, whatever little is asked beside it: "2 bunches" and a tablespoon were "coriander", and one was bought.
+            val named = entry.displayPolicy == DisplayPolicy.PRESENCE && !isBottled(entry)
+            if (loose.keys.any { it.dimension == Dimension.COUNT && it != BaseKey.ITEMS }) {
+                if (!named || whole <= Rational.ONE) return null
+                val n = wholePacks(whole, Rational.ZERO)
+                return Buy("${fraction(n)} ${pluralOf(unit)}", n, false, null, true, unit)
+            }
             if (packed.isNotEmpty()) {
-                val whole = packed.values.fold(Rational.ZERO) { a, v -> a + v }
                 if (isBottled(entry) && isLittle(loose, entry)) {
                     val n = wholePacks(whole, Rational.ZERO)
                     return Buy("${fraction(n)} ${if (n > Rational.ONE) pluralOf(unit) else unit}", n, false, null, true, unit)
@@ -178,10 +185,17 @@ object Display {
                 val unsized = isBottled(entry) && entry.packNote?.let(::packSize) == null
                 val fill = if (loose.isEmpty()) null else fill(loose, entry) ?: if (unsized) null else return null
                 // A teaspoon on top of a jar of cumin is not a second jar, nor on top of a sachet of yeast a second pack.
-                if (entry.displayPolicy == DisplayPolicy.PRESENCE && !isBottled(entry)) {
-                    if (fill == null || fill.packs <= Rational.ONE) return null
-                }
-                val n = wholePacks(whole + (fill?.packs ?: Rational.ZERO), fill?.slack ?: Rational.ZERO)
+                val little = named && (fill == null || fill.packs <= Rational.ONE)
+                if (little && whole <= Rational.ONE) return null
+                val n =
+                    if (little) {
+                        wholePacks(
+                            whole,
+                            Rational.ZERO,
+                        )
+                    } else {
+                        wholePacks(whole + (fill?.packs ?: Rational.ZERO), fill?.slack ?: Rational.ZERO)
+                    }
                 val also = if (loose.isEmpty()) null else needed(loose, fill, entry, units, hint)
                 val need = also?.let { "${fraction(whole)} ${if (whole > Rational.ONE) pluralOf(unit) else unit} + $it needed" }
                 return Buy("${fraction(n)} ${if (n > Rational.ONE) pluralOf(unit) else unit}", n, false, need, true, unit)
@@ -615,13 +629,15 @@ object Display {
         val imperial = units == UnitsSetting.IMPERIAL || (units == UnitsSetting.AS_WRITTEN && (hint == QtyUnit.OZ || hint == QtyUnit.LB))
         if (imperial) {
             val oz = g / QtyUnit.OZ.baseFactor(UnitLocale.US)!!
-            return if (oz >= Rational.of(16)) {
-                "${fraction(
-                    roundUp(oz / Rational.of(16), Rational.of(1, 4)),
-                )}lb"
-            } else {
-                "${fraction(roundUp(oz, Rational.of(1, 4)))}oz"
-            }
+            val quarter = Rational.of(1, 4)
+            // Rounded first, so 450 g reads "1lb" and not "16oz"; and a hair over a quarter of a pound is that quarter
+            // (454 g is a pound, not 1¼lb): up to a fiftieth over, less than a quarter of an ounce in a pound.
+            val shown = roundUp(oz, quarter)
+            if (shown < Rational.of(16)) return "${fraction(shown)}oz"
+            val lb = oz / Rational.of(16)
+            val up = roundUp(lb, quarter)
+            val under = up - quarter
+            return "${fraction(if (under >= Rational.ONE && lb <= under * Rational.of(51, 50)) under else up)}lb"
         }
         // Rounded first, so 998 g reads "1kg" and not "1000g".
         val d = g.toDouble().let { if (it >= 100) roundUpD(it, 10.0) else it }

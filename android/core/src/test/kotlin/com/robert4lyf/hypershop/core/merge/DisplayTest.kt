@@ -24,6 +24,12 @@ class DisplayTest {
         assertEquals("230g", Display.mass(Rational.of(227), UnitsSetting.METRIC))
         assertEquals("1.1kg", Display.mass(Rational.of(1050), UnitsSetting.METRIC))
         assertEquals("8oz", Display.mass(Rational.of(2268, 10), UnitsSetting.IMPERIAL))
+        // [hunt-23] A pound is a pound: 450 g was "16oz", and 454 g "1¼lb".
+        assertEquals("1lb", Display.mass(Rational.of(450), UnitsSetting.IMPERIAL))
+        assertEquals("1lb", Display.mass(Rational.of(454), UnitsSetting.IMPERIAL))
+        assertEquals("1¼lb", Display.mass(Rational.of(500), UnitsSetting.IMPERIAL))
+        assertEquals("2lb", Display.mass(Rational.of(908), UnitsSetting.IMPERIAL))
+        assertEquals("15½oz", Display.mass(Rational.of(435), UnitsSetting.IMPERIAL))
         assertEquals("1¼ cups", Display.volume(Rational.of(300), UnitsSetting.IMPERIAL))
         assertEquals("⅓", Display.fraction(Rational.of(1, 3)))
     }

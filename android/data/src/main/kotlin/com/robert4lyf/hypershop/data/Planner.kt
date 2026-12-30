@@ -157,13 +157,19 @@ class Planner(
         db.withTransaction {
             val meals = dao.mealsOfUse(useId)
             if (meals.isEmpty()) repo.removeFromList(useId)
-            for (m in meals) unplan(m.id)
+            val added = repo.load().uses[useId]?.addedAt
+            // A meal planned before this add, which the add went on as, was not made by it: it stays planned and is
+            // off the list again, as [ListRepository.undoImport] leaves one. Deleted, "Most used" forgot the earlier add.
+            for (m in meals) unplan(m.id, keep = added != null && m.addedAt < added)
             // A recipe that put nothing on the list (every line at home): [unplan] leaves a use with nothing to buy
             // alone, as it should for a meal already shopped for, so this one stayed "On your list" after Undo
             // (KNOWN_ISSUES #50). Nothing of it was bought, so Undo takes the whole use back.
             val l = repo.load()
             if (useId in l.uses && l.contributionsOfUse(useId).none { it.coveredBy != null } && dao.mealsOfUse(useId).isEmpty()) {
                 repo.removeUse(useId)
+            } else if (useId in l.uses && dao.mealsOfUse(useId).isEmpty()) {
+                // Something of it was bought while the Undo showed: that stays bought, and the recipe is off the list.
+                repo.shelve(useId)
             }
         }
     }
@@ -173,7 +179,13 @@ class Planner(
      * list, that comes off too (bought items stay bought); a meal already shopped
      * for leaves the list alone. Null when it was gone already.
      */
-    suspend fun unplan(id: Long): MealRemoval? =
+    suspend fun unplan(id: Long): MealRemoval? = unplan(id, keep = false)
+
+    /** [unplan]; with [keep] the meal stays planned, off the list. */
+    private suspend fun unplan(
+        id: Long,
+        keep: Boolean,
+    ): MealRemoval? =
         db.withTransaction {
             val m = dao.plannedMeal(id) ?: return@withTransaction null
             val l = repo.load()
@@ -194,7 +206,7 @@ class Planner(
                     }
                 }
             }
-            dao.deletePlannedMeals(listOf(id))
+            if (keep) dao.linkMeal(id, null) else dao.deletePlannedMeals(listOf(id))
             MealRemoval(m, use, withdrawn)
         }
 

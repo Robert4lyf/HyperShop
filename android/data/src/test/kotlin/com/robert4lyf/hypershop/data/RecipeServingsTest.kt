@@ -53,6 +53,39 @@ class RecipeServingsTest {
         r.repo.saveToLibrary(s.recipe.id, null, edit = true)
     }
 
+    /** [hunt-23] Swiped off, the recipe then made for more, and Undo: what comes back is for as many as it is made for now. */
+    @Test
+    fun undoOfASwipeAfterTheServingsMovedBringsBackWhatIsNeededNow() =
+        runBlocking {
+            val key = r.save("Soup", "2 onions", "1 leek", servings = 2)
+            val use = add(key)
+            val gone = r.repo.removeUnbought(r.repo.snapshot().itemByKey("cat:onion")!!.id)!!
+            assertTrue(planner.setUseServings(use, 4))
+            r.repo.undoRemoveUnbought(gone)
+            assertEquals(Rational.of(4), onions())
+            // And from there it scales as the rest does.
+            assertTrue(planner.setUseServings(use, 2))
+            assertEquals(Rational.of(2), onions())
+        }
+
+    /** [hunt-23] An edit that says it serves six, and adds a pinch of salt: still a correction, and true of what is on the list. */
+    @Test
+    fun aNumberCorrectedWithALineAddedIsTrueOfTheListToo() =
+        runBlocking {
+            val key = r.save("Dal", "2 onions", "200g red lentils", servings = 4)
+            val use = add(key)
+            val before = amounts()
+            edit(key, 6, "2 onions", "200g red lentils", "1 pinch salt")
+            assertEquals(before, amounts())
+            assertEquals(6, onList(use))
+            assertEquals(6, meal(use))
+            // Rewritten for fewer, with a line gone: the list's four stay four.
+            val other = r.save("Stew", "4 carrots", "2 leeks", servings = 4)
+            val stew = add(other)
+            edit(other, 2, "2 carrots")
+            assertEquals(4, onList(stew))
+        }
+
     @Test
     fun aRecipeThatDidNotSayIsGivenANumberAndOnlyThenScales() =
         runBlocking {

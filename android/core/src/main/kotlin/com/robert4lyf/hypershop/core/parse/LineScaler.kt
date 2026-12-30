@@ -238,8 +238,11 @@ class LineScaler(
                 return when {
                     // "(about 3)", "(1 medium)", "(from 1 lemon)", but not "(2)"
                     unit == null && before !in BEFORE_AMOUNT && after !in Lexicon.qualifiers -> Role.UNKNOWN
-                    // "1 (400g) tin", "2 tins (400g) tomatoes": the size of one.
-                    !total && measured && edits.isNotEmpty() && (isPack(close + 1) || edits.any { it.container }) -> Role.SIZE
+                    // "1 (400g) tin", "1 tin (400g) tomatoes": the size of the one. After several ("2 tins (800g)") it may
+                    // be what they all hold, which is how the list reads it: halved to "1 tin (800g)" it would say a tin
+                    // holds the whole recipe's weight. Not vouched for, so the line stays as written.
+                    !total && measured && edits.isNotEmpty() && (isPack(close + 1) || edits.any { it.container }) ->
+                        if (edits.all { it.from == Rational.ONE }) Role.SIZE else Role.UNKNOWN
                     edits.isEmpty() && !atStart(open) -> Role.AMOUNT // "Butter (200g)"
                     edits.isEmpty() -> Role.UNKNOWN
                     else -> Role.AMOUNT

@@ -36,6 +36,7 @@
         "rc-031",
         "rc-032",
         "rc-033",
+        "rc-034",
         "rc-035",
         "rc-036",
         "rc-037",
@@ -269,7 +270,6 @@
         "rc-284"
     ],
     "acceptedWrong": [
-        "rc-034",
         "rc-122",
         "rc-131",
         "rc-162",
@@ -313,7 +313,7 @@
         "rc-031": "nqucaogxs",
         "rc-032": "nqucaogxs",
         "rc-033": "nqucaogxsF",
-        "rc-034": "quaogxs",
+        "rc-034": "nqucaogxs",
         "rc-035": "nqucaogxs",
         "rc-036": "nqucaogxs",
         "rc-037": "nqucaogxs",

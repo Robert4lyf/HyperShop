@@ -516,7 +516,12 @@ class ListViewModel(
     }
 
     /** The menu's choice of layout. */
-    fun setView(v: ListView) = viewModelScope.launch { c.settings.setListView(v) }
+    fun setView(v: ListView) =
+        viewModelScope.launch {
+            // Group by recipe has no arranging: left on, it came back by itself with the next change of view.
+            if (v == ListView.RECIPE) arranging.value = false
+            c.settings.setListView(v)
+        }
 
     /** After Finish with rows unbought: how many, while the "keep or drop?" prompt is up; null otherwise. */
     val carryOver = MutableStateFlow<Int?>(null)
@@ -865,6 +870,10 @@ class ListViewModel(
     }
 
     fun closeItem() {
+        // A save that was written but whose ingredient file wasn't: its sheet is shut now, and the edit waits in the
+        // outbox. Kept, the mark made the next Save of this item, of something else, say "Saved" and save nothing.
+        committedSaves.clear()
+        savedState["committedSave"] = null
         savedState["openItem"] = null
         openJob?.cancel()
         _sheet.value = null
@@ -1071,9 +1080,12 @@ class ListViewModel(
             if (lines.isEmpty()) return@run
             if (lines.size == 1) {
                 val p = typed(lines.single())
+                // Not one that is bought: that is out of sight under "Bought", with nothing of it left to buy. Typed
+                // again it is wanted again, and goes on as any add does (what is bought stays bought).
                 val existing =
                     try {
-                        c.repository.snapshot().itemByKey(c.repository.target(p.name).mergeKey)
+                        val list = c.repository.snapshot()
+                        list.itemByKey(c.repository.target(p.name).mergeKey)?.takeUnless { list.isDone(it.id) }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {

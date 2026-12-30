@@ -778,13 +778,21 @@ class RuleParser(
                 }
                 // "juice from 1 lemon": "from" is read with "of" by juiceOf below, not as the end of the name (review C.23).
                 val juiceFrom = w == "from" && joinWords(kept).lowercase() in Regexless.PARTS
+                // "peas in the pod", "beef for stewing": a name the catalogue has with the word in it goes on past it.
+                val through = if (kept.isNotEmpty() && w in Lexicon.nameEnders) continuesCatalogName(kept, words, idx) else 0
+                if (through > 0) {
+                    kept += words.subList(idx, through)
+                    idx = through
+                    continue
+                }
                 if (kept.isNotEmpty() && (w in Lexicon.nameEnders || w in Lexicon.prep) && !startsCatalogName(words, idx) && !juiceFrom) {
                     notes += span(toks.indexOf(t), toks.indexOf(words.last()) + 1)
                     break
                 }
                 val removable =
                     w in Lexicon.prep || w in Lexicon.qualifiers ||
-                        (w == "and" && kept.isEmpty() && moved.isNotEmpty())
+                        (w == "and" && kept.isEmpty() && moved.isNotEmpty()) ||
+                        (kept.isEmpty() && howWarm(words, idx))
                 if (removable && !startsCatalogName(words, idx)) moved += t.text.lowercase() else kept += t
                 idx++
             }
@@ -883,6 +891,39 @@ class RuleParser(
                 (kind(k) == Kind.WORD || kind(k) == Kind.DASH) && word(k) !in Lexicon.nameEnders && word(k) !in Lexicon.prep
             while (end < limit && inName(end)) end++
             return end > at && entryOf(joinWords(toks.subList(at, end))) != null
+        }
+
+        /**
+         * "Hot vegetable stock", "lukewarm water": how warm it is when it goes in, not what is bought. Lukewarm and tepid
+         * are never part of a name; hot and boiling only before something poured ("hot paprika" is its own thing).
+         */
+        fun howWarm(
+            words: List<Token>,
+            idx: Int,
+        ): Boolean {
+            val w = words[idx].text.lowercase()
+            if (w !in WARMTH && w !in HOW_HOT) return false
+            var end = idx + 1
+            while (end < words.size && words[end].text.lowercase().let { it !in Lexicon.nameEnders && it !in Lexicon.prep }) end++
+            if (end == idx + 1) return false
+            val rest = words.subList(idx + 1, end).joinToString(" ") { it.text }
+            if (entryOf(rest) == null) return false
+            return w in WARMTH || words[end - 1].text.lowercase() in POURED
+        }
+
+        /** Where the catalogue name that [kept] and the words from [idx] make ends; 0 when they make none. */
+        fun continuesCatalogName(
+            kept: List<Token>,
+            words: List<Token>,
+            idx: Int,
+        ): Int {
+            val before = joinWords(kept)
+            for (end in minOf(words.size, idx + MAX_KEY_WORDS) downTo idx + 2) {
+                val next = words.getOrNull(end)?.text?.lowercase()
+                if (next != null && next !in Lexicon.nameEnders && next !in Lexicon.prep) continue
+                if (catalog.lookup(before + " " + words.subList(idx, end).joinToString(" ") { it.text }) != null) return end
+            }
+            return 0
         }
 
         fun startsCatalogName(
@@ -1100,6 +1141,12 @@ class RuleParser(
         val METRIC = setOf(QtyUnit.G, QtyUnit.KG, QtyUnit.ML, QtyUnit.L)
         val HOW_HOT = setOf("hot", "boiling", "weak")
 
+        /** Warm enough to say so, and never part of what a thing is called. */
+        val WARMTH = setOf("lukewarm", "tepid")
+
+        /** What is poured: before one of these, "hot" is how warm it is. */
+        val POURED = setOf("water", "stock", "milk", "broth", "coffee", "tea", "cream", "espresso")
+
         /** Small amounts that are counted in the plural after "a couple of". */
         val SMALL_COUNTS = setOf("handful", "handfuls", "sprig", "sprigs")
 
@@ -1172,9 +1219,9 @@ internal object Regexless {
         val part = words[idx - 1]
         if (part !in PARTS) return null
         var rest = words.drop(idx + 1)
-        // "Half a lemon" drops the article too.
+        // "Half a lemon" drops the article too, and so does "½ a lemon".
         val n = rest.firstOrNull()?.let(::numberOf)
-        if (n != null) rest = rest.drop(if (rest[0] == "half" && rest.getOrNull(1) in setOf("a", "an")) 2 else 1)
+        if (n != null) rest = rest.drop(if (rest.getOrNull(1) in setOf("a", "an")) 2 else 1)
         // "Zest of 2 lemons and juice of": the fruit is said, the rest is what else is done with it.
         val and =
             rest.indices.firstOrNull {

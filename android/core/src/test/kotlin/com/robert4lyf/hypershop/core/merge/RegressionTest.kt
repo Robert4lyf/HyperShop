@@ -269,6 +269,38 @@ class RegressionTest {
         assertEquals(Rational.of(2), four.rescaleUse(next, 10).uncovered(id)[BaseKey.ITEMS])
     }
 
+    /** [hunt-23] The same, made for exactly the eight bought: no row is left with nothing on it, and nothing is to buy. */
+    @Test
+    fun servingsThatUseUpWhatAnEditSetAsideLeaveNoEmptyRow() {
+        val (l, use) = add(ShoppingList(), listOf("4 onions"))
+        val first = l.tick(l.liveItems.single().id, 5)!!.finishShopping(10).rescaleUse(use, 8)
+        val both = first.tick(first.liveItems.single().id, 11)!!
+        val (four, next) = edited(both, use, "4 onions")
+        for (n in listOf(8, 7, 9, 12)) {
+            val eight = four.rescaleUse(next, n)
+            assertTrue(eight.liveItems.all { eight.contributionsOf(it.id).isNotEmpty() }, "an empty row for $n")
+            assertEquals(eight.contributions.mapNotNull { it.coveredBy }.toSet(), eight.ticks.map { it.id }.toSet(), "ticks for $n")
+            val (bought, open) = eight.contributions.partition { it.coveredBy != null }
+            assertEquals(Rational.of(8), bought.map { it.qty[BaseKey.ITEMS] }.reduce { a, b -> a + b })
+            assertEquals(maxOf(0, n - 8), open.sumOf { it.qty[BaseKey.ITEMS].toDouble() }.toInt())
+            // And back to four: still nothing to buy, and all eight still bought.
+            val back = eight.rescaleUse(next, 4)
+            assertEquals(0, back.progress(next).toBuy, "to buy after $n and back")
+            assertTrue(back.liveItems.all { back.contributionsOf(it.id).isNotEmpty() }, "an empty row after $n and back")
+        }
+    }
+
+    /** [hunt-23] Bought by the piece, then the line edited to a weight: the two bought are still two, and the weight is asked for. */
+    @Test
+    fun anEditToAnotherUnitKeepsWhatWasBoughtAndAsksForTheNewAmount() {
+        val (l, use) = add(ShoppingList(), listOf("2 onions"))
+        val (e, next) = edited(l.tick(l.liveItems.single().id, 5)!!, use, "600g onions")
+        val id = e.itemByKey("cat:onion")!!.id
+        assertEquals(Rational.of(2), e.covered(id)[BaseKey.ITEMS])
+        assertEquals(mapOf("mass" to Rational.of(600)), e.uncovered(id).parts)
+        assertEquals(mapOf("mass" to Rational.of(1200)), e.rescaleUse(next, 8).uncovered(id).parts)
+    }
+
     /** Amounts that are no round number, a different one on every edit, stay exact. */
     @Test
     fun aPurchaseSharedOverAndOverStaysExact() {

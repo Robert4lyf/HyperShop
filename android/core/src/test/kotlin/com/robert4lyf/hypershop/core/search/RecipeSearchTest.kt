@@ -71,6 +71,35 @@ class RecipeSearchTest {
         assertEquals(emptyList<Long>(), RecipeSearch.search(all, listOf("pea", "zzz"), typing = true).map { it.id })
     }
 
+    /** [hunt-23] "Banana shallot" is another word for a shallot, and a shallot is not a banana: "banana" found every shallot recipe. */
+    @Test
+    fun anotherNameForItIsNotAnotherIngredientsName() {
+        val cat = com.robert4lyf.hypershop.core.catalog.CatalogLoader.default
+        val known = RecipeSearch.knownNames(cat.entries.flatMap { listOf(it.name, it.plural) })
+
+        fun of(
+            id: String,
+            line: String = cat.byId.getValue(id).name,
+        ) = cat.byId.getValue(id).let { Ingredient(it.name, RecipeSearch.namesOf(line, it.name, it.plural, it.synonyms, known)) }
+        val recipes =
+            listOf(
+                Recipe(1, "Tart", listOf(of("shallot"))),
+                Recipe(2, "Stir fry", listOf(of("bell_pepper"))),
+                Recipe(3, "Bread", listOf(of("garlic", "garlic cloves"))),
+                Recipe(4, "Risotto", listOf(of("chestnut_mushroom"))),
+            )
+
+        fun found(q: String) = RecipeSearch.search(recipes, listOf(q)).map { it.id }
+        assertEquals(emptyList<Long>(), found("banana"))
+        assertEquals(emptyList<Long>(), found("orange"))
+        assertEquals(listOf(1L), found("shallots"))
+        assertEquals(listOf(2L), found("peppers"))
+        // The line's own words always answer, and a name that is nobody else's.
+        assertEquals(listOf(3L), found("garlic cloves"))
+        assertEquals(listOf(4L), found("cremini"))
+        assertEquals(listOf(4L), found("mushrooms"))
+    }
+
     @Test
     fun aDishStaysFoundToTheLastLetterTyped() {
         val baking =
@@ -87,5 +116,16 @@ class RecipeSearchTest {
             }
         }
         for (w in listOf("cookie", "cookies")) assertEquals(listOf(1L), RecipeSearch.search(baking, listOf(w)).map { it.id })
+        // [hunt-23] "tomatoe" on the way to "tomatoes", and a plural in -eys.
+        val more =
+            listOf("Roast Tomatoes", "Peach Cobbler", "Roast turkey", "Radish salad")
+                .mapIndexed { i, t -> RecipeSearch.Recipe(i + 1L, t, emptyList()) }
+        for ((word, id) in listOf("tomatoes" to 1L, "peaches" to 2L, "turkeys" to 3L, "radishes" to 4L)) {
+            for (n in 2..word.length) {
+                val typed = word.take(n)
+                assertTrue(RecipeSearch.search(more, listOf(typed), typing = true).any { it.id == id }, typed)
+            }
+            assertEquals(listOf(id), RecipeSearch.search(more, listOf(word)).map { it.id }, word)
+        }
     }
 }

@@ -1445,3 +1445,44 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - "10 minute noodles" and "5 ingredients" in a caption were taken for the recipe's lines, and Claude was not asked.
   - Left as it is: KNOWN_ISSUES 62.
   - Check: `ReadyToCookTest`, `ReviewLeavingTest`, `RationalTest`.
+
+### A fourth bug hunt (2026-12-30)
+
+Seven finders, one to a part (the list's data, backup and start-up, the watch, bringing recipes in, reading lines, the
+recipe screens, the list's screens), each told what three hunts had fixed. 53 findings, none of them the app closing or a
+list lost. Each was run as a failing test before it was fixed, or left with its reason.
+
+- [x] [hunt-23] The list, saved recipes and what lines say.
+  - More servings that used up exactly what an edit had set aside as spare left a row with nothing on it, that could not be
+    ticked or swiped. What is drawn on stays on the row it was bought on.
+  - Bought by the piece, then the line edited to a weight ("2 onions" made "600g onions"): the two bought lost their amount and
+    none of the 600 g was asked for, at any servings. The two stay bought and the weight is asked for.
+  - A swipe, more servings, then Undo: the old amount came back under the new number. It comes back as that number takes
+    (lemons for juice counted afresh).
+  - Finish, then "Remove", with a row partly bought: the row stayed as "Bought · 1 item" and took a second Finish. It goes with
+    the shop it was bought in, and the one Undo brings it back.
+  - Something bought and not yet finished is out of sight under "Bought": typed again it said "already on your list". It is to
+    buy again.
+  - Undo of "Add to list" (or of an import) after one thing of it was ticked left the recipe "On your list", and Finish called
+    it ready to cook. It is off the list, as "Remove from list" leaves one; what was bought stays bought.
+  - "Clear all" or a swipe in the shop marked a recipe ready when its ticked row was wanted by another recipe too.
+  - An edit that corrects "Serves N" and also adds or takes out a line is still a correction: the list's copy is for that many
+    too (it stayed on the old number, and the cooking view then scaled what was bought).
+  - "Delete recipe", then Edit on its shopping still on the list, put the recipe back in Recipes. A second tap on "Delete
+    recipe" or on "Remove from list" took the place of the Undo that worked with one that did nothing.
+  - A recipe put on the list again moved to the top of "Recently saved". Undo of a second "Add to list" forgot the first in
+    "Most used": the meal the first add planned stays planned (`RecipesViewModelTest`'s Undo test said it went, and now says this).
+  - Arrange items came back by itself after a look at Group by recipe, and every shut aisle opened after one. A save whose
+    ingredient file couldn't be written made the next save of that item say "Saved" and save nothing.
+  - "2 bunches coriander" and a tablespoon more showed as "coriander", and one was bought; so did "1 bunch" with "1 pack".
+  - Cooking view: "2 tins (800g)" for half was "1 tin (800g)". A size after several of a thing stays as written.
+  - "600ml hot vegetable stock" and "300ml lukewarm water" were things to buy of their own. "Peas in the pod" were frozen peas
+    and "beef for braising" plain beef: rc-034 of the release C set reads right now, so its floors and recorded reading went up,
+    and the basket's "named as the label" with them.
+  - Search: "banana" found every shallot recipe (a shallot is also a "banana shallot") and "orange" every pepper; "tomatoe" on
+    the way to "tomatoes" lost the dish, and "turkeys" never found a turkey. A collection of chicken took in chicken gravy.
+  - "Juice of ½ a lemon" was an item called "a lemon". Imperial: 450 g read "16oz" and 454 g "1¼lb"; both are 1lb.
+  - Left as they are: KNOWN_ISSUES 63 to 68.
+  - Check: `RegressionTest`, `DisplayBuyTest`, `DisplayTest`, `LineScalerTest`, `ReadAsWrittenTest`, `RecipeSearchTest`,
+    `CollectionRuleTest` (`:core`), `RecipeServingsTest`, `ReadyToCookTest`, `PlannerTest` (`:data`), `ListStandsTest`,
+    `ListScreenTest`, `ListViewModelTest`, `RecipesViewModelTest` (`:app`).

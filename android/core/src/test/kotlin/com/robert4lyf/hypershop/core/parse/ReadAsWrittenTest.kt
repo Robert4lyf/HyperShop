@@ -257,6 +257,32 @@ class ReadAsWrittenTest {
             "1 tin chopped tomatoes" to listOf("1 tin - 400g chopped tomatoes"),
         )
 
+    /** [hunt-23] How warm it is is not what it is; and a name the catalogue has with "in" or "for" in it is read whole. */
+    @Test
+    fun warmthAndNamesWithInOrFor() {
+        check(
+            "600ml vegetable stock" to listOf("600ml hot vegetable stock"),
+            "500ml chicken stock" to listOf("500ml boiling chicken stock"),
+            "1 bottle milk" to listOf("300ml lukewarm milk"),
+            "1 bottle milk" to listOf("300ml hot milk"),
+            "1 lemon" to listOf("juice of ½ a lemon"),
+            "1 orange" to listOf("zest of ½ an orange"),
+        )
+        val water = RuleParser().parse("300ml lukewarm water")
+        assertEquals("water", merger.catalogEntry(water.name)?.id)
+        assertEquals("water", merger.catalogEntry(RuleParser().parse("200ml tepid water").name)?.id)
+        // What is a name stays one.
+        for (name in listOf("hot sauce", "hot smoked paprika", "hot chilli powder", "hot dog buns", "hot paprika")) {
+            assertEquals(name, RuleParser().parse("2 tbsp $name").name, name)
+        }
+        assertEquals("peas_fresh", merger.catalogEntry(RuleParser().parse("500g peas in the pod").name)?.id)
+        assertEquals("braising_steak", merger.catalogEntry(RuleParser().parse("500g beef for stewing, cubed").name)?.id)
+        assertEquals("chilli_crisp", merger.catalogEntry(RuleParser().parse("1 tbsp crispy chilli in oil").name)?.id)
+        // "In" and "for" still end any other name.
+        assertEquals("butter", RuleParser().parse("butter for greasing").name)
+        assertEquals("onion", RuleParser().parse("1 onion in thin slices").name)
+    }
+
     /** What the third hunt's own fixes got wrong. */
     @Test
     fun wordsAndAmountsThatMatterStay() {

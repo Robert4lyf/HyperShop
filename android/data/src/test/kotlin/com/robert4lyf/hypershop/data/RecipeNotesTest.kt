@@ -67,7 +67,7 @@ class RecipeNotesTest {
         runBlocking {
             val key = r.save("Soup", "1 carrot")
             r.repo.setRating(key, 5)
-            val removed = r.repo.removeFromLibrary(key)
+            val removed = r.repo.removeFromLibrary(key)!!
             assertEquals(5, note(key)!!.rating)
             r.repo.restoreToLibrary(removed)
             assertTrue(r.repo.observeLibrary().first().any { it.key == key })

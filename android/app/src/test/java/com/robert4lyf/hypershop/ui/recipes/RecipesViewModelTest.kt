@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -132,14 +133,17 @@ class RecipesViewModelTest {
         val list = runBlocking { c.repository.snapshot() }
         assertTrue(list.liveItems.isNotEmpty())
         assertTrue(meal.useId in list.uses)
-        // One item bought, then Undo: the purchase stays, the rest comes off, the meal leaves the plan.
+        // One item bought, then Undo: the purchase stays, the rest comes off, and the recipe is off the list.
         val bought = list.liveItems.first().id
         runBlocking { c.repository.tick(bought) }
         runBlocking { messages.first { it.text.startsWith("Added Weeknight chilli") }.undo!!.invoke() }
         val after = runBlocking { c.repository.snapshot() }
         assertEquals(listOf(bought), after.liveItems.map { it.id })
         assertTrue(after.isDone(bought))
-        assertTrue(runBlocking { c.planner.week(week) }.none { it.id == meal.id })
+        // [hunt-23] The meal is the first add's (the import's, taken off the list above), which this add went on as: as
+        // before this add, it is planned and not on the list. Deleted with the Undo, "Most used" forgot the first add.
+        assertNull(runBlocking { c.planner.week(week) }.single { it.id == meal.id }.useId)
+        await(vm.ui) { it.uses.isEmpty() && !it.library.single().onList }
     }
 
     @Test
@@ -420,6 +424,37 @@ class RecipesViewModelTest {
         assertEquals("Deleted Weeknight chilli", got[1].text)
         runBlocking { got[1].undo!!.invoke() }
         assertEquals("Weeknight chilli", await(vm.ui) { it.library.size == 1 }.library.single().title)
+        watching.cancel()
+    }
+
+    /** [hunt-23] "Delete recipe" tapped twice is one delete, with the Undo that works; and an edit of what is still on the list doesn't bring the recipe back. */
+    @Test
+    fun aDeletedRecipeStaysDeleted() {
+        val c = TestContainer.create()
+        c.add(*CHILLI)
+        val vm = RecipesViewModel(c).shown()
+        val got = mutableListOf<UiMessage>()
+        val watching = CoroutineScope(Dispatchers.Main).launch { vm.events.collect { got += it } }
+        val row = await(vm.ui) { it.uses.isNotEmpty() && it.library.isNotEmpty() }.library.single()
+        vm.removeFromLibrary(row)
+        vm.removeFromLibrary(row)
+        await(vm.ui) { it.library.isEmpty() && got.isNotEmpty() }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("Deleted Weeknight chilli"), got.map { it.text })
+        runBlocking { got[0].undo!!.invoke() }
+        await(vm.ui) { it.library.size == 1 }
+        vm.removeFromLibrary(vm.ui.value.library.single())
+        val use = await(vm.ui) { it.library.isEmpty() && it.uses.isNotEmpty() }.uses.single()
+        // Its shopping is still on the list: edited there, it is of this shopping only.
+        vm.edit(use)
+        val edit = ReviewViewModel(c, nextReview(vm))
+        await(edit.state) { it is ReviewState.Ready }
+        edit.addLine("3 carrots")
+        await(edit.state) { s -> (s as? ReviewState.Ready)?.ui?.aisles?.flatMap { it.second }?.any { it.key == "cat:carrot" } == true }
+        edit.confirm()
+        await(edit.state) { it is ReviewState.Added }
+        assertTrue(runBlocking { c.repository.snapshot() }.itemByKey("cat:carrot") != null)
+        assertTrue(runBlocking { c.repository.observeLibrary().first() }.isEmpty())
         watching.cancel()
     }
 

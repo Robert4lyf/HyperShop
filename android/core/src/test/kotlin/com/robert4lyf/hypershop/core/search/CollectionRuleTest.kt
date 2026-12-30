@@ -34,5 +34,8 @@ class CollectionRuleTest {
         assertNull(match("chicken", "chicken stock", "arborio rice"))
         assertEquals("chicken breast", match("chicken", "chicken stock", "chicken breast"))
         assertEquals("chicken stock", match("chicken stock", "chicken stock"))
+        // [hunt-23] Gravy is made of it too: the word is looked for as the names are kept.
+        assertNull(match("chicken", "chicken gravy granules", "arborio rice"))
+        assertEquals("chicken gravy granules", match("gravy", "chicken gravy granules"))
     }
 }

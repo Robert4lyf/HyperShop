@@ -268,11 +268,16 @@ private fun ListBody(
             }
         }
     // Kept with [collapsed]: what was added while another tab was open opens its aisle too.
-    val lastLeft = rememberSaveable(saver = LeftMemo.Saver) { LeftMemo(leftByAisle) }
+    // Each view's counts under its own names ("a:Dairy", "r:<recipe>"): after a look at the other view, every aisle
+    // read as grown from nothing, and all that were shut opened.
+    val memo = if (byRecipe) "r:" else "a:"
+    val lastLeft = rememberSaveable(saver = LeftMemo.Saver) { LeftMemo(leftByAisle.mapKeys { memo + it.key }) }
     LaunchedEffect(leftByAisle) {
         val before = lastLeft.counts
-        lastLeft.counts = leftByAisle
-        val grew = leftByAisle.filter { (a, n) -> n > (before[a] ?: 0) }.keys
+        lastLeft.counts = before.filterKeys { !it.startsWith(memo) } + leftByAisle.mapKeys { memo + it.key }
+        // A view not seen before has nothing to have grown from.
+        val seen = before.keys.any { it.startsWith(memo) }
+        val grew = leftByAisle.filter { (a, n) -> seen && n > (before[memo + a] ?: 0) }.keys
         if (grew.any { it in collapsed }) collapsed = collapsed - grew
     }
     // Rows and titles slide up together when a ticked row goes. Not when an aisle or "Bought" opens or

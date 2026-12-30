@@ -9,7 +9,9 @@ object CollectionRule {
     const val MAX_TERMS = 20
 
     private val SPLIT = Regex("""[,;\n]|\bor\b""", RegexOption.IGNORE_CASE)
-    private val MADE_OF_IT = setOf("stock", "broth", "gravy", "bouillon")
+
+    // As [RecipeSearch.words] keeps them: "gravy" is "gravi" there, and was never found.
+    private val MADE_OF_IT = setOf("stock", "broth", "gravy", "bouillon").map(RecipeSearch::stem).toSet()
 
     /** "Chicken, tofu or prawns" → the three; empty when nothing is asked for. */
     fun terms(text: String?): List<String> =

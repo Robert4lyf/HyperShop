@@ -171,6 +171,13 @@ class LineScalerTest {
             "small pack basil, ¾ finely chopped",
         )
 
+    /** [hunt-23] "2 tins (800g)" is what both hold, as the list reads it: half is not "1 tin (800g)". One tin's size is its own. */
+    @Test
+    fun aSizeInBracketsAfterSeveralIsNotVouchedFor() {
+        stays("2 tins (800g) chopped tomatoes", "2 tins chickpeas (480g drained weight)", "3 cartons (1.5kg) passata")
+        check(twice, "1 block (350g) tofu" to "2 blocks (350g) tofu", "1 tin (400g) chopped tomatoes" to "2 tins (400g) chopped tomatoes")
+    }
+
     @Test
     fun aLineWithNoAmountAndTheRecipesOwnSizeAreLeftAlone() {
         for (raw in listOf("Kosher salt", "handful of rocket, to serve", "")) assertEquals(ScaledLine(raw), scaler.scale(raw, twice))

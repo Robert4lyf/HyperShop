@@ -292,6 +292,29 @@ class ListViewModelTest {
         await(vm.ui) { u -> u.aisles.flatMap { it.second }.map { it.name }.toSet() == setOf("onion", "bread") }
     }
 
+    /** [hunt-23] A save whose ingredient file couldn't be written, its sheet shut: the next change to that item is saved, not just called "Saved". */
+    @Test
+    fun aSaveAfterOneThatCouldNotBeFiledIsStillSaved() {
+        val c = TestContainer.create()
+        val vm = tracked(ListViewModel(c))
+        vm.addTyped("2 onions")
+        val onion = await(vm.ui) { it.aisles.isNotEmpty() }.row("onion")
+        vm.openItem(onion.id)
+        await(vm.sheet) { it?.id == onion.id }
+        val file = java.io.File(c.context.filesDir, "library/edits.json")
+        file.parentFile!!.mkdirs()
+        val obstruction = java.io.File(file.parentFile, file.name + ".tmp")
+        assertTrue(obstruction.mkdir())
+        vm.saveItem(onion.id, ItemChanges(groupChanged = true, group = "Salad"))
+        await(vm.sheet) { it?.saving == false && it.saveError != null }
+        assertTrue(obstruction.delete())
+        vm.closeItem()
+        vm.openItem(onion.id)
+        await(vm.sheet) { it?.id == onion.id && !it.saving }
+        assertTrue(vm.saveItem(onion.id, ItemChanges(amount = "5")))
+        await(vm.ui) { it.row("onion").main == "5 onions" }
+    }
+
     @Test
     fun lemonAndLimeJuiceTypedInAreTheFruitBottledOrNot() {
         val c = TestContainer.create()

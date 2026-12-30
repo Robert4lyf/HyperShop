@@ -456,6 +456,7 @@ class RecipesViewModel(
         val key = IndexKey(lib.map { it.recipeId }, lib.map { it.title to it.book }, c.catalog.version)
         index?.takeIf { it.first == key }?.let { return it.second }
         val lines = c.repository.ingredientsOf(key.recipeIds)
+        val known = RecipeSearch.knownNames(c.catalog.entries.flatMap { listOf(it.name, it.plural) })
         val built =
             lib.map { r ->
                 RecipeSearch.Recipe(
@@ -466,7 +467,7 @@ class RecipesViewModel(
                         val entry = c.repository.catalogEntry(p.name)
                         RecipeSearch.Ingredient(
                             entry?.name ?: p.name,
-                            listOf(p.name) + listOfNotNull(entry?.name, entry?.plural) + entry?.synonyms.orEmpty(),
+                            RecipeSearch.namesOf(p.name, entry?.name, entry?.plural, entry?.synonyms.orEmpty(), known),
                         )
                     },
                 )
@@ -868,7 +869,8 @@ class RecipesViewModel(
     /** "Delete recipe" (what's on the list stays); Undo brings it back. */
     fun removeFromLibrary(row: LibraryRow) =
         viewModelScope.launch {
-            val removed = c.repository.removeFromLibrary(row.key)
+            // Null: deleted already (a second tap), and the first message's Undo is the one that works.
+            val removed = c.repository.removeFromLibrary(row.key) ?: return@launch
             messages.send(UiMessage("Deleted ${row.title}", undo = { c.repository.restoreToLibrary(removed) }))
         }
 
