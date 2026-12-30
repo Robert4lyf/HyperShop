@@ -13,6 +13,7 @@ import com.robert4lyf.hypershop.core.merge.PreviewRow
 import com.robert4lyf.hypershop.core.merge.RowDecision
 import com.robert4lyf.hypershop.core.merge.UnitsSetting
 import com.robert4lyf.hypershop.core.model.AisleCode
+import com.robert4lyf.hypershop.core.model.BaseKey
 import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyBase
@@ -39,6 +40,7 @@ import com.robert4lyf.hypershop.importing.PhotoStore
 import com.robert4lyf.hypershop.importing.ReviewLines
 import com.robert4lyf.hypershop.ui.common.UiMessage
 import com.robert4lyf.hypershop.ui.common.webLink
+import com.robert4lyf.hypershop.ui.list.sizedAmount
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -400,6 +402,7 @@ class ReviewViewModel(
             atHomeLines = now.atHomeLines,
             aisleMoves = now.aisleMoves,
             corrections = now.corrections,
+            edited = now.edited,
             claudeBefore = ReviewLines(now.lines, LineIdentity.originsOf(now)).takeIf { now.corrections.isNotEmpty() },
         )
     }
@@ -527,6 +530,8 @@ class ReviewViewModel(
                 from.copy(origins = LineIdentity.originsOf(from), claudeBefore = null)
             }
         result = r
+        // An edit changed before Android closed the app: Back asks, as it would have.
+        if (r.edited && r.throwaway) changed = true
         servings = r.targetServings ?: r.servings
         if (r.decisionsSaved) aisleMoves.putAll(r.aisleMoves)
         store(r)
@@ -635,6 +640,7 @@ class ReviewViewModel(
                 atHomeLines = atHomeByHand(r),
                 aisleMoves = aisleMoves.toMap(),
                 corrections = corrections.values.toList(),
+                edited = changed,
             )
         result = edited
         // Claude's reading can have landed on the job since this review read it: the edits are kept with it, not over it.
@@ -1367,13 +1373,21 @@ class ReviewViewModel(
         act {
             val shown = preview?.incoming?.lines?.firstOrNull { it.recipeLineId == lineId }?.parsed.takeIf { bare }
             replaceLine(lineId) { old ->
+                // "2 x 250 g" of mince is 500 g, not two packs.
+                val sized = c.sizedAmount(text, old.name)?.parts?.entries?.singleOrNull()
+                val measure =
+                    when (sized?.let { BaseKey.decode(it.key) }) {
+                        BaseKey.MASS -> QtyUnit.G
+                        BaseKey.VOLUME -> QtyUnit.ML
+                        else -> null
+                    }
                 val asFruit = shown != null && c.repository.merger.juiceAsFruit(old, UnitLocale.UK) !== old
                 old.copy(
                     name = if (asFruit) shown.name else old.name,
-                    quantity = probe.quantity,
-                    quantityMax = probe.quantityMax,
+                    quantity = if (measure != null) sized!!.value else probe.quantity,
+                    quantityMax = probe.quantityMax.takeIf { measure == null },
                     quantityText = text.trim(),
-                    unit = if (bare) QuantityInput.keptUnit(shown?.unit) else probe.unit,
+                    unit = measure ?: if (bare) QuantityInput.keptUnit(shown?.unit) else probe.unit,
                     altQuantity = null,
                     altUnit = null,
                     // "(250g)" was what the amount before came to.
@@ -1487,12 +1501,15 @@ class ReviewViewModel(
         recompute()
     }
 
-    /** "Add an ingredient": a line typed in, rule-parsed, at the end of the recipe. */
-    fun addLine(text: String) =
+    /** "Add an ingredient": a line typed in, rule-parsed, at the end of the recipe. False when it names nothing ("250g"): said, not added. */
+    fun addLine(text: String): Boolean {
+        val t = text.trim()
+        if (c.ruleParser.parse(t).name.isBlank()) {
+            viewModelScope.launch { _events.send(UiMessage("Couldn't read “${t.take(40)}” as something to buy")) }
+            return false
+        }
         act {
-            val t = text.trim()
             val r = result ?: return@act
-            if (t.isEmpty()) return@act
             val origins = LineIdentity.originsOf(r)
             val origin = LineIdentity.next(t, origins + corrections.keys)
             // Its own source line, the next one: it is never a part of a line above it, however it reads.
@@ -1509,6 +1526,8 @@ class ReviewViewModel(
                 _events.send(UiMessage("Added ${displayName(added).replaceFirstChar { it.uppercase() }} to ${added.aisle.displayName}"))
             }
         }
+        return true
+    }
 
     private fun displayName(t: NewItem): String = c.catalog.byId[t.catalogId ?: ""]?.name ?: t.displayName
 

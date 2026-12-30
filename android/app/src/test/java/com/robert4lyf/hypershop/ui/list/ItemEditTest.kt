@@ -35,6 +35,22 @@ class ItemEditTest {
     }
 
     @Test
+    fun aUsualPackIsReadHoweverItsSizeIsWritten() {
+        for (t in listOf(
+            "400 g",
+            "400g",
+            "400g tin",
+            "1 x 400g",
+            "400 g pack",
+        )) assertEquals(t, q(BaseKey.MASS, Rational.of(400)), ItemEdit.pack(t))
+        assertEquals(q(BaseKey.MASS, Rational.of(800)), ItemEdit.pack("2 x 400 g"))
+        assertEquals(q(BaseKey.MASS, Rational.of(1000)), ItemEdit.pack("1kg bag"))
+        assertEquals(q(BaseKey.VOLUME, Rational.of(750)), ItemEdit.pack("750ml bottle"))
+        assertEquals(q(BaseKey.ITEMS, Rational.of(6)), ItemEdit.pack("6"))
+        assertNull(ItemEdit.pack("a loaf"))
+    }
+
+    @Test
     fun aUnitChipConvertsOnlyCompatibleMeasures() {
         assertEquals("0.4 kg", ItemEdit.withUnit("400 g", "kg"))
         assertEquals("0.25 l", ItemEdit.withUnit("250 ml", "l"))

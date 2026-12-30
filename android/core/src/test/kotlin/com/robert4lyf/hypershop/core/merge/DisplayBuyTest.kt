@@ -6,6 +6,7 @@ import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
+import com.robert4lyf.hypershop.core.parse.RuleParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -403,6 +404,18 @@ class DisplayBuyTest {
         assertEquals(Rational.of(250), mushrooms.parts[BaseKey.MASS.encode()])
         assertEquals("2", tins("1 tin chopped tomatoes (800g)"))
         assertEquals("2", tins("2 tins chopped tomatoes (800g)"))
+        // So many of a size: of what is sold by weight all of them, of what is counted a count, whatever each weighs.
+        for ((line, want) in listOf(
+            "2 x 250g beef mince" to "mass 500",
+            "2 x 2kg potatoes" to "mass 4000",
+            "2 x 150g chicken breasts" to "count 2",
+            "4 x 400g chopped tomatoes" to "count 4",
+            "2 x 190g pesto" to "count 2",
+        )) {
+            val p = RuleParser().parse(line)
+            val got = merger.bought(p, merger.catalogEntry(p.name), UnitLocale.METRIC).parts.entries.single()
+            assertEquals(want, "${got.key} ${got.value}", line)
+        }
         // A pack a little bigger than the catalogue's is still one.
         assertEquals("1 pack", row("375g pack puff pastry", key = "puff_pastry").main.take(6))
     }

@@ -162,6 +162,9 @@ data class Finished(
     val removed: Int,
     /** The items set aside ("Can't find it") that Finish put back to buy, with when each was set aside: for Undo. */
     val setAside: Map<Long, Long> = emptyMap(),
+    /** What it left on the list: how many rows, and their unbought shares, for "Remove" on the question that follows ([ListRepository.takeOff]). */
+    val left: Int = 0,
+    val leftShares: Set<Long> = emptySet(),
 )
 
 data class WatchReply(
@@ -1655,7 +1658,10 @@ class ListRepository(
             l.withdrawKeeping(ids)
         }
 
-    /** Undo of [removeUnbought]: the shares back, unbought. False when nothing could come back. */
+    /** Takes [shares] off, those of them not bought since: more of the same thing added meanwhile stays. Undo: [undoRemoveUnbought]. */
+    suspend fun takeOff(shares: Set<Long>): Withdrawn? = write { l -> l.withdrawKeeping(shares) }
+
+    /** Undo of [removeUnbought] and [takeOff]: the shares back, unbought. False when nothing could come back. */
     suspend fun undoRemoveUnbought(w: Withdrawn): Boolean = write { l -> l.reinstate(w)?.let { it to true } } ?: false
 
     /** Soft-deletes; returns the stamp for Undo. */
@@ -1678,9 +1684,11 @@ class ListRepository(
             val old = load()
             val done = old.liveItems.filter { old.isDone(it.id) }
             val setAside = old.liveItems.filter { it.unavailableAt != null && !old.isDone(it.id) }.associate { it.id to it.unavailableAt!! }
-            persist(old, old.finishShopping(stamp))
+            val next = old.finishShopping(stamp)
+            persist(old, next)
             recordTrip(old, done, stamp)
-            Finished(stamp, done.size, setAside)
+            val shares = next.liveItems.flatMap { next.contributionsOf(it.id) }.filter { it.coveredBy == null }.map { it.id }.toSet()
+            Finished(stamp, done.size, setAside, next.liveItems.size, shares)
         }
     }
 

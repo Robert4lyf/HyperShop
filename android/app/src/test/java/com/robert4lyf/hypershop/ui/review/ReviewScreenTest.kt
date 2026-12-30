@@ -104,6 +104,24 @@ class ReviewScreenTest {
 
     private val events = mutableListOf<String>()
 
+    /** An ingredient typed goes with the recipe, though its own Add wasn't tapped; one that can't be read stays, and stops it. */
+    @Test
+    fun whatIsTypedInTheFieldGoesWithTheRecipe() {
+        show(SAMPLE_REVIEW.copy(aisles = SAMPLE_REVIEW.aisles.map { (a, rows) -> a to rows.map { it.copy(inStock = true) } }))
+        compose.onNodeWithTag("add").assertIsNotEnabled()
+        compose.onNode(hasScrollAction()).performScrollToNode(androidx.compose.ui.test.hasTestTag("add-line"))
+        compose.onNodeWithTag("add-line").performTextInput("250g")
+        compose.onNodeWithTag("add").assertIsEnabled().performClick()
+        assertEquals(listOf("line 250g"), events)
+        compose.onNodeWithTag("add-line").assertTextContains("250g")
+        events.clear()
+        compose.onNodeWithTag("add-line").performTextReplacement("1 garlic bread")
+        compose.onNodeWithTag("add").performClick()
+        assertEquals(listOf("line 1 garlic bread", "add"), events)
+        compose.waitForIdle()
+        compose.onNodeWithTag("add").assertIsNotEnabled()
+    }
+
     private fun show(
         ui: ReviewUi = SAMPLE_REVIEW,
         dark: Boolean = false,
@@ -121,7 +139,12 @@ class ReviewScreenTest {
                 onClearInStock = { events += "clear" },
                 onSaveForLater = { events += "save only" },
                 onLater = { events += "later" },
-                edits = ReviewEdits(onChoose = { events += "choose $it" }, onSetAmount = { id, t -> events += "amount $id $t" }),
+                edits =
+                    ReviewEdits(
+                        onChoose = { events += "choose $it" },
+                        onSetAmount = { id, t -> events += "amount $id $t" },
+                        onAddLine = { t -> (t != "250g").also { events += "line $t" } },
+                    ),
             )
         }
     }

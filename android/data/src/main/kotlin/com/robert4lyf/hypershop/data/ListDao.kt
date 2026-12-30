@@ -357,8 +357,11 @@ interface ListDao {
     @Query("SELECT * FROM ImportJob WHERE id = :id")
     suspend fun job(id: Long): ImportJobEntity?
 
-    /** The review screen's edits, kept with the job so leaving and coming back loses nothing. */
-    @Query("UPDATE ImportJob SET resultJson = :resultJson WHERE id = :id AND state != 'DONE'")
+    /**
+     * The review screen's edits, kept with the job so leaving and coming back loses nothing. A DONE one too: start-up is
+     * done with an edit whose app was closed, though Android opens that review again.
+     */
+    @Query("UPDATE ImportJob SET resultJson = :resultJson WHERE id = :id")
     suspend fun updateJobResult(
         id: Long,
         resultJson: String,

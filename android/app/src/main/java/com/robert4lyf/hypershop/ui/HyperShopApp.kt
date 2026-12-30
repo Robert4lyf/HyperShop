@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -134,16 +135,18 @@ fun HyperShopApp(
     }
     // Step Q: where to open, read before anything is drawn, so the app starts there rather than showing the list and
     // then moving: the main destination last left, the list on a first run, and the list when a widget or shortcut
-    // request is waiting (it says where to go itself).
-    var start by remember { mutableStateOf<String?>(null) }
+    // request is waiting (it says where to go itself). Kept across a turn and a restart: read again there, it was the tab
+    // last shown, not the one the restored back stack starts on, and the first tap on the other tab did nothing.
+    var start by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         onMain {
+            if (start in TABS) return@onMain
             val last = container.settings.lastTab.first()?.takeIf { it in TABS }
             start = if (container.entryRequests.replayCache.isNotEmpty()) Routes.LIST else last ?: Routes.LIST
         }
     }
     // A frame or two while the setting is read.
-    val first = start ?: return
+    val first = start?.takeIf { it in TABS } ?: return
     AppShell(container, nav, startRoute = first, debugScreen = debugScreen)
 }
 
@@ -282,6 +285,8 @@ private fun AppShell(
                 }
             },
         ) { padding ->
+            // Only by the screen on top: a second tap on its arrow, while it goes, took the one below it too.
+            val back = { e: NavBackStackEntry -> if (nav.currentBackStackEntry?.id == e.id) nav.popBackStack() }
             val openReview: (Long) -> Unit = { nav.navigate(Routes.review(it)) { launchSingleTop = true } }
             // A quick fade, not Navigation's default 700 ms cross-fade, which made tab switches feel slow.
             CompositionLocalProvider(com.robert4lyf.hypershop.ui.common.LocalOpenSettings provides openSettings) {
@@ -312,8 +317,8 @@ private fun AppShell(
                             onFreezer = { nav.navigate(Routes.FREEZER) { launchSingleTop = true } },
                         )
                     }
-                    composable(Routes.FREEZER) { FreezerRoute(container, snackbar, onBack = { nav.popBackStack() }) }
-                    composable(Routes.SETTINGS) {
+                    composable(Routes.FREEZER) { e -> FreezerRoute(container, snackbar, onBack = { back(e) }) }
+                    composable(Routes.SETTINGS) { e ->
                         SettingsRoute(
                             container,
                             onDebug = debugScreen?.let { { nav.navigate(Routes.DEBUG) } },
@@ -322,18 +327,19 @@ private fun AppShell(
                             // A developer harness with a microphone service: not in a release until voice mode exists.
                             onVoiceTest = if (BuildConfig.DEBUG) ({ nav.navigate(Routes.VOICE_TEST) { launchSingleTop = true } }) else null,
                             snackbar = snackbar,
-                            onBack = { nav.popBackStack() },
+                            onBack = { back(e) },
                         )
                     }
-                    composable(Routes.VOICE_TEST) { VoiceTestRoute(onBack = { nav.popBackStack() }) }
-                    composable(Routes.LIBRARY) { LibraryRoute(container, snackbar, onBack = { nav.popBackStack() }) }
-                    composable(Routes.AISLES) { AislesRoute(container, onBack = { nav.popBackStack() }) }
+                    composable(Routes.VOICE_TEST) { e -> VoiceTestRoute(onBack = { back(e) }) }
+                    composable(Routes.LIBRARY) { e -> LibraryRoute(container, snackbar, onBack = { back(e) }) }
+                    composable(Routes.AISLES) { e -> AislesRoute(container, onBack = { back(e) }) }
                     composable(Routes.REVIEW, arguments = listOf(navArgument("job") { type = NavType.LongType })) { e ->
                         ReviewRoute(
                             container,
                             e.arguments!!.getLong("job"),
                             snackbar,
-                            onDone = {
+                            onDone = done@{
+                                if (nav.currentBackStackEntry?.id != e.id) return@done
                                 // Back to the tab the review was opened from, or to Settings › Library (not past it to the
                                 // list, review B.18); the list when it was opened by a share.
                                 val prev = nav.previousBackStackEntry?.destination?.route

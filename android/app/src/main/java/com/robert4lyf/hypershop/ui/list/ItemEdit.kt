@@ -1,5 +1,6 @@
 package com.robert4lyf.hypershop.ui.list
 
+import com.robert4lyf.hypershop.core.merge.Display
 import com.robert4lyf.hypershop.core.model.AisleCode
 import com.robert4lyf.hypershop.core.model.BaseKey
 import com.robert4lyf.hypershop.core.model.Dimension
@@ -8,6 +9,7 @@ import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.parse.QuantityInput
 import com.robert4lyf.hypershop.core.parse.RuleParser
+import com.robert4lyf.hypershop.di.AppContainer
 import java.math.BigDecimal
 
 /**
@@ -31,8 +33,33 @@ data class ItemChanges(
         name == null && amount == null && aisle == null && !groupChanged && !packChanged && soldIn == null
 }
 
+/**
+ * [text] typed as the amount of [name], where it gives a size ("2 x 250 g", "250g pack"): what a recipe's line would ask to
+ * buy, so 500 g of mince but two chicken breasts. Null when it gives none.
+ */
+internal fun AppContainer.sizedAmount(
+    text: String,
+    name: String,
+): QtyBase? {
+    val p = ruleParser.parse("${text.trim()} $name")
+    if (p.altQuantity == null) return null
+    return repository.merger.let { it.bought(p, it.catalogEntry(name), UnitLocale.UK) }.takeUnless { it.isPresence }
+}
+
 /** The amount field's text: a total the parser reads back, and its unit swapped by a chip. */
 object ItemEdit {
+    /**
+     * The usual pack as typed: its size when it says one ("400 g", "1kg bag", "400g tin"; "2 x 400 g" is both of them), else
+     * an amount ("6"). Null for neither ("1 loaf").
+     */
+    fun pack(text: String): QtyBase? {
+        val (size, key) = Display.packSize(text) ?: return QuantityInput.parse(text)
+        val many = SO_MANY.find(text)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 } ?: 1
+        return QtyBase(mapOf(key.encode() to size * Rational.of(many)))
+    }
+
+    private val SO_MANY = Regex("""^\s*(\d{1,2})\s*[x×]\s*\d""", RegexOption.IGNORE_CASE)
+
     /** The unit chips under the amount; "each" is a plain count. */
     val UNITS = listOf(EACH, "g", "kg", "ml", "l", "tin", "jar", "packet", "bunch")
 

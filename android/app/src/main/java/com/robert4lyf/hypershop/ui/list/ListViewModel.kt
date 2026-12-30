@@ -531,21 +531,20 @@ class ListViewModel(
         asked = null
     }
 
-    /** "Remove them": everything left (all unbought after a finish) goes. One message, one Undo, for that and the finish. */
+    /**
+     * "Remove them": what the finish left goes, and nothing put on the list since (the question waits, however long).
+     * One message, one Undo, for that and the finish.
+     */
     fun dropLeftovers() {
-        val left = carryOver.value
         carryOver.value = null
-        val finished = asked?.first
+        val finished = asked?.first ?: return
         asked = null
-        if (finished == null) {
-            clearAll()
-            return
-        }
         viewModelScope.launch {
-            val stamp = c.repository.clearAll()
+            val gone = c.repository.takeOff(finished.leftShares)
+            val rows = gone?.contributions.orEmpty().distinctBy { it.itemId }.size
             messages.send(
-                UiMessage("Shopping finished: ${finished.removed} bought · $left taken off", undo = {
-                    c.repository.undoDelete(stamp)
+                UiMessage("Shopping finished: ${finished.removed} bought · $rows taken off", undo = {
+                    gone?.let { c.repository.undoRemoveUnbought(it) }
                     c.repository.undoFinish(finished)
                 }),
             )
@@ -681,7 +680,7 @@ class ListViewModel(
         val n = finished.removed
         // Nothing was ticked: nothing finished, and no message to take the place of one that can still be undone.
         if (n == 0) return
-        val left = c.repository.snapshot().liveItems.size
+        val left = finished.left
         // Step Q: what Finish did, in plain words: the bought things recorded, the rest still on the list.
         val text = if (left > 0) "Shopping finished: $n bought · $left to buy" else "Shopping finished: $n bought"
         val said = UiMessage(text, undo = { c.repository.undoFinish(finished) })
@@ -888,7 +887,7 @@ class ListViewModel(
     ): Boolean {
         if (_sheet.value?.saving == true) return false
         val typed = ch.amount?.let { com.robert4lyf.hypershop.core.parse.QuantityInput.parse(it) ?: return false }
-        val pack = ch.pack?.takeIf { it.isNotBlank() }?.let { com.robert4lyf.hypershop.core.parse.QuantityInput.parse(it) ?: return false }
+        val pack = ch.pack?.takeIf { it.isNotBlank() }?.let { ItemEdit.pack(it) ?: return false }
         val opened = _sheet.value?.takeIf { it.id == id }
         _sheet.update { it?.copy(saving = true, saveError = null) }
         viewModelScope.launch {
@@ -904,11 +903,13 @@ class ListViewModel(
                 }
                 val list = c.repository.snapshot()
                 val before = list.items[id] ?: error("This item is no longer on the list")
+                // "2 x 250 g" of mince is 500 g, not two packs.
+                val asks = typed?.let { c.sizedAmount(ch.amount, ch.name ?: before.displayName) ?: it }
                 // Step AC: the form edits the amount bought by; the item's other kind of amount (a recipe's 200 g beside
                 // "2") is kept as it is unless the new amount is in that unit. A bare number is of what it is counted in:
                 // "3" over 2 tins and 200 g is 3 tins, not 3 more things beside them.
                 val total =
-                    typed?.let { t ->
+                    asks?.let { t ->
                         val had = list.total(id)
                         val (part, rest) = ItemEdit.buyBy(Display.shown(had))
                         val read = list.sameCountUnit(part, t)

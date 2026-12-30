@@ -1373,3 +1373,19 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - Arrange items still shows everything in its aisle.
   - A recipe's name in Group by recipe has the count under it where there is no room beside ("Creamy chicken and leek pie" was "Cre").
   - Check: `ListScreenTest`, `ListViewModelTest`, `docs/screenshots/list-bought-light.png`.
+- [x] [hunt-18] The same hunt: the screens.
+  - "Remove" on what a finished shop left took off everything on the list, with whatever was added while the question waited. It takes
+    what the shop left, and only that.
+  - After the phone was turned, or Android closed the app in the background, the first tap on the other tab did nothing.
+  - An ingredient typed on the review without tapping its own Add was dropped by "Add to list". It goes with the recipe; one that
+    can't be read ("250g") stays in the field and is said.
+  - A recipe or an ingredient being typed in was lost by a swipe or Back. The sheet asks first, and the form's own arrow keeps it.
+  - "2 x 250 g" typed over mince was two of something, and is 500 g; two chicken breasts of 150 g are still two.
+  - A double tap on a back arrow left a blank screen.
+  - An edit open when Android closed the app came back without asking on Cancel, and what was changed next was not kept.
+  - Cooking notes are saved when another app is opened over them.
+  - "400g tin", "1kg bag" and "2 x 400 g" are read as a usual pack, and what can't be read is said under its field.
+  - Large text: Back up and Restore, Share and Delete notes, and the key's buttons go on two lines rather than off the edge. A
+    recipe's name in Group by recipe always has the count under it.
+  - Check: `ListStandsTest`, `EntryNavigationTest`, `ReviewScreenTest`, `AmountAndRenameTest`, `EditsKeptTest`, `LibraryScreenTest`,
+    `CookingNotesTurnTest`, `ItemEditTest`, `DisplayBuyTest`.

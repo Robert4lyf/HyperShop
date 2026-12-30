@@ -425,6 +425,47 @@ class ListStandsTest {
         }
     }
 
+    /** The question can wait days, with a recipe added meanwhile: only what the finish left goes. */
+    @Test
+    fun takingTheLeftoversOffLeavesWhatWasAddedSince() {
+        val vm = model()
+        add(vm, "2 onions", "1 carrot", "500 ml milk")
+        go(vm.toggle(id("onion")))
+        go(vm.finishShopping())
+        message(vm)
+        recipe("Soup", "3 leeks", "200 ml milk")
+        val before = rows()
+        vm.dropLeftovers()
+        val said = message(vm)!!
+        assertEquals("Shopping finished: 1 bought · 2 taken off", said.text)
+        assertEquals(listOf("leek" to "3", "milk" to "200"), left())
+        run { said.undo!!() }
+        assertEquals(before.size + 1, rows().size)
+        assertTrue(rows().containsAll(before))
+        assertTrue(snapshot().isDone(id("onion")))
+    }
+
+    private fun left() =
+        snapshot().let { l ->
+            l.liveItems.map {
+                it.displayName to l.total(it.id).parts.values.single().toString()
+            }.sortedBy { it.first }
+        }
+
+    /** "2 x 250 g" over mince was two of something; of what is bought by the piece it still is. */
+    @Test
+    fun anAmountTypedAsSoManyOfASizeIsAllOfThem() {
+        fun amount(
+            item: String,
+            line: String,
+            amount: String,
+        ) = typed(item, amount, false, line).also { run { c.repository.clearAll() } }
+        assertEquals(mapOf("mass" to "500"), amount("beef mince", "250g beef mince", "2 x 250 g"))
+        assertEquals(mapOf("mass" to "250"), amount("beef mince", "500g beef mince", "250g pack"))
+        assertEquals(mapOf("mass" to "4000"), amount("potato", "750g potatoes", "2 x 2kg"))
+        assertEquals(mapOf("count" to "2"), amount("chicken breast", "4 chicken breasts", "2 x 150 g"))
+    }
+
     private fun aisleOfAnOnionTyped(): AisleCode {
         val vm = model()
         go(vm.addTyped("2 onions"))

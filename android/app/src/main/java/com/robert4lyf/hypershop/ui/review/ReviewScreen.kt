@@ -108,7 +108,8 @@ data class ReviewEdits(
     val onTitle: (String) -> Unit = {},
     /** A cookbook recipe's book and page. */
     val onBook: (String, String) -> Unit = { _, _ -> },
-    val onAddLine: (String) -> Unit = {},
+    /** An ingredient typed; false when it can't be read as one ("250g"), so that it stays in the field. */
+    val onAddLine: (String) -> Boolean = { true },
     /** Step AA: the other side of an "A or B" line (the sheet's swap). */
     val onChoose: (Long) -> Unit = {},
     /** Step AC: one reading of a line's amount chosen on its row (a backwards range). */
@@ -192,6 +193,9 @@ fun ReviewScreen(
     val addFocus = remember { FocusRequester() }
     // "Add an ingredient" in the menu: the field is the last item, so scroll it in, then focus it.
     var focusAdd by remember { mutableIntStateOf(0) }
+    // What is typed in the field goes with the recipe, though its own Add was not tapped: it was dropped without a word.
+    var typed by rememberSaveable { mutableStateOf("") }
+    val addTyped = { (typed.isBlank() || edits.onAddLine(typed)).also { if (it) typed = "" } }
     val itemCount = 1 + (if (ui.notice != null) 1 else 0) + ui.aisles.sumOf { it.second.size + 1 } + 1
     LaunchedEffect(focusAdd) {
         if (focusAdd == 0) return@LaunchedEffect
@@ -205,7 +209,8 @@ fun ReviewScreen(
                 onClearInStock.takeUnless { ui.savedOnly },
                 onAddIngredient = { focusAdd++ },
                 onLater = onLater,
-                onSaveOnly = onSaveForLater.takeIf { !ui.editing && !ui.byHand && !ui.savedOnly && !ui.busy },
+                onSaveOnly =
+                    { if (addTyped()) onSaveForLater() }.takeIf { !ui.editing && !ui.byHand && !ui.savedOnly && !ui.busy },
             )
             val card = MaterialTheme.colorScheme.card
             LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -242,14 +247,14 @@ fun ReviewScreen(
                         )
                     }
                 }
-                item(key = "add-line") { AddLine(edits.onAddLine, enabled = !ui.busy, focus = addFocus) }
+                item(key = "add-line") { AddLine(typed, { typed = it }, { addTyped() }, enabled = !ui.busy, focus = addFocus) }
             }
             BottomActionBar {
                 // Step Z: one button; "Save recipe only" is in the menu.
                 Button(
-                    onClick = onAdd,
+                    onClick = { if (addTyped()) onAdd() },
                     // An edit can be saved with nothing to add (everything now in stock).
-                    enabled = (ui.addCount > 0 || ui.editing) && !ui.busy,
+                    enabled = (ui.addCount > 0 || ui.editing || typed.isNotBlank()) && !ui.busy,
                     modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("add"),
                 ) {
                     Icon(
@@ -541,17 +546,12 @@ private fun BookDialog(
 /** "Add an ingredient": typed as a recipe line ("2 tbsp honey"), read like the others. */
 @Composable
 private fun AddLine(
-    onAdd: (String) -> Unit,
+    text: String,
+    onText: (String) -> Unit,
+    onAdd: () -> Unit,
     enabled: Boolean,
     focus: FocusRequester,
 ) {
-    var text by rememberSaveable { mutableStateOf("") }
-    val submit = {
-        if (text.isNotBlank()) {
-            onAdd(text)
-            text = ""
-        }
-    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -559,17 +559,17 @@ private fun AddLine(
     ) {
         OutlinedTextField(
             value = text,
-            onValueChange = { text = it },
+            onValueChange = onText,
             label = { Text("Add an ingredient") },
             placeholder = { Text("e.g. 2 tbsp honey") },
             singleLine = true,
             shape = RoundedCornerShape(50),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
+            keyboardActions = KeyboardActions(onDone = { onAdd() }),
             modifier = Modifier.weight(1f).focusRequester(focus).testTag("add-line"),
         )
         FilledTonalButton(
-            onClick = submit,
+            onClick = onAdd,
             enabled = enabled && text.isNotBlank(),
             modifier = Modifier.testTag("add-line-go"),
         ) { Text("Add") }

@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.robert4lyf.hypershop.testutil.TestContainer
 import com.robert4lyf.hypershop.testutil.await
 import com.robert4lyf.hypershop.testutil.readyJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +28,33 @@ class AmountAndRenameTest {
         assertTrue(vm.setAmount(line.id, "1 jar"))
         await(vm.state) { s -> s is ReviewState.Ready && vm.sheet(key)?.lines?.single()?.amount != null }
         assertEquals("1 jar", vm.sheet(key)!!.lines.single().amount)
+    }
+
+    /** "2 x 250 g" set on mince was two of something. */
+    @Test
+    fun soManyOfASizeIsAllOfThem() {
+        val c = TestContainer.create()
+        for ((line, set, want) in listOf(
+            Triple("250g beef mince", "2 x 250 g", "500g"),
+            Triple("500g beef mince", "250g pack", "250g"),
+            Triple("4 chicken breasts", "2 x 150 g", "2"),
+        )) {
+            val vm = ReviewViewModel(c, runBlocking { c.readyJob(line) })
+            val key = ready(vm).aisles.flatMap { it.second }.single().key
+            assertTrue(vm.setAmount(vm.sheet(key)!!.lines.single().id, set))
+            await(vm.state) { s -> s is ReviewState.Ready && !s.ui.busy && s.ui.changed }
+            assertEquals(set, want, ready(vm).aisles.flatMap { it.second }.single().quantity)
+        }
+    }
+
+    @Test
+    fun anAmountOnItsOwnIsNotAnIngredient() {
+        val c = TestContainer.create()
+        val vm = ReviewViewModel(c, runBlocking { c.readyJob("2 onions") })
+        ready(vm)
+        for (t in listOf("250g", "2", "-")) assertFalse(t, vm.addLine(t))
+        assertEquals("Couldn't read “250g” as something to buy", runBlocking { vm.events.first() }.text)
+        assertEquals(1, ready(vm).aisles.flatMap { it.second }.size)
     }
 
     @Test

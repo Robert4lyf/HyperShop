@@ -77,7 +77,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -733,9 +732,6 @@ internal fun cardCount(rows: List<ListRow>): String {
 
 private const val BOUGHT = "Bought ✓"
 
-/** A window narrower than this, for its text's size, has a card's count under its title: beside it, "Creamy chicken and leek pie" was "Cre". */
-private const val COUNT_BESIDE_DP = 380
-
 @Composable
 private fun CardCount(
     said: String,
@@ -1026,7 +1022,6 @@ private fun RecipeTitle(
                 Icon(icon, contentDescription = null, tint = container, modifier = Modifier.size(20.dp))
             }
         }
-        val under = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < COUNT_BESIDE_DP
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 section.title,
@@ -1035,9 +1030,9 @@ private fun RecipeTitle(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (under) CardCount(said, content)
+            // Under the title: beside it, "Creamy chicken and leek pie" was "Creamy chick…".
+            CardCount(said, content)
         }
-        if (!under) CardCount(said, content)
         if (section.kind != RecipeSection.Kind.SHARED && !section.removed) {
             // The recipe's own actions, here on its card (cut 1 of the review): the Recipes tab is the recipe book.
             var menu by remember { mutableStateOf(false) }

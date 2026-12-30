@@ -37,7 +37,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -48,9 +47,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +75,7 @@ import com.robert4lyf.hypershop.core.catalog.DisplayPolicy
 import com.robert4lyf.hypershop.core.model.AisleCode
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.ui.common.AisleBadge
+import com.robert4lyf.hypershop.ui.common.FormSheet
 import com.robert4lyf.hypershop.ui.common.PillShape
 import com.robert4lyf.hypershop.ui.common.SectionLabel
 import com.robert4lyf.hypershop.ui.common.basilChipColors
@@ -277,9 +277,8 @@ private fun EntrySheet(
     onDismiss: () -> Unit,
     suggest: (String) -> List<String>,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        EntryEditor(start, onSave, onReset, onCancel = onDismiss, suggest = suggest)
-    }
+    var dirty by rememberSaveable(start) { mutableStateOf(false) }
+    FormSheet(dirty, onDismiss) { EntryEditor(start, onSave, onReset, onCancel = onDismiss, suggest = suggest, onDirty = { dirty = it }) }
 }
 
 /** The form across a rotation: its fields in order, as plain values. */
@@ -343,8 +342,10 @@ fun EntryEditor(
     onCancel: () -> Unit = {},
     /** Ingredient names for what is being typed in Swaps and "Always replace with". */
     suggest: (String) -> List<String> = { emptyList() },
+    onDirty: (Boolean) -> Unit = {},
 ) {
     var f by rememberSaveable(start, stateSaver = EntryFormSaver) { mutableStateOf(start) }
+    SideEffect { onDirty(f != start) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var advanced by rememberSaveable(start) { mutableStateOf(start.hasAdvanced) }

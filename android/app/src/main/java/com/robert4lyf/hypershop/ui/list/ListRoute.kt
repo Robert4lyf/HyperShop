@@ -120,7 +120,11 @@ fun ListRoute(
         AlertDialog(
             onDismissRequest = vm::keepLeftovers,
             title = { Text(if (n == 1) "1 item not bought" else "$n items not bought") },
-            text = { Text("Keep it on the list for the next trip, or take it off?") },
+            text = {
+                Text(
+                    "Keep ${if (n == 1) "it" else "them"} on the list for the next trip, or take ${if (n == 1) "it" else "them"} off?",
+                )
+            },
             confirmButton = { TextButton(onClick = vm::keepLeftovers, modifier = Modifier.testTag("carry-keep")) { Text("Keep") } },
             dismissButton = { TextButton(onClick = vm::dropLeftovers, modifier = Modifier.testTag("carry-drop")) { Text("Remove") } },
         )

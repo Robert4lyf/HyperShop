@@ -93,6 +93,28 @@ class EditsKeptTest {
         assertTrue("why it wasn't Claude is still said", again.claudeNote != null)
     }
 
+    /** The app closed in the background with an edit open: start-up is done with the edit, and Android opens it again. */
+    @Test
+    fun anEditOpenedAgainAfterTheAppWasClosedAsksAndKeeps() {
+        val c = TestContainer.create()
+        save(ReviewViewModel(c, runBlocking { c.readyJob("2 onions", title = "Stew") }).also { ready(it) })
+        val recipes = RecipesViewModel(c).shown()
+        recipes.editSaved(await(recipes.ui) { it.library.isNotEmpty() }.library.single())
+        val job = nextReview(recipes)
+        val vm = ReviewViewModel(c, job)
+        assertTrue(!ready(vm).changed)
+        vm.addLine("1 swede")
+        until(vm) { it.changed && !it.busy }
+        awaitTrue { runBlocking { c.importJobs.get(job) }?.result?.edited == true }
+        runBlocking { c.importJobs.finishThrowaways() }
+        val again = ReviewViewModel(c, job)
+        assertTrue("Back asks, as it would have", ready(again).changed)
+        again.addLine("1 leek")
+        until(again) { ui -> ui.rows().any { it.key == "cat:leek" } }
+        awaitTrue { runBlocking { c.importJobs.get(job) }?.result?.lines?.size == 3 }
+        assertTrue("still not a recipe to review", runBlocking { c.importJobs.ready.first() }.isEmpty())
+    }
+
     @Test
     fun aNameAndBookTypedWhileClaudeReadsStand() {
         for (reply in listOf(cake, refusal)) {

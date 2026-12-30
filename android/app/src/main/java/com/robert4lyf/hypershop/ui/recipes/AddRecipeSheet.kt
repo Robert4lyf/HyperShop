@@ -36,15 +36,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.robert4lyf.hypershop.ui.common.FormSheet
 import com.robert4lyf.hypershop.ui.common.cardLift
 import com.robert4lyf.hypershop.ui.theme.Brand
 import com.robert4lyf.hypershop.ui.theme.LocalDarkTheme
@@ -86,8 +87,9 @@ fun AddRecipeSheet(
     hasKey: Boolean = true,
     lastBook: String? = null,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        AddRecipeContent(actions, onDone = onDismiss, hasKey = hasKey, lastBook = lastBook)
+    var typed by rememberSaveable { mutableStateOf(false) }
+    FormSheet(typed, onDismiss) {
+        AddRecipeContent(actions, onDone = onDismiss, hasKey = hasKey, lastBook = lastBook, onTyped = { typed = it })
     }
 }
 
@@ -103,8 +105,13 @@ fun AddRecipeContent(
     hasKey: Boolean = true,
     /** The photo form's book to start with: the one used last. */
     lastBook: String? = null,
+    /** Whether a recipe is being typed in: more than a tap to do again. */
+    onTyped: (Boolean) -> Unit = {},
 ) {
     var mode by rememberSaveable { mutableStateOf(start) }
+    // Above the form, so its back arrow keeps it.
+    var manual by rememberSaveable(stateSaver = ManualRecipe.Saver) { mutableStateOf(ManualRecipe()) }
+    SideEffect { onTyped(manual != ManualRecipe()) }
     Column(
         Modifier
             .fillMaxWidth()
@@ -142,7 +149,7 @@ fun AddRecipeContent(
                     onDone()
                 }
             AddMode.MANUAL ->
-                ManualForm(onBack = { mode = AddMode.CHOOSE.name }) { name, serves, lines ->
+                ManualForm(manual, onChange = { manual = it }, onBack = { mode = AddMode.CHOOSE.name }) { name, serves, lines ->
                     actions.onManual(name, serves, lines)
                     onDone()
                 }
@@ -307,20 +314,31 @@ private fun PhotoForm(
     }
 }
 
+/** A recipe being typed in: its fields as they are. */
+private data class ManualRecipe(
+    val name: String = "",
+    val serves: String = "",
+    val lines: String = "",
+) {
+    companion object {
+        val Saver = listSaver<ManualRecipe, String>({ listOf(it.name, it.serves, it.lines) }, { ManualRecipe(it[0], it[1], it[2]) })
+    }
+}
+
 @Composable
 private fun ManualForm(
+    recipe: ManualRecipe,
+    onChange: (ManualRecipe) -> Unit,
     onBack: () -> Unit,
     onSubmit: (String, Int?, String) -> Unit,
 ) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var serves by rememberSaveable { mutableStateOf("") }
-    var lines by rememberSaveable { mutableStateOf("") }
+    val (name, serves, lines) = recipe
     val servings = serves.trim().toIntOrNull()?.takeIf { it in 1..99 }
     val badServes = serves.isNotBlank() && servings == null
     FormTitle("Type it in", onBack)
     OutlinedTextField(
         value = name,
-        onValueChange = { name = it },
+        onValueChange = { onChange(recipe.copy(name = it)) },
         label = { Text("Recipe name") },
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
@@ -329,7 +347,7 @@ private fun ManualForm(
     )
     OutlinedTextField(
         value = serves,
-        onValueChange = { serves = it.filter(Char::isDigit).take(2) },
+        onValueChange = { onChange(recipe.copy(serves = it.filter(Char::isDigit).take(2))) },
         label = { Text("Serves (optional)") },
         isError = badServes,
         supportingText = if (badServes) ({ Text("Between 1 and 99") }) else null,
@@ -340,7 +358,7 @@ private fun ManualForm(
     )
     OutlinedTextField(
         value = lines,
-        onValueChange = { lines = it },
+        onValueChange = { onChange(recipe.copy(lines = it)) },
         label = { Text("Ingredients, one per line") },
         placeholder = { Text("400 g chopped tomatoes\n2 onions\n1 tbsp olive oil") },
         minLines = 6,

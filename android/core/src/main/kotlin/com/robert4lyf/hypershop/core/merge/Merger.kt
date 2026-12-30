@@ -3,6 +3,7 @@ package com.robert4lyf.hypershop.core.merge
 import com.robert4lyf.hypershop.core.catalog.Catalog
 import com.robert4lyf.hypershop.core.catalog.CatalogEntry
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
+import com.robert4lyf.hypershop.core.catalog.DisplayPolicy
 import com.robert4lyf.hypershop.core.model.BaseKey
 import com.robert4lyf.hypershop.core.model.Dimension
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
@@ -247,6 +248,8 @@ class Merger(
      * What [p] asks to buy of [entry], so that packs can be counted ([Display.buy]):
      * - a container of another size than the catalogue's pack is what it holds: "1 x 800g tin" is 800 g (two 400 g tins),
      *   and a "700g bottle" of passata is not the 500 g carton, so counting it as one would buy too little;
+     * - "2 x 250g beef mince" is 500 g of what is sold by weight or volume, and so is "2 x 2kg potatoes", many potatoes each;
+     *   "2 x 150g chicken breasts" are two, and "4 x 400g chopped tomatoes" four tins;
      * - one in the catalogue's own container, said with a word that is no unit of the app's ("1 carton passata"), is a
      *   bare 1. Any other such word ("1 splash") stays apart, and is never a pack.
      */
@@ -263,6 +266,7 @@ class Merger(
             val size = sizeOf(p, CountedLine.of(p.raw), locale) ?: return q
             return QtyBase.of(size.amount, size.unit, locale).times(size.of ?: n)
         }
+        if (p.unit == null) sizes(p, entry, locale)?.let { return it.times(n) }
         if (p.unit !in HOLDERS) return q
         val line = CountedLine.of(p.raw)
         // Of what is bought by the bag or the pot: "2 handfuls of spinach" is not two spinaches.
@@ -282,6 +286,18 @@ class Merger(
         // One of its packs, though a bare 1 of it is something else ("1 bag potatoes" is not one potato): what it holds.
         val one = if (isPack) held?.second ?: packOf(entry) else null
         return one?.times(n) ?: q
+    }
+
+    /** The size [p] counts by, "2 x 250g", when [entry] isn't bought by the piece of that size ([bought]). */
+    private fun sizes(
+        p: ParsedIngredient,
+        entry: CatalogEntry,
+        locale: UnitLocale,
+    ): QtyBase? {
+        val size = CountedLine.of(p.raw).sized?.let { QtyBase.of(it.amount, it.unit, locale) } ?: return null
+        val measured = entry.displayPolicy == DisplayPolicy.MASS || entry.displayPolicy == DisplayPolicy.VOLUME
+        val holdsMany = entry.gramsEach?.let { size[BaseKey.MASS] >= it * Rational.of(2) } == true
+        return size.takeIf { measured || holdsMany }
     }
 
     /** What one of [entry]'s packs holds: "1 × 2 kg bag", or the six eggs of "1 × box of 6". */

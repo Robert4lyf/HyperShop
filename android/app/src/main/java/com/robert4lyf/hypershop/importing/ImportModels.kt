@@ -78,6 +78,8 @@ data class ImportResult(
     val pageUrl: String? = null,
     /** Lines with an amount that Claude's reading has nothing for ([LineIdentity.leftOut]): said on the review. */
     val leftOut: List<String> = emptyList(),
+    /** Something was changed on the review: leaving an edit asks first, also when it is opened again after the app was closed. */
+    val edited: Boolean = false,
 ) {
     /** "Added by hand" opened for editing: no recipe, no book, saved back as hand-added items. */
     val byHand: Boolean get() = method == BY_HAND
