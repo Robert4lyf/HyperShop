@@ -74,6 +74,10 @@ data class ImportResult(
     val recipesOnPage: Int = 1,
     /** An answer from Claude saved while [corrections] stood: the lines it was asked about, to lay them over it on opening. */
     val claudeBefore: ReviewLines? = null,
+    /** Where the page was found, when a redirect took [url] there. */
+    val pageUrl: String? = null,
+    /** Lines with an amount that Claude's reading has nothing for ([LineIdentity.leftOut]): said on the review. */
+    val leftOut: List<String> = emptyList(),
 ) {
     /** "Added by hand" opened for editing: no recipe, no book, saved back as hand-added items. */
     val byHand: Boolean get() = method == BY_HAND

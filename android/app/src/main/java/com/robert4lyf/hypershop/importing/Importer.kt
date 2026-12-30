@@ -59,16 +59,10 @@ class Importer(
     /** W.1: Claude reads every recipe it may, not only those the rules were unsure of. */
     private val alwaysClaude: suspend () -> Boolean = { false },
 ) {
+    /** The page fetched and read by the rules. Claude is left to the review ([ImportWorker]). */
     suspend fun fromUrl(
         url: String,
         fallbackTitle: String?,
-        /**
-         * Whether Claude may be called, asked *after* the fetch: the review screen must
-         * be in the foreground at the moment of the call, not when the share arrived
-         * (a fetch can take 30 s, and the user may have left meanwhile).
-         */
-        allowClaude: () -> Boolean,
-        model: ClaudeModel,
     ): ImportResult {
         val locale = localeFor(url, emptyList())
         val page =
@@ -92,7 +86,9 @@ class Importer(
                 url = url,
                 title = title,
                 servings = recipe?.servings,
-                locale = localeFor(url, raw),
+                // Where the page is, not the link that was shared: a short link says nothing of a UK site.
+                locale = localeFor(page.finalUrl, raw),
+                pageUrl = page.finalUrl.takeIf { it != url },
                 method = e.method.name,
                 rawLines = raw,
                 pageText = e.pageText,
@@ -100,7 +96,7 @@ class Importer(
                 steps = e.steps,
                 recipesOnPage = e.count.coerceAtLeast(1),
             )
-        return parse(base, allowClaude(), model)
+        return parse(base, allowClaude = false, model = ClaudeModel.DEFAULT)
     }
 
     /** Lines typed or pasted (the "Add item" field never comes here; it skips review). */
@@ -153,8 +149,10 @@ class Importer(
             return ruled.copy(claudePending = keyed, error = if (noLines && !keyed) ImportError.NO_RECIPE else null)
         }
         return when (val r = claude!!.parse(input, model)) {
-            is ClaudeResult.Parsed ->
-                when (r.recipe.status) {
+            is ClaudeResult.Parsed -> {
+                // "Ok" with nothing in it emptied the review of what the rules had read.
+                val nothing = r.recipe.status == RecipeStatus.OK && r.recipe.ingredients.isEmpty()
+                when (if (nothing) RecipeStatus.NO_INGREDIENTS else r.recipe.status) {
                     // Claude has answered: it isn't pending any more, and reopening the review won't ask again.
                     RecipeStatus.NOT_A_RECIPE ->
                         ruled.copy(
@@ -193,10 +191,12 @@ class Importer(
                             claudeSkipped = false,
                             askClaude = false,
                             sourceUrls = r.recipe.sourceUrls,
-                            locale = localeFor(base.url, r.recipe.ingredients.map { it.raw }),
+                            leftOut = if (base.rawLines.isEmpty()) emptyList() else LineIdentity.leftOut(lines, ruled.lines),
+                            locale = localeFor(base.pageUrl ?: base.url, r.recipe.ingredients.map { it.raw }),
                         ).also { PhotoStore.delete(photo) }
                     }
                 }
+            }
             is ClaudeResult.Refused -> ruled.copy(claudePending = true, claudeTried = true, claudeNote = "Claude declined; parsed offline")
             is ClaudeResult.Failed ->
                 ruled.copy(

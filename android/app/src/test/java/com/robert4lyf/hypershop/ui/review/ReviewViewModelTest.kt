@@ -326,7 +326,7 @@ class ReviewViewModelTest {
             assertEquals("Couldn't read the photo: Claude turned the request down.", failedText(failed))
             // Kept for Try again, which asks Claude again with the same photo.
             assertTrue(photo.exists())
-            vm.retryPhoto()
+            vm.retryRead()
             assertEquals(Badge.CLAUDE, ready(vm).badge)
             assertEquals(2, claude.requestCount)
             assertFalse(photo.exists())

@@ -1234,3 +1234,18 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - Restoring a backup forgot what Claude had cost since, and the limits started again: the larger figure stands. A backup
     with a date that is none is refused; it locked Settings.
   - Check: `ChoicesKeptTest` (`:data`), `SwapAlwaysTest`, `UsageRestoreTest` (`:app`)
+- [x] [hunt-9] Imports: Claude is asked once.
+  - A photo, or a page of nothing but text, was read by Claude twice, and paid for twice; if the second call failed, the
+    first reading was thrown away.
+  - The import worker no longer calls Claude: the review does. The rules' reading shows as soon as the page is here (it said
+    "Fetching the page…" until Claude had answered), and an import cancelled meanwhile costs nothing.
+  - An answer that lands while "Import discarded · Undo" shows is kept, so Undo brings it back; a photo was lost. A photo
+    Claude couldn't be reached for stays on the ready card.
+  - A page of text that arrives while the app is away is read when the review is back in front. When Claude fails on one, the
+    review says why and has "Try again".
+  - An answer with no ingredients no longer empties the review. Lines with an amount that Claude left out are named on it.
+  - A page with a title megabytes long made an import too big to read back, and the app closed at every start. Titles are cut,
+    and an import that big is let go at start-up.
+  - The launcher's "Add item" opens the published build (its package has a suffix). Styled text shared from another app is
+    read. A link that redirects to a UK site is read in UK measures.
+  - Check: `AskedOnceTest`, `OversizeImportTest`, `EntryPointsTest`, `ImporterTest`, `ImportWorkerTest`, `ImportJobsTest`

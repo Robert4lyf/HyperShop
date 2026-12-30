@@ -610,7 +610,7 @@ PROGRESS.md
   - `AppContainer`.
   - WorkManager: `Configuration.Provider` with a factory built from the container. In the manifest, `InitializationProvider` uses `tools:node="merge"` and `WorkManagerInitializer` uses `tools:node="remove"`.
   - Navigation and theme (dynamic colour off in tests), edge-to-edge and predictive back.
-  - The import worker, which calls Claude **only while the review screen is in the foreground**.
+  - The import worker: fetch, extract, rules. It leaves Claude to the review, which calls it **only while it is in the foreground** (the worker did so too until [hunt-9]).
   - A `WatchLink` fake.
   - **Worker tests:** Robolectric with `@Config(sdk=[34,36])`, `WorkManagerTestInitHelper` with `SynchronousExecutor`, and a test container.
 - **5.4–5.8:** one screen per sub-step. Each has a ViewModel test, a Robolectric Compose test with **semantics assertions**, and Roborazzi light and dark recordings.

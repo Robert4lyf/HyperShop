@@ -47,7 +47,7 @@ class ImporterTest {
         }
     }
 
-    private val answer = """{\\"status\\":\\"ok\\",\\"title\\":null,\\"servings\\":null,\\"ingredients\\":[],\\"source_urls\\":[]}"""
+    private val answer = """{\"status\":\"ok\",\"title\":null,\"servings\":null,\"ingredients\":[],\"source_urls\":[]}"""
     private val ok =
         """{"model":"claude-haiku-5-5","stop_reason":"end_turn","usage":{"input_tokens":900,"output_tokens":30},""" +
             """"content":[{"type":"text","text":"$answer"}]}"""
@@ -121,5 +121,42 @@ class ImporterTest {
             }
         assertTrue(r.claudeSkipped)
         assertFalse(r.claudePending)
+    }
+
+    /** A short link says nothing of where the recipe is from; the page it leads to does. */
+    @Test
+    fun aRedirectedLinkIsReadInTheMeasuresOfThePageItLeadsTo() {
+        val claude = MockWebServer().apply { start() }
+        val pages = MockWebServer().apply { start() }
+        try {
+            val c = TestContainer.create(pages, claude, key = "sk-ant-test")
+            pages.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/soup"))
+            pages.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody("<html><body><p>Soup</p></body></html>"))
+            val r = runBlocking { c.importer.fromUrl(pages.url("/abc").toString(), null) }
+            assertEquals(pages.url("/soup").toString(), r.pageUrl)
+            val one =
+                """{\"raw\":\"1 pint beef stock\",\"name\":\"beef stock\",\"quantity\":1,\"quantity_max\":null,""" +
+                    """\"quantity_text\":\"1\",\"unit\":\"pint\",\"alt_quantity\":null,\"alt_unit\":null,\"note\":null,""" +
+                    """\"section\":null,\"optional\":false,\"estimated\":false,\"aisle_suggestion\":null}"""
+            claude.enqueue(MockResponse().setBody(ok.replace("\"ingredients\":[]", "\"ingredients\":[$one]")))
+            val lines = listOf("1 pint beef stock")
+            val soup =
+                ImportResult(
+                    "https://share.link/abc",
+                    "Soup",
+                    null,
+                    UnitLocale.UK,
+                    "JSON_LD",
+                    rawLines = lines,
+                    askClaude = true,
+                    pageUrl = "https://www.recipes.co.uk/soup",
+                )
+            val read = runBlocking { c.importer.parse(soup, allowClaude = true, model = ClaudeModel.HAIKU) }
+            assertEquals(1, read.lines.size)
+            assertEquals(UnitLocale.UK, read.locale)
+        } finally {
+            claude.shutdown()
+            pages.shutdown()
+        }
     }
 }

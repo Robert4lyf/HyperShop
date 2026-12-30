@@ -170,9 +170,9 @@ fun ReviewRoute(
                 },
                 message = failedText(s),
                 onRetry =
-                    if (s.photo && s.reason != null) {
-                        // Claude failed (busy, offline, the key): the same photo again, nothing to take again.
-                        vm::retryPhoto
+                    if (s.reason != null) {
+                        // Claude failed (busy, offline, the key): the same photo or page again, nothing to take or fetch again.
+                        vm::retryRead
                     } else if (!s.error.transient) {
                         null
                     } else {
@@ -287,6 +287,7 @@ private fun LoadingView(
 /** A failed review's words: a photo says "photo", and why Claude could not read it when it failed. */
 fun failedText(s: ReviewState.Failed): String =
     when {
+        !s.photo && s.reason != null -> "Couldn't read that page: ${s.reason}."
         !s.photo -> errorText(s.error)
         s.reason != null -> "Couldn't read the photo: ${s.reason}."
         s.error == ImportError.NO_RECIPE -> "No ingredient list found in that photo."

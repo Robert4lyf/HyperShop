@@ -9,13 +9,13 @@ import androidx.work.WorkerParameters
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.di.AppContainer
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 
 /**
- * Runs one import in the background: fetch, extract and rule-parse. It calls
- * Claude only if the review screen is in the foreground at that moment;
- * otherwise the result is "Claude pending" and the review screen calls Claude
- * when it opens.
+ * Runs one import in the background: fetch, extract and rule-parse. It never calls
+ * Claude, even with the review in front: the result is "Claude pending", the review
+ * shows the rules' reading at once and asks Claude itself (Y.7b). Asked here, the
+ * review went on saying "Fetching the page…" until the answer came, and an import
+ * cancelled meanwhile was still paid for.
  */
 class ImportWorker(
     context: Context,
@@ -35,12 +35,7 @@ class ImportWorker(
         val input = job.input
         val result =
             try {
-                container.importer.fromUrl(
-                    url = input.url,
-                    fallbackTitle = input.subject,
-                    allowClaude = { container.reviewGate.visible.value },
-                    model = container.settings.model.first(),
-                )
+                container.importer.fromUrl(url = input.url, fallbackTitle = input.subject)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

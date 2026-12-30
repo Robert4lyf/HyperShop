@@ -141,6 +141,20 @@ object LineIdentity {
     }
 
     /**
+     * The lines of the recipe with an amount that none of Claude's [lines] ([attach]) came from; [ruled] is the rules'
+     * reading of the same recipe. Only when every one of Claude's has its line: one that was put in other words (a
+     * translation) could be any of those that look left out, and then nothing is claimed.
+     */
+    fun leftOut(
+        lines: List<ParsedIngredient>,
+        ruled: List<ParsedIngredient>,
+    ): List<String> {
+        if (lines.any { it.sourceLine == null }) return emptyList()
+        val read = lines.mapNotNull { it.sourceLine }.toSet()
+        return ruled.filter { it.quantity != null && it.sourceLine != null && it.sourceLine !in read }.map { it.raw }.distinct()
+    }
+
+    /**
      * One key per line, equal for the lines read from one source line: its [ParsedIngredient.sourceLine]
      * where it has one. A line stored before lines carried it is grouped as [splitGroups] does, which keeps
      * two identical lines apart (their parts read the same name) and the parts of one split together.

@@ -322,10 +322,11 @@ interface ListDao {
         state: String,
     )
 
-    // Not over a DONE job, nor a DISCARDING one: an answer that lands after Cancel must not bring the import back.
+    // Not over a DONE job. A DISCARDING one takes the result and stays so: an answer that lands after Cancel must not
+    // bring the import back, but it has been paid for (and a photo is let go once read), so Undo finds it.
     @Query(
-        "UPDATE ImportJob SET state = :state, resultJson = :resultJson, error = :error " +
-            "WHERE id = :id AND state NOT IN ('DONE', 'DISCARDING')",
+        "UPDATE ImportJob SET state = CASE state WHEN 'DISCARDING' THEN state ELSE :state END, resultJson = :resultJson, " +
+            "error = :error WHERE id = :id AND state != 'DONE'",
     )
     suspend fun finishJob(
         id: Long,
@@ -334,10 +335,13 @@ interface ListDao {
         error: String?,
     )
 
-    /** The worker's finish: lands only while the job is still the worker's (QUEUED or RUNNING); 0 rows otherwise. */
+    /**
+     * The worker's finish: lands only while the job is still the worker's (QUEUED or RUNNING), or was cancelled with
+     * nothing read yet, which it stays; 0 rows otherwise.
+     */
     @Query(
-        "UPDATE ImportJob SET state = :state, resultJson = :resultJson, error = :error " +
-            "WHERE id = :id AND state IN ('QUEUED', 'RUNNING')",
+        "UPDATE ImportJob SET state = CASE state WHEN 'DISCARDING' THEN state ELSE :state END, resultJson = :resultJson, " +
+            "error = :error WHERE id = :id AND (state IN ('QUEUED', 'RUNNING') OR (state = 'DISCARDING' AND resultJson IS NULL))",
     )
     suspend fun finishRunningJob(
         id: Long,
@@ -362,6 +366,10 @@ interface ListDao {
 
     @Query("SELECT * FROM ImportJob WHERE state = :state ORDER BY createdAt")
     fun observeJobs(state: String): Flow<List<ImportJobEntity>>
+
+    /** By its size alone: a row bigger than the cursor window can't be read, not even to look at its state. */
+    @Query("DELETE FROM ImportJob WHERE length(CAST(resultJson AS BLOB)) > :bytes OR length(CAST(inputRefs AS BLOB)) > :bytes")
+    suspend fun dropJobsOver(bytes: Int)
 
     @Query("DELETE FROM ImportJob WHERE state IN ('DONE', 'FAILED') AND createdAt < :before")
     suspend fun deleteFinishedJobsBefore(before: Long)

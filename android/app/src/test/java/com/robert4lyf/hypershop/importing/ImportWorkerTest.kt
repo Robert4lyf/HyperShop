@@ -86,18 +86,17 @@ class ImportWorkerTest {
         }
 
     @Test
-    fun withTheReviewScreenOpenItUsesClaude() =
+    fun withTheReviewScreenOpenClaudeIsStillLeftToIt() =
         runBlocking {
             val c = TestContainer.create(pages, claude, key = "sk-ant-test")
             c.reviewGate.acquire()
             serveDoubtfulPage()
-            claude.enqueue(MockResponse().setBody(CLAUDE_OK))
             val id = c.importJobs.enqueue(ImportInput(pages.url("/r").toString()))
             val r = c.awaitJob(id).result!!
-            assertEquals(ParsedBy.CLAUDE, r.parsedBy)
-            assertEquals(listOf("caster sugar"), r.lines.map { it.name })
-            assertEquals(1, claude.requestCount)
-            assertEquals(1, c.usageHistory().single().calls)
+            // The rules' reading, there to show at once; the review asks (ReviewViewModel.load).
+            assertEquals(ParsedBy.RULES, r.parsedBy)
+            assertTrue(r.claudePending && !r.claudeTried)
+            assertEquals(0, claude.requestCount)
         }
 
     @Test

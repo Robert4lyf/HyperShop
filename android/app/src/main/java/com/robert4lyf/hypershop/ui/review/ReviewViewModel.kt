@@ -306,7 +306,7 @@ class ReviewViewModel(
     /** The load, so Cancel and "paste instead" need not wait for a slow page behind [ops]. */
     private val loadJob: Job
 
-    /** Pasted lines or a photo being read ([useLines], [retryPhoto]): for Cancel, as [loadJob]. */
+    /** Pasted lines or a photo being read ([useLines], [retryRead]): for Cancel, as [loadJob]. */
     private var readJob: Job? = null
 
     init {
@@ -425,20 +425,23 @@ class ReviewViewModel(
             return fail(ImportError.NO_RECIPE, emptyList())
         }
         failedFrom = r
-        if (r.photo != null && r.lines.isEmpty() && r.claudePending && !r.claudeTried && !c.reviewGate.visible.value) {
-            // A photo has nothing to show until Claude reads it, and Claude waits for this screen to be in front: it
-            // can open a moment before it counts as in front, and failed at once as "No ingredient list found".
+        if (r.lines.isEmpty() && r.claudePending && !r.claudeTried && !c.reviewGate.visible.value) {
+            // A photo, or a page of nothing but text, has nothing to show until Claude reads it, and Claude waits for
+            // this screen to be in front: it can open a moment before it counts as in front, or have been left while
+            // the page loaded, and failed at once as "No ingredient list found".
             _state.value = ReviewState.Loading(STAGE_CLAUDE)
             c.reviewGate.visible.first { it }
         }
         // Once per import: a failure or refusal in the worker isn't retried on open ("Retry with Claude" is).
-        val pending = r.claudePending && !r.claudeTried && c.reviewGate.visible.value
+        var pending = r.claudePending && !r.claudeTried && c.reviewGate.visible.value
         if (pending && r.lines.isEmpty()) {
             // Nothing to show meanwhile (a photo): wait for Claude. Kept on the job, so reopening this review
             // neither pays for Claude again nor retries a failure (claudeTried is set on those). Pending means
             // the worker already found a line worth asking about: the gate is not asked twice.
             _state.value = ReviewState.Loading(STAGE_CLAUDE)
             r = parseWithClaude(r.copy(askClaude = true))
+            // Asked and answered: with lines now, it was asked, and paid for, a second time below.
+            pending = false
         }
         if (r.lines.isEmpty()) return failRead(r)
         result = r
@@ -658,23 +661,26 @@ class ReviewViewModel(
         _state.value = ReviewState.Failed(e, raw)
     }
 
-    /** Nothing read: why, and for a photo whether Claude failed to read it (then [retryPhoto] can ask again). */
+    /** Nothing read: why, and whether it was Claude that failed to read it (then [retryRead] can ask again). */
     private fun failRead(r: ImportResult) {
-        val photo = r.photo != null
+        failedFrom = r
         _state.value =
             ReviewState.Failed(
                 r.error ?: ImportError.NO_RECIPE,
                 candidates(r),
-                photo = photo,
-                reason = if (photo) Importer.claudeNoteText(r.claudeNote) else null,
+                photo = r.photo != null,
+                reason = if (r.claudePending && unread(r)) Importer.claudeNoteText(r.claudeNote) else null,
             )
     }
 
-    /** "Try again" on a photo Claude could not read: the same photo (kept until it is read), asked again. */
-    fun retryPhoto() {
+    /** Something only Claude can read: a photo, or a page of nothing but text. */
+    private fun unread(r: ImportResult) = r.lines.isEmpty() && (r.photo != null || !r.pageText.isNullOrBlank())
+
+    /** "Try again" on a photo or a page's text Claude could not read: the same (kept until it is read), asked again. */
+    fun retryRead() {
         readJob =
             act {
-                val r = failedFrom?.takeIf { it.photo != null && it.lines.isEmpty() } ?: return@act
+                val r = failedFrom?.takeIf(::unread) ?: return@act
                 _state.value = ReviewState.Loading(STAGE_CLAUDE)
                 val asked = r.copy(askClaude = true, claudePending = true, claudeTried = false, claudeNote = null, error = null)
                 val again = parseWithClaude(asked)
@@ -717,7 +723,9 @@ class ReviewViewModel(
                             retrying -> Badge.CLAUDE_PENDING
                             else -> Badge.RULES
                         },
-                    notice = notice ?: r.recipesOnPage.takeIf { it > 1 }?.let { "This page has $it recipes. This is the first one." },
+                    notice =
+                        notice ?: leftOut(r)
+                            ?: r.recipesOnPage.takeIf { it > 1 }?.let { "This page has $it recipes. This is the first one." },
                     url = webLink(r.url),
                     busy = busy,
                     editing = r.editsUse != null || r.savesToLibrary,
@@ -734,6 +742,15 @@ class ReviewViewModel(
                     photo = c.recipePhotos.pathOf(s.recipe.libraryKey ?: s.recipe.url ?: "r:${s.recipe.id}"),
                 ),
             )
+    }
+
+    /** Lines of the recipe Claude's reading has nothing for, unless they are here all the same (corrected, or typed in since). */
+    private fun leftOut(r: ImportResult): String? {
+        val here = r.lines.map { LineIdentity.normal(it.raw) }.toSet()
+        val gone = r.leftOut.filter { LineIdentity.normal(it) !in here }.map { if (it.length > 60) it.take(57).trimEnd() + "…" else it }
+        if (gone.isEmpty()) return null
+        val more = (gone.size - LEFT_OUT_SHOWN).takeIf { it > 0 }?.let { " and $it more" }.orEmpty()
+        return "Claude left out ${gone.take(LEFT_OUT_SHOWN).joinToString("; ")}$more. Add what you need."
     }
 
     /** Why the badge isn't "Parsed by Claude", when it isn't. */
@@ -1539,5 +1556,8 @@ class ReviewViewModel(
 
         /** How long a fetch may take before the screen offers pasting the lines instead. */
         const val SLOW_MS = 25_000L
+
+        /** How many of the lines Claude left out are named. */
+        private const val LEFT_OUT_SHOWN = 3
     }
 }

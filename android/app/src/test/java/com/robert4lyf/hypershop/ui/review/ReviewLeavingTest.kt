@@ -241,7 +241,7 @@ class ReviewLeavingTest {
             pages.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody(html))
             val c = TestContainer.create(pages = pages)
             val url = pages.url("/tacos").toString()
-            val read = runBlocking { c.importer.fromUrl(url, null, { false }, c.settings.model.first()) }
+            val read = runBlocking { c.importer.fromUrl(url, null) }
             assertEquals(2, read.recipesOnPage)
             val id =
                 runBlocking {

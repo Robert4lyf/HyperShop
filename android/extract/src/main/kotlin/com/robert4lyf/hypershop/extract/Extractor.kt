@@ -119,7 +119,9 @@ object Extractor {
 
     /** What was found, and the part of the page it is in: a page can hold several recipes, each with a method of its own. */
     private fun extractFrom(doc: Document): Pair<Extraction, Element> {
-        val pageTitle = doc.selectFirst("meta[property=og:title]")?.attr("content")?.ifBlank { null } ?: doc.title().ifBlank { null }
+        val pageTitle =
+            doc.selectFirst("meta[property=og:title]")?.attr("content")?.let { clean(it) }?.ifEmpty { null }
+                ?: clean(doc.title()).ifEmpty { null }
         val ld = jsonLd(doc)
         for (plugin in listOf(PluginCard.WPRM, PluginCard.TASTY)) {
             val box = doc.selectFirst(plugin.ingredients) ?: continue

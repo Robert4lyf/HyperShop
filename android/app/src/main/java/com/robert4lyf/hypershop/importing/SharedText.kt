@@ -1,5 +1,7 @@
 package com.robert4lyf.hypershop.importing
 
+import android.content.Intent
+
 /**
  * What a share (ACTION_SEND text) or a paste carries (PLAN §3.1): the first
  * web URL, without `utm_*` and `igsh` tracking parameters; EXTRA_SUBJECT is
@@ -19,6 +21,12 @@ object SharedText {
 
     /** [line] without any link in it: "Olive oil https://shop.example/oil" is the item "Olive oil". */
     fun withoutLinks(line: String): String = URL.replace(line, " ").trim().replace(Regex("\\s+"), " ")
+
+    /** [name] of a share as plain text: styled text is no String, and `getStringExtra` drops it. */
+    fun extra(
+        share: Intent,
+        name: String,
+    ): String? = share.getCharSequenceExtra(name)?.toString()
 
     fun parse(
         text: String?,

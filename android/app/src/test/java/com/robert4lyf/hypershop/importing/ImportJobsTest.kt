@@ -74,9 +74,13 @@ class ImportJobsTest {
             val id = running(c)
             c.importJobs.finishRun(id, soup)
             c.importJobs.discarding(id)
-            // The answer to an Ask Claude still in flight when Cancel was tapped.
+            // The answer to an Ask Claude still in flight when Cancel was tapped: paid for, so kept for Undo.
             c.importJobs.finish(id, soup.copy(title = "Soup, read by Claude"))
             assertEquals(JobState.DISCARDING, c.importJobs.get(id)!!.state)
-            assertEquals("Soup", c.importJobs.get(id)!!.result!!.title)
+            assertEquals("Soup, read by Claude", c.importJobs.get(id)!!.result!!.title)
+            c.importJobs.done(id)
+            c.importJobs.finish(id, soup)
+            assertEquals(JobState.DONE, c.importJobs.get(id)!!.state)
+            assertEquals("Soup, read by Claude", c.importJobs.get(id)!!.result!!.title)
         }
 }
