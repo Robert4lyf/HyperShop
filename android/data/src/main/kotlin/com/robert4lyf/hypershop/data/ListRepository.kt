@@ -1380,7 +1380,22 @@ class ListRepository(
     suspend fun rescaleUse(
         useId: Long,
         servings: Int,
-    ): Boolean = write { l -> if (useId in l.uses) l.rescaleUse(useId, servings) to true else null } ?: false
+    ): Boolean = write { l -> if (useId in l.uses) rescaled(l, useId, servings) to true else null } ?: false
+
+    /** [ShoppingList.rescaleUse] with the recipe's own lines, for what it buys as whole fruit. In the caller's transaction. */
+    internal suspend fun rescaled(
+        l: ShoppingList,
+        useId: Long,
+        servings: Int,
+    ): ShoppingList {
+        val recipe = l.uses[useId]?.recipeId?.let { dao.recipe(it) }
+        val serves = recipe?.servingsOriginal?.takeIf { it > 0 } ?: return l.rescaleUse(useId, servings)
+        val locale = UnitLocale.valueOf(recipe.unitLocale)
+        val lines = dao.lines(recipe.id).associate { it.id to json.decodeFromString(ParsedIngredient.serializer(), it.parsedJson) }
+        return l.rescaleUse(useId, servings) { line, n ->
+            lines[line]?.let { merger.fruitFor(it, locale, Rational.of(n.toLong(), serves.toLong())) }
+        }
+    }
 
     suspend fun lineStatuses(useId: Long): Map<Long, LineStatus> =
         dao.decisions(useId).associate {

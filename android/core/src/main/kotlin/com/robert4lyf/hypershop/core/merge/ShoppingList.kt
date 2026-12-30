@@ -642,10 +642,15 @@ data class ShoppingList(
         return if (servings <= 0 || servings == use.servings) this else copy(uses = uses + (useId to use.copy(servings = servings)))
     }
 
-    /** Rescales a recipe use to new servings; `noScale` contributions stay. */
+    /**
+     * Rescales a recipe use to new servings; `noScale` contributions stay. [fruit]: how many whole lemons a line of juice
+     * is at so many servings ([Merger.fruitFor]), null for any other line. The whole lemon was rounded up from a spoon of
+     * juice, so four times the people are not four times the lemons.
+     */
     fun rescaleUse(
         useId: Long,
         servings: Int,
+        fruit: (lineId: Long, servings: Int) -> Rational? = { _, _ -> null },
     ): ShoppingList {
         val use = uses[useId] ?: return this
         if (servings <= 0 || servings == use.servings) return this
@@ -672,12 +677,16 @@ data class ShoppingList(
         for (group in scaled.groupBy { it.recipeLineId ?: -it.itemId }.values) {
             val covered = group.filter { it.coveredBy != null }
             val open = group.filter { it.coveredBy == null }
-            val target = group.fold(QtyBase.PRESENCE) { acc, c -> acc + c.qty }.times(f)
+            val line = group.first().recipeLineId
+            val asked = group.fold(QtyBase.PRESENCE) { acc, c -> acc + c.qty }
+            // An amount changed by hand is no longer the juice's, and scales as any other.
+            val was = line?.let { fruit(it, use.servings) }?.takeIf { asked == QtyBase(mapOf(BaseKey.ITEMS.encode() to it)) }
+            val by = was?.let { w -> fruit(line, servings)?.let { it / w } } ?: f
+            val target = asked.times(by)
             val bought = covered.fold(QtyBase.PRESENCE) { acc, c -> acc + c.qty }
             // What a smaller servings count no longer needs of a purchase is not thrown away: it is kept beside
             // the line as a bought share that does not scale, and is the first thing more servings draw on. So
             // 4 servings bought, down to 2 and back to 4 asks for nothing more.
-            val line = group.first().recipeLineId
             val spare =
                 if (line == null) {
                     emptyList()
@@ -685,7 +694,7 @@ data class ShoppingList(
                     contributions.filter { it.useId == useId && it.noScale && it.coveredBy != null && it.recipeLineId == line }
                 }
             when {
-                covered.isEmpty() || target.isPresence -> group.forEach { resized(it, it.qty.times(f)) }
+                covered.isEmpty() || target.isPresence -> group.forEach { resized(it, it.qty.times(by)) }
                 // What was bought stays bought, and only the difference is still needed: a
                 // tick covers the amount there was when it was made, never an amount added later.
                 bought.parts.all { (k, v) -> (target.parts[k] ?: Rational.ZERO) >= v } -> {

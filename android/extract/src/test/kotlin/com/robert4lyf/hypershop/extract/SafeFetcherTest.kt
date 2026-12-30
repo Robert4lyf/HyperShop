@@ -46,6 +46,13 @@ class SafeFetcherTest {
         val r = runBlocking { fetcher.fetch(server.url("/old").toString()) } as FetchResult.Ok
         assertTrue(r.body.contains("\u00bd cup cr\u00e8me"), r.body)
         // The header still wins when it says.
+        // "ISO-8859-1", in the header or the page, means the same to a browser: its dash is a byte Latin-1 has no letter for.
+        val latin = "<meta charset=\"iso-8859-1\">1\u20132 tbsp"
+        for (type in listOf("text/html; charset=ISO-8859-1", "text/html")) {
+            val body = okio.Buffer().write(latin.toByteArray(charset("windows-1252")))
+            server.enqueue(MockResponse().setHeader("Content-Type", type).setBody(body))
+            assertEquals(latin, (runBlocking { fetcher.fetch(server.url("/latin").toString()) } as FetchResult.Ok).body)
+        }
         val declared = "<meta charset=\"windows-1252\">\u00bd"
         server.enqueue(MockResponse().setHeader("Content-Type", "text/html; charset=utf-8").setBody(declared))
         assertEquals(declared, (runBlocking { fetcher.fetch(server.url("/new").toString()) } as FetchResult.Ok).body)

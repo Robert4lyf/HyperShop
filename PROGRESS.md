@@ -1177,3 +1177,16 @@ Five reviewers, each given one part to break: `:core`, `:data`, the app's screen
   - A photo taken holding the phone upright is kept upright; one chosen while Android had closed the app is kept too.
   - Cooking notes typed and left without Save are kept. The next add after an Undo speaks for itself only.
   - Check: `ListLabelsTest`, `ReviewLeavingTest`, `RecipePhotosTest`, `RecipesViewModelTest`, `RecipesScreenTest` (`:app`)
+- [x] [hunt-5] Reading recipe pages, and the watch's Undo.
+  - A page with no recipe data could give the method's steps as its ingredients, and only its first list ("For the icing"
+    was lost). Every list under "Ingredients" is read, up to the method; with none, the page's text is read instead.
+  - Steps and ingredients in nested lists came twice, and steps written as loose text, `<br>` lines or nested directions
+    were lost.
+  - "1 loaf" and "9x13 inch pan" are not servings; the review asks. "12 muffins" and "1 cake (12 slices)" still are.
+  - A recipe gets its own photo, not a related recipe's, and an old http address is fetched over https.
+  - With two recipe cards on a page, the first keeps its own name, servings and steps, and the review says there are more.
+  - Pages labelled ISO-8859-1 keep their dashes ("1–2 tbsp"), as in a browser.
+  - Changing the servings on the list rounds lemon juice to whole lemons afresh: 1 tbsp for 2 is two lemons for 8, not four.
+  - Watch: "Undo <item>" shows and works only while the item is still ticked. It could mark an unticked item as bought.
+  - Check: `ExtractorTest`, `SafeFetcherTest` (`:extract`), `JuiceAsFruitTest` (`:core`), `RecipeServingsTest` (`:data`),
+    `ReviewLeavingTest` (`:app`)

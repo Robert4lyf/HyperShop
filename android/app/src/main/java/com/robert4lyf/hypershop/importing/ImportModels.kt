@@ -70,6 +70,8 @@ data class ImportResult(
     val imageUrl: String? = null,
     /** How the recipe is made, as its page gave it (a step a line, headings as "Heading:"): kept with the library entry when saved. */
     val steps: List<String> = emptyList(),
+    /** How many recipes the page holds: this is the first of them, and the review says so. */
+    val recipesOnPage: Int = 1,
     /** An answer from Claude saved while [corrections] stood: the lines it was asked about, to lay them over it on opening. */
     val claudeBefore: ReviewLines? = null,
 ) {

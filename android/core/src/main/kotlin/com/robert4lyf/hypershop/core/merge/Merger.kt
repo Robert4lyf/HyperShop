@@ -172,6 +172,13 @@ class Merger(
         )
     }
 
+    /** How many whole fruit [p]'s juice is at [scale] times the recipe ([juiceAsFruit]); null when it isn't juice bought as fruit. */
+    fun fruitFor(
+        p: ParsedIngredient,
+        locale: UnitLocale,
+        scale: Rational,
+    ): Rational? = if (p.noScale) null else juiceAsFruit(p, locale, scale).takeIf { it !== p }?.quantity?.times(scale)
+
     fun target(
         name: String,
         claudeAisle: com.robert4lyf.hypershop.core.model.AisleCode? = null,

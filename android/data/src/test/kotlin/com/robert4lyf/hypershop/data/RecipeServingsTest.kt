@@ -156,6 +156,21 @@ class RecipeServingsTest {
         }
 
     @Test
+    fun moreServingsOnTheListBuyTheLemonsTheJuiceNeeds() =
+        runBlocking {
+            suspend fun lemons() = r.repo.snapshot().let { l -> l.total(l.itemByKey("cat:lemon")!!.id)[BaseKey.ITEMS] }
+            val use = add(r.save("Dal", "1 tbsp lemon juice", servings = 2))
+            assertEquals(Rational.ONE, lemons())
+            // 60 ml is two lemons, not one for every two people; however it is stepped there.
+            assertTrue(planner.setUseServings(use, 8))
+            assertEquals(Rational.of(2), lemons())
+            for (n in 7 downTo 2) planner.setUseServings(use, n)
+            assertEquals(Rational.ONE, lemons())
+            r.repo.rescaleUse(use, 8)
+            assertEquals(Rational.of(2), lemons())
+        }
+
+    @Test
     fun aNumberOutOfRangeOrForARecipeThatIsGoneIsRefused() =
         runBlocking {
             val key = r.save("Dal", "2 onions", servings = null)

@@ -229,6 +229,39 @@ class ReviewLeavingTest {
     }
 
     @Test
+    fun aPageWithTwoRecipesSaysThisIsTheFirst() {
+        fun recipe(
+            name: String,
+            line: String,
+        ) = """{"@type":"Recipe","name":"$name","recipeIngredient":["$line"]}"""
+        val ld = "[${recipe("Tacos", "8 tortillas")},${recipe("Salsa", "4 tomatoes")}]"
+        val pages = MockWebServer().apply { start() }
+        try {
+            val html = "<html><head><script type=\"application/ld+json\">$ld</script></head></html>"
+            pages.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody(html))
+            val c = TestContainer.create(pages = pages)
+            val url = pages.url("/tacos").toString()
+            val read = runBlocking { c.importer.fromUrl(url, null, { false }, c.settings.model.first()) }
+            assertEquals(2, read.recipesOnPage)
+            val id =
+                runBlocking {
+                    val id = c.db.dao().insertJob(ImportJobEntity(0, "RUNNING", """{"url":"$url"}""", null, null, c.clock()))
+                    c.importJobs.finish(id, read)
+                    id
+                }
+            val vm = ReviewViewModel(c, id)
+            assertEquals("This page has 2 recipes. This is the first one.", ready(vm).notice)
+            // Still there after a change, and not on a page with one.
+            vm.setInStock(ready(vm).aisles.first().second.first().key, true)
+            await(vm.state) { it is ReviewState.Ready && it.ui.atHome().isNotEmpty() }
+            assertEquals("This page has 2 recipes. This is the first one.", ready(vm).notice)
+            assertEquals(null, ready(ReviewViewModel(c, runBlocking { c.readyJob("2 onions") })).notice)
+        } finally {
+            pages.shutdown()
+        }
+    }
+
+    @Test
     fun anAmountTypedForAZestSettlesItsWarning() {
         val c = TestContainer.create()
         val vm = ReviewViewModel(c, runBlocking { c.readyJob("zest of 2 lemons") })

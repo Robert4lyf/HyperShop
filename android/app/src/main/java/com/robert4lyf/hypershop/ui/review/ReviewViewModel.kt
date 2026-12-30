@@ -714,7 +714,7 @@ class ReviewViewModel(
                             retrying -> Badge.CLAUDE_PENDING
                             else -> Badge.RULES
                         },
-                    notice = notice,
+                    notice = notice ?: r.recipesOnPage.takeIf { it > 1 }?.let { "This page has $it recipes. This is the first one." },
                     url = webLink(r.url),
                     busy = busy,
                     editing = r.editsUse != null || r.savesToLibrary,

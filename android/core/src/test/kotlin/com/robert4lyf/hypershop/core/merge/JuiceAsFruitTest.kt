@@ -2,6 +2,7 @@ package com.robert4lyf.hypershop.core.merge
 
 import com.robert4lyf.hypershop.core.model.BaseKey
 import com.robert4lyf.hypershop.core.model.Rational
+import com.robert4lyf.hypershop.core.model.UnitLocale
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -56,6 +57,25 @@ class JuiceAsFruitTest {
         assertEquals(Rational.ONE, lemons("2 tbsp lemon juice", 2))
         assertEquals(Rational.ONE, lemons("squeeze of lemon juice", 16))
         assertEquals(Rational.of(8), lemons("juice of 2 lemons", 16))
+    }
+
+    @Test
+    fun changingTheServingsOnTheListRoundsTheJuiceAfresh() {
+        val p = parser.parse("1 tbsp lemon juice")
+
+        fun lemons(l: ShoppingList) = l.total(l.liveItems.single().id)[BaseKey.ITEMS]
+        val (l, use) = add(ShoppingList(), listOf("1 tbsp lemon juice"), 4)
+
+        fun ShoppingList.serve(n: Int) = rescaleUse(use, n) { _, s -> merger.fruitFor(p, UnitLocale.METRIC, Rational.of(s.toLong(), 4)) }
+        val sixteen = l.serve(16)
+        assertEquals(Rational.of(2), lemons(sixteen))
+        assertEquals(Rational.ONE, lemons(sixteen.serve(4)))
+        // Bought, then more people: only the lemon still missing.
+        val id = l.liveItems.single().id
+        assertEquals(Rational.ONE, l.tick(id, 5)!!.serve(16).uncovered(id)[BaseKey.ITEMS])
+        // Changed by hand to three: that is no longer the juice's amount, and doubles as any other.
+        val typed = l.copy(contributions = l.contributions.map { it.copy(qty = it.qty.times(Rational.of(3))) })
+        assertEquals(Rational.of(6), lemons(typed.serve(8)))
     }
 
     @Test
