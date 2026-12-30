@@ -154,8 +154,16 @@ class Merger(
         val q = p.shopBase(locale)
         val liquid = q[BaseKey.VOLUME] + q[BaseKey.MASS] + if (isJuice) inBottles(p, locale) else Rational.ZERO
         val whole = q[BaseKey.ITEMS]
+        val last = p.name.substringAfterLast(' ').lowercase()
+        // "1kg lemons": whole ones, by weight.
+        if (!isJuice && q[BaseKey.VOLUME].isZero && !q[BaseKey.MASS].isZero && last !in Juice.SKIN) return p
+        val wedges = last == "wedge" || last == "wedges"
         val n =
             when {
+                wedges && !whole.isZero ->
+                    (whole * scale / Rational.of(Juice.WEDGES)).let {
+                        if (it.isWhole) it else Rational.of(it.toDouble().toLong() + 1)
+                    } / scale
                 !liquid.isZero -> Juice.whole(liquid * scale, yieldMl) / scale
                 !whole.isZero -> if (isJuice) whole else return p // already counted as fruit: "juice of 2 lemons"
                 q.isPresence && !isJuice -> return p // "lemon wedges, to serve"
@@ -257,6 +265,8 @@ class Merger(
         }
         if (p.unit !in HOLDERS) return q
         val line = CountedLine.of(p.raw)
+        // Of what is bought by the bag or the pot: "2 handfuls of spinach" is not two spinaches.
+        if (p.unit == QtyUnit.OTHER && line.counts("handful")) return QtyBase.PRESENCE
         val held = held(p, n, entry, line, locale)
         if (held != null && held.first !in NEARLY) return held.second.times(n)
         if (p.unit != QtyUnit.OTHER) return q
@@ -468,6 +478,12 @@ internal object Juice {
 
     /** The fruit's catalogue id → the juice one gives (ml). */
     val YIELD = mapOf("lemon" to 45.0, "lime" to 30.0)
+
+    /** "8 lemon wedges" are one lemon. */
+    const val WEDGES = 8
+
+    /** Weighed off the fruit, not the fruit weighed: "20g lemon zest" is some of one. */
+    val SKIN = setOf("zest", "rind", "peel")
 
     /** Fruit vary: a line a little over a whole fruit's juice (¼ cup of lime) is still that many fruit. */
     private const val SLACK = 0.15

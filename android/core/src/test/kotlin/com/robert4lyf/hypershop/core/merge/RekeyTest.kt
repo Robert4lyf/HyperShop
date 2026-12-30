@@ -135,4 +135,18 @@ class RekeyTest {
             Retired.into.keys.none { it in CatalogLoader.default.byId } && Retired.into.values.all { it in CatalogLoader.default.byId },
         )
     }
+
+    /** Bought and finished as a bottle: more of its recipe is asked for in lemons, and "Can't find it" was said of the bottle. */
+    @Test
+    fun aFinishedBottleOfLemonJuiceIsLemonsToo() {
+        val juice = NewItem("cat:lemon_juice", "lemon_juice", "lemon juice", "lemon juice", AisleCode.DRINKS)
+        val tbsp = QtyBase.of(Rational.of(2), QtyUnit.TBSP, UnitLocale.METRIC)
+        val l = ShoppingList().manualAdd(juice, tbsp, null, 1).first
+        val id = l.liveItems.single().id
+        val gone = l.copy(items = l.items.mapValues { (_, i) -> i.copy(deletedAt = 5) })
+        val row = Rekey.rekey(gone, Normaliser()).list.items.getValue(id)
+        assertEquals(listOf("cat:lemon", "lemon", "lemon", 5L), listOf(row.mergeKey, row.catalogId, row.displayName, row.deletedAt))
+        val aside = l.copy(items = l.items.mapValues { (_, i) -> i.copy(unavailableAt = 5) })
+        assertEquals(null, Rekey.rekey(aside, Normaliser()).list.items.getValue(id).unavailableAt)
+    }
 }

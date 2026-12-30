@@ -109,18 +109,30 @@ object Rekey {
         catalog: Catalog,
     ): ShoppingList {
         val now = HashMap<Long, ListItem>()
-        for (i in list.liveItems) {
+        val fruits = HashMap<Long, String>()
+        for (i in list.items.values) {
             val old = i.mergeKey.removePrefix("cat:").takeIf { it !in catalog.byId }
             val entry = Retired.into[old]?.let { catalog.byId[it] } ?: continue
             if (catalog.lookup(i.displayName)?.id != entry.id) continue
-            now[i.id] = i.copy(displayName = entry.name, aisle = entry.aisle, onHand = i.onHand?.let { asFruit(it, entry.id) })
+            fruits[i.id] = entry.id
+            // "Can't find it" was said of the bottle.
+            val fruit =
+                i.copy(
+                    displayName = entry.name,
+                    aisle = entry.aisle,
+                    unavailableAt = null,
+                    onHand = i.onHand?.let { asFruit(it, entry.id) },
+                )
+            // A finished row is not re-keyed with the live ones, but more of its recipe still looks it up.
+            val finished = i.deletedAt != null
+            now[i.id] = if (finished) fruit.copy(mergeKey = entry.mergeKey, catalogId = entry.id, normName = entry.name) else fruit
         }
         if (now.isEmpty()) return list
         return list.copy(
             items = list.items + now,
             contributions =
                 list.contributions.map { c ->
-                    val fruit = now[c.itemId]?.let { Retired.into[it.mergeKey.removePrefix("cat:")] } ?: return@map c
+                    val fruit = fruits[c.itemId] ?: return@map c
                     c.copy(qty = asFruit(c.qty, fruit), unitHint = null, homeUsed = c.homeUsed?.let { asFruit(it, fruit) })
                 },
         )

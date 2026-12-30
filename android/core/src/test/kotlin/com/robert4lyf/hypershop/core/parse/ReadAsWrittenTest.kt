@@ -12,6 +12,7 @@ import com.robert4lyf.hypershop.core.model.UnitLocale
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertAll
 
@@ -217,4 +218,57 @@ class ReadAsWrittenTest {
             "1 bottle red wine" to listOf("2 x 125ml red wine"),
             "2 bottles red wine" to listOf("2 x 75cl bottles red wine"),
         )
+
+    @Test
+    fun lemonsHoweverTheyAreSaid() =
+        check(
+            "1 lemon" to listOf("8 lemon wedges, to serve"),
+            "2 lemons" to listOf("12 lemon wedges"),
+            "1 lemon" to listOf("1 lemon, cut into 8 wedges"),
+            "8 lemons" to listOf("1kg lemons"),
+            "4 lemons" to listOf("500g unwaxed lemons (about 4)"),
+            "1 lemon" to listOf("40g lemon juice"),
+            "3 lemons" to listOf("1 unwaxed lemon", "2 lemons"),
+            "3 limes" to listOf("Juice of 2–3 limes"),
+            "2 lemons" to listOf("juice of 1-2 lemons"),
+            "2 lemons" to listOf("juice of 1 to 2 lemons"),
+            "2 lemons" to listOf("juice of 1 1/2 lemons"),
+            "2 lemons" to listOf("zest of 2 lemons, juice of 1"),
+            "2 lemons" to listOf("juice of 2 lemons - about 6 tbsp"),
+            "1 lemon" to listOf("zest of 1 lemon and juice of ½"),
+        )
+
+    @Test
+    fun wordsBeforeTheNameAreNotIt() =
+        check(
+            "1 butternut squash" to listOf("500g peeled, diced butternut squash"),
+            "200g prawns" to listOf("200g cooked, peeled prawns"),
+            "250g frozen spinach" to listOf("150g frozen, chopped spinach", "100g frozen spinach"),
+            "1 red chilli" to listOf("1 long, red chilli"),
+            "500ml chicken stock" to listOf("500ml hot chicken or vegetable stock"),
+            "200g red lentils" to listOf("200g dried red or green lentils"),
+            "500g strong white bread flour" to listOf("500g strong white or wholemeal bread flour"),
+            "4 chicken breasts" to listOf("4 skinless, boneless chicken breasts"),
+            "1 pack thyme" to listOf("a couple of sprigs of thyme"),
+            "1 pack mint" to listOf("mint sprigs, to serve"),
+            "spinach" to listOf("a couple of handfuls of spinach"),
+            "200g spinach" to listOf("150g-200g spinach"),
+            "500g pork mince" to listOf("500g - 1lb pork mince"),
+            "1 tin chopped tomatoes" to listOf("1 tin - 400g chopped tomatoes"),
+        )
+
+    /** As Claude names them, whose "lemon, 8" would be eight and "spinach, 2" two of nothing. */
+    @Test
+    fun wedgesAndHandfulsFromClaude() {
+        fun read(
+            raw: String,
+            name: String,
+            n: Long,
+            unit: QtyUnit?,
+        ) = ClaudeAlignment().align(ParsedIngredient(raw = raw, name = name, quantity = Rational.of(n), unit = unit))
+        val wedges = read("8 lemon wedges, to serve", "lemon", 8, null)
+        assertEquals(Rational.ONE, Merger().juiceAsFruit(wedges, UnitLocale.UK).quantity)
+        val spinach = read("2 large handfuls of spinach", "spinach", 2, QtyUnit.OTHER)
+        assertTrue(Merger().let { it.bought(spinach, it.catalogEntry("spinach"), UnitLocale.UK) }.isPresence)
+    }
 }

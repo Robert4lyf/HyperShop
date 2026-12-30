@@ -154,7 +154,10 @@ class RuleParser(
             if ((word(i) == "a" || word(i) == "an") && word(i + 1) in VAGUE) {
                 notes += "a ${word(i + 1)}"
                 i += 2
+                // "A couple of handfuls of spinach"; "a couple of tins" is left, or the tins would be lost.
+                if (word(i) == "of" && word(i + 1) in SMALL_COUNTS) i++
             }
+            partOfARange()
             var qty = readNumber()
             var qtyMax: Rational? = null
             if (qty != null) qtyMax = readRangeEnd(qty)
@@ -267,8 +270,8 @@ class RuleParser(
                         qty = Rational.ONE
                         unit = tin
                     }
-                    // 2 cups/225 grams
-                    if (unit != null && kind(i) == Kind.SLASH && kind(i + 1) == Kind.NUM) {
+                    // 2 cups/225 grams, 500g - 1lb
+                    if (unit != null && (kind(i) == Kind.SLASH || kind(i) == Kind.DASH) && kind(i + 1) == Kind.NUM) {
                         val save = i
                         i++
                         val a = readNumber()
@@ -367,6 +370,10 @@ class RuleParser(
                 summed = true
             }
             if (qty == null && impliedQty != null) qty = impliedQty
+            // "Zest of 2 lemons, juice of 1": the 1 is one of the two.
+            val ofAPart = word(limit - 1) in Regexless.PARTS || word(limit - 1) == "of" && word(limit - 2) in Regexless.PARTS
+            val inAll = impliedQty
+            if (trailingText != null && unit == null && ofAPart && inAll != null && qty.let { it != null && inAll > it }) qty = inAll
             if (unit == QtyUnit.OTHER) flag("an unknown unit")
             // "2 heaped tablespoons": the level amount is all the model can hold; say so rather than pass it as exact.
             if (unit in Meaning.SCOOPED && toks.indices.any { word(it) in Meaning.MORE_THAN_LEVEL }) flag(Meaning.HEAPED)
@@ -425,6 +432,29 @@ class RuleParser(
                 if (said.isNotEmpty() && entryOf(said)?.let { it.id != first.id } == true) return true
             }
             return false
+        }
+
+        /** "Juice of 1-2 lemons", "juice of 1 1/2 lemons": past "juice of" to the amount. A single number is [Regexless.juiceOf]'s. */
+        fun partOfARange() {
+            var at = i
+            while (word(at) in PART_WORDS) at++
+            val part = word(at - 1)
+            if (at == i || part !in Regexless.PARTS || word(at) != "of" && word(at) != "from") return
+            val save = i
+            val wasCheck = check
+            val wasReason = checkReason
+            i = at + 1
+            val from = i
+            val n = readNumber()
+            val max = n?.let { readRangeEnd(it) }
+            val fits = n != null && (max != null || kind(from) == Kind.NUM && i > from + 1) && kind(i) == Kind.WORD && unitAt(i) == null
+            check = wasCheck
+            checkReason = wasReason
+            i = save
+            if (!fits) return
+            i = from
+            notes += part!!
+            flag("\"$part of\": the fruit is listed, not the $part")
         }
 
         /** "x" or "×". */
@@ -519,6 +549,17 @@ class RuleParser(
 
         /** R3.2: 1-2, 1 – 2, 1 to 2, 1 or 2, "two to three". */
         fun readRangeEnd(first: Rational): Rational? {
+            // "150g-200g spinach": the same unit said twice. "500g - 1lb mince" is one amount in two.
+            val saidOnce = unitAt(i)
+            val sepAt = i + (saidOnce?.second ?: 0)
+            val twice = kind(sepAt) == Kind.DASH || word(sepAt) == "to" || word(sepAt) == "or"
+            if (saidOnce != null && twice && kind(sepAt + 1) == Kind.NUM) {
+                val back = i
+                i = sepAt + 1
+                val more = readNumber()
+                if (more != null && more > first && unitAt(i)?.first == saidOnce.first) return more
+                i = back
+            }
             val sep = toks.getOrNull(i) ?: return null
             val isSep = sep.kind == Kind.DASH || word(i) == "to" || word(i) == "or"
             if (!isSep || kind(i + 1) != Kind.NUM && word(i + 1) !in COUNTS) return null
@@ -639,7 +680,7 @@ class RuleParser(
                     }
                     Kind.RPAREN -> depth = maxOf(0, depth - 1)
                     Kind.COMMA, Kind.SEMI ->
-                        if (t.kind == Kind.COMMA && adjectivesOnly(head) && kind(k + 1) == Kind.WORD) {
+                        if (t.kind == Kind.COMMA && kind(k + 1) == Kind.WORD && (adjectivesOnly(head) || describesNext(head, k + 1))) {
                             // "boneless, skinless chicken breasts": the comma sits between adjectives.
                             k++
                             continue
@@ -757,7 +798,15 @@ class RuleParser(
                 val sharesHead =
                     !a.contains(' ') && bWords.size >= 2 &&
                         (catalog.lookup(a) == null || catalog.lookup("$a ${bWords.last()}") != null)
-                name = if (sharesHead) "$a ${bWords.drop(1).joinToString(" ")}" else a
+                // "Hot chicken or vegetable stock": what B is, after its first word, is A's too, where that names an ingredient.
+                val aWords = a.split(' ')
+                val alone = sharesHead || aWords.size < 2 || bWords.size < 2 || entryOf(a) != null
+                val lent =
+                    aWords.indices.takeUnless { alone }
+                        ?.map { (aWords.drop(it) + bWords.drop(1)).joinToString(" ") to aWords.take(it) }
+                        ?.firstOrNull { entryOf(it.first) != null }
+                if (lent != null && lent.second.isNotEmpty()) notes.add(0, lent.second.joinToString(" "))
+                name = if (sharesHead) "$a ${bWords.drop(1).joinToString(" ")}" else lent?.first ?: a
                 notes.add(0, "or $b")
             } else if (" and " in " $name " || " & " in " $name ") {
                 flag("\"X and Y\": may be two items") // R7: Claude's to split
@@ -784,6 +833,25 @@ class RuleParser(
             head.isNotEmpty() &&
                 head.all { it.kind == Kind.WORD && it.text.lowercase() in COMMA_ADJECTIVES } &&
                 catalog.lookup(joinWords(head)) == null
+
+        /** "Peeled, diced butternut squash": only prep so far, and a thing the catalogue knows after the comma(s). */
+        fun describesNext(
+            head: List<Token>,
+            from: Int,
+        ): Boolean {
+            fun plain(w: String?) = w != null && (w in Lexicon.prep || w in Lexicon.qualifiers || w in COMMA_ADJECTIVES || w in SOLD_AS)
+            if (head.isEmpty() || !head.all { it.kind == Kind.WORD && plain(it.text.lowercase()) }) return false
+            if (catalog.lookup(joinWords(head)) != null) return false
+            var at = from
+            while (plain(word(at)) || kind(at) == Kind.COMMA) at++
+            // The noun with or without its last describing word ("unsalted butter", "king prawns").
+            var end = at
+
+            fun inName(k: Int) =
+                (kind(k) == Kind.WORD || kind(k) == Kind.DASH) && word(k) !in Lexicon.nameEnders && word(k) !in Lexicon.prep
+            while (end < limit && inName(end)) end++
+            return end > at && entryOf(joinWords(toks.subList(at, end))) != null
+        }
 
         fun startsCatalogName(
             words: List<Token>,
@@ -994,6 +1062,12 @@ class RuleParser(
         val COUNTS = Lexicon.numberWords.keys - setOf("a", "an", "half", "dozen")
         val COLOURS = setOf("red", "yellow", "green", "orange", "white", "brown", "black", "purple")
 
+        /** What may stand before "of" in "finely grated zest and juice of". */
+        val PART_WORDS = Regexless.PARTS + setOf("finely", "freshly", "grated", "pared", "squeezed", "the", "and")
+
+        /** Small amounts that are counted in the plural after "a couple of". */
+        val SMALL_COUNTS = setOf("handful", "handfuls", "sprig", "sprigs")
+
         /** "long- or short-grain": a word, a hyphen, "or", and a hyphenated word sharing its tail. */
         val HYPHEN_OR = Regex("^([a-z]+)-or ([a-z]+)-([a-z]+)")
 
@@ -1027,6 +1101,9 @@ class RuleParser(
 
         /** "a few", "a little": not an amount (R6). */
         val VAGUE = setOf("few", "little", "couple", "bit", "touch")
+
+        /** How a thing is sold, where another word for it follows a comma ("frozen, shelled broad beans"). */
+        val SOLD_AS = setOf("frozen", "raw", "long", "dried", "smoked", "unsalted", "uncooked", "unpeeled")
 
         /** Adjectives a recipe may list with commas before the noun ("large, ripe tomatoes"). */
         val COMMA_ADJECTIVES =
@@ -1066,6 +1143,13 @@ internal object Regexless {
                 Tokeniser.tokenise(w).singleOrNull()?.takeIf { it.kind == Kind.NUM }?.value ?: Lexicon.numberWords[w]
             }
         if (n != null) rest = rest.drop(if (rest[0] == "half" && rest.getOrNull(1) in setOf("a", "an")) 2 else 1)
+        // "Zest of 2 lemons and juice of": the fruit is said, the rest is what else is done with it.
+        val and =
+            rest.indices.firstOrNull {
+                    k ->
+                k > 0 && rest[k] in setOf("and", "&") && rest.drop(k + 1).firstOrNull { it != "the" } in PARTS
+            }
+        if (and != null) rest = rest.take(and)
         rest = rest.filter { it !in Lexicon.qualifiers && it !in Lexicon.prep && !it.endsWith("-scrubbed") }
         if (rest.isEmpty()) return null
         return Triple(part, rest.joinToString(" "), n)

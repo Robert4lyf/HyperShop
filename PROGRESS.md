@@ -1329,3 +1329,16 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
 - [x] [lime-1] The same for lime juice (asked for): limes, about 30 ml each, whatever the recipe says it comes in.
   - "Bottled lime juice" is out of the catalogue too, and an old row, edit or backup of it means limes.
   - Check: as for `[lemon-1]`.
+- [x] [hunt-15] A third bug hunt (five finders, each finding handed to someone else to disprove): what recipes say.
+  - Lemons by weight were squeezed: "1kg lemons" was 23, and is 8. "8 lemon wedges" were 8 lemons, and are one.
+  - "Juice of 2–3 limes" was 23 limes. "Zest of 2 lemons, juice of 1" was one lemon short.
+  - "500g peeled, diced butternut squash", "500ml hot chicken or vegetable stock" and "500g - 1lb pork mince" lost what they were
+    an amount of. "150g-200g spinach" is a range.
+  - "2 handfuls of spinach" were two spinaches. Unwaxed lemons, long red chillies, skinless boneless chicken and mint or thyme
+    sprigs are the ordinary thing, on its row.
+  - White wine vinegar swapped for lemon on the list says "1 lemon", not "2 tbsp lemon". A bottle of juice bought before
+    `[lemon-1]` is the fruit too, so more of its recipe goes to the same row.
+  - Four pints of milk were two bottles: the label's "2.27 l" is two millilitres short of them. A recipe in grams with a pint in
+    it means a British one, as one typed in does.
+  - Check: `ReadAsWrittenTest`, `JuiceAsFruitTest`, `RekeyTest`, `DisplayBuyTest`. Four more lines of the labelled sets are right, so
+    their floors and recorded readings went up.

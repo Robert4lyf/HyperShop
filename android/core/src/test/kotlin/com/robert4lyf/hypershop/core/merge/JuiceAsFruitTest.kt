@@ -1,6 +1,9 @@
 package com.robert4lyf.hypershop.core.merge
 
+import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.model.BaseKey
+import com.robert4lyf.hypershop.core.model.QtyBase
+import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -116,5 +119,17 @@ class JuiceAsFruitTest {
         assertEquals(Rational.of(2), l.parsed.quantity)
         // Wedges to serve, no amount: not turned into "1 lemon".
         assertEquals(null, row("lemon wedges, to serve").parsed.quantity)
+    }
+
+    /** "2 tbsp white wine vinegar" swapped for lemon juice on the list is a lemon, and back again is still 2 tbsp. */
+    @Test
+    fun spoonsOnALemonRowReadAsLemons() {
+        val vinegar = merger.target("white wine vinegar")
+        val tbsp = QtyBase.of(Rational.of(2), QtyUnit.TBSP, UnitLocale.UK)
+        val l = ShoppingList().manualAdd(vinegar, tbsp, QtyUnit.TBSP, 1).first
+        val lemon = l.swapItem(l.liveItems.single().id, merger.target("lemon juice"))!!
+        val item = lemon.liveItems.single()
+        assertEquals("1 lemon", Display.row(lemon, item, CatalogLoader.default.byId["lemon"]).main)
+        assertEquals(tbsp, lemon.total(item.id))
     }
 }

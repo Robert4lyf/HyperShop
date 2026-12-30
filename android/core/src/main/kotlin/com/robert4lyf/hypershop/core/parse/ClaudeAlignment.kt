@@ -20,7 +20,7 @@ import kotlin.math.abs
  * - R3.4 containers: "400g tin chopped tomatoes" is 1 tin of 400 g, not 400 g — the rule parser's reading
  *   is taken only when it says the same amount, as the tin's size;
  * - R3.3: "a pinch of nutmeg" is 1 pinch, where Claude gives the unit without the one;
- * - juice: "2 tbsp fresh lemon juice (from 1 lemon)" is 2 tbsp of lemon juice, not of lemons — taken only when
+ * - juice: "2 tbsp fresh lemon juice (from 1 lemon)" is 2 tbsp of lemon juice, not of lemons, and "8 lemon wedges" not 8 lemons — taken only when
  *   the rule parser reads the same amount in the same unit.
  *
  * And it flags a line whose amount the rule parser reads differently ([DISAGREE]), and keeps the rule
@@ -45,8 +45,8 @@ class ClaudeAlignment(
                 out = out.copy(quantity = r.quantity, unit = r.unit, altQuantity = q, altUnit = out.unit)
             }
         }
-        val juiceOfIt = r.name.endsWith(" juice") && out.name == r.name.removeSuffix(" juice")
-        if (juiceOfIt && out.unit == r.unit && same(r.quantity, out.quantity)) {
+        val partOfIt = listOf(" juice", " wedges", " wedge").any { r.name.endsWith(it) && out.name == r.name.removeSuffix(it) }
+        if (partOfIt && out.unit == r.unit && same(r.quantity, out.quantity)) {
             out = out.copy(name = r.name)
         }
         // U.2: two readers that disagree on the amount are a line worth a look. Measured on Claude's recorded

@@ -413,7 +413,8 @@ class DisplayBuyTest {
         assertEquals(Rational.of(1500) to BaseKey.MASS, Display.packSize("1 x 1,5 kg bag"))
         assertEquals(Rational.of(1500) to BaseKey.MASS, Display.packSize("1 x 1,500 kg bag"))
         assertEquals(Rational.of(250) to BaseKey.MASS, Display.packSize("1 x 0,250 kg bag"))
-        assertEquals(Rational.of(2270) to BaseKey.VOLUME, Display.packSize("1 × 4 pint (2.27 l) bottle"))
+        assertEquals(Rational.of(2272) to BaseKey.VOLUME, Display.packSize("1 × 4 pint (2.27 l) bottle"))
+        assertEquals(Rational.of(473) to BaseKey.VOLUME, Display.packSize("1 pint (473 ml) tub"))
         for (none in listOf("1 x 0 g bag", "1 x 0,000 g bag", "a bag", "1 x 99999999999999999999 kg bag")) {
             assertEquals(null, Display.packSize(none), none)
         }

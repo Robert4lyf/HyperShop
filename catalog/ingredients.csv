@@ -18,8 +18,8 @@ courgette,courgette,courgettes,zucchini,PRODUCE,false,each,count,125,,Vegetables
 aubergine,aubergine,aubergines,eggplant|miniature eggplant,PRODUCE,false,each,count,82,,Vegetables,300,agent-estimate
 bell_pepper,bell pepper,bell peppers,red bell pepper|green bell pepper|yellow bell pepper|red pepper|green pepper|yellow pepper|sweet red pepper|capsicum|peppers|sweet pepper|sweet peppers|orange pepper|mixed peppers|mixed-colour peppers,PRODUCE,false,each,count,150,,Salad,160,sourced
 padron_pepper,padron pepper,padron peppers,pimientos de padron|padron,PRODUCE,false,pack,mass,,,Vegetables,,agent-estimate
-chilli,red chilli,red chillies,chili pepper|chile|chili|chilli pepper|fresh chilli|red chile|chilies|chillies|chiles|fresh chillies|red chillies|fresh red chilli|chilli|red chili|red chilies|scotch bonnet|scotch bonnets|scotch bonnet chilli,PRODUCE,false,each,count,,,Vegetables,15,agent-estimate
-green_chilli,green chilli,green chillies,fresh green chilli|green chili|green chilies|green chile,PRODUCE,false,each,count,,,Vegetables,15,agent-estimate
+chilli,red chilli,red chillies,chili pepper|chile|chili|chilli pepper|fresh chilli|red chile|chilies|chillies|chiles|fresh chillies|red chillies|fresh red chilli|chilli|red chili|red chilies|scotch bonnet|scotch bonnets|scotch bonnet chilli|long red chilli,PRODUCE,false,each,count,,,Vegetables,15,agent-estimate
+green_chilli,green chilli,green chillies,fresh green chilli|green chili|green chilies|green chile|long green chilli,PRODUCE,false,each,count,,,Vegetables,15,agent-estimate
 jalapeno,jalapeño,jalapeños,jalapeno pepper|jalape o|jalape o pepper,PRODUCE,false,each,count,,,Vegetables,,agent-estimate
 serrano_chilli,serrano chilli,serrano chillies,serrano chile|serrano|serrano chili,PRODUCE,false,each,count,,,Vegetables,,agent-estimate
 mushroom,mushroom,mushrooms,button mushroom|white mushroom,PRODUCE,false,pack,mass,70,1 × 400 g pack,Vegetables,,sourced
@@ -76,10 +76,10 @@ lemongrass,lemongrass,lemongrass,lemon grass|lemongrass stalk|lemongrass stalks,
 parsley,parsley,parsley,flat-leaf parsley|italian parsley|curly parsley|parsley leaves,PRODUCE,false,pack,presence,60,1 × 30 g pack,Herbs,,sourced
 coriander,coriander,coriander,cilantro|cilantro leaves|coriander leaves|fresh coriander,PRODUCE,false,pack,presence,16,1 × 30 g pack,Herbs,,sourced
 basil,basil,basil,basil leaves|fresh basil|thai basil,PRODUCE,false,pack,presence,24,1 × 30 g pack,Herbs,,sourced
-mint,mint,mint,mint leaves|fresh mint|mint leave,PRODUCE,false,pack,presence,,1 × 16 g pack,Herbs,,sourced
+mint,mint,mint,mint leaves|fresh mint|mint leave|mint sprig,PRODUCE,false,pack,presence,,1 × 16 g pack,Herbs,,sourced
 dill,dill,dill,fresh dill|dill fronds,PRODUCE,false,pack,presence,9,1 × 20 g pack,Herbs,,sourced
 chives,chives,chives,chive,PRODUCE,false,pack,presence,,1 × 20 g pack,Herbs,,sourced
-thyme,thyme,thyme,fresh thyme|thyme leaves,PRODUCE,false,pack,presence,,1 × 20 g pack,Herbs,,sourced
+thyme,thyme,thyme,fresh thyme|thyme leaves|thyme sprig,PRODUCE,false,pack,presence,,1 × 20 g pack,Herbs,,sourced
 rosemary,rosemary,rosemary,fresh rosemary|rosemary leaves|rosemary sprig|rosemary sprigs,PRODUCE,false,pack,presence,,1 × 20 g pack,Herbs,,sourced
 sage,sage,sage,sage leaves|fresh sage,PRODUCE,false,pack,presence,,1 × 20 g pack,Herbs,,sourced
 tarragon,tarragon,tarragon,tarragon leaves,PRODUCE,false,pack,presence,,,Herbs,,agent-estimate
@@ -88,8 +88,8 @@ chervil,chervil,chervil,,PRODUCE,false,pack,presence,,,Herbs,,agent-estimate
 marjoram,marjoram,marjoram,,PRODUCE,false,pack,presence,,,Herbs,,agent-estimate
 bay_leaf,bay leaf,bay leaves,bay leave|bay,SPICES_CONDIMENTS,false,jar,presence,,1 × 3 g jar (dried),Herbs & spices,,sourced
 mixed_herbs_fresh,mixed herbs,mixed herbs,herb|herbs|fresh herbs|bouquet garni,PRODUCE,false,pack,presence,,,Herbs,,agent-estimate
-lemon,lemon,lemons,lemon wedge|lemon zest|lemon rind|lemon peel|lemon juice|bottled lemon juice|lemon juice concentrate|jif lemon|jif lemon juice,PRODUCE,false,each,count,,,Fruit,130,sourced
-lime,lime,limes,lime wedge|lime zest|lime juice|bottled lime juice|lime juice concentrate,PRODUCE,false,each,count,,,Fruit,80,sourced
+lemon,lemon,lemons,lemon wedge|lemon zest|lemon rind|lemon peel|lemon juice|bottled lemon juice|lemon juice concentrate|jif lemon|jif lemon juice|unwaxed lemon,PRODUCE,false,each,count,,,Fruit,130,sourced
+lime,lime,limes,lime wedge|lime zest|lime juice|bottled lime juice|lime juice concentrate|unwaxed lime|lime rind|lime peel,PRODUCE,false,each,count,,,Fruit,80,sourced
 orange,orange,oranges,orange zest|orange peel|orange rind|navel orange,PRODUCE,false,each,count,,,Fruit,180,sourced
 blood_orange,blood orange,blood oranges,,PRODUCE,false,each,count,,,Fruit,,agent-estimate
 grapefruit,grapefruit,grapefruits,,PRODUCE,false,each,count,,,Fruit,,agent-estimate
@@ -134,8 +134,8 @@ english_muffin,english muffins,english muffins,muffin,BAKERY,false,pack,count,,,
 bagel,bagel,bagels,,BAKERY,false,pack,count,,,Rolls & pastries,,agent-estimate
 brioche,brioche,brioche,,BAKERY,false,loaf,count,,,Bread,,agent-estimate
 chicken,chicken,chicken,whole chicken|roasting chicken,MEAT_FISH,false,each,count,140,,Poultry,,sourced
-chicken_breast,chicken breast,chicken breasts,skinless chicken breast|boneless chicken breast|boneless skinless chicken breast|chicken tenderloin|chicken tenders|chicken mini fillets,MEAT_FISH,false,pack,count,140,1 × 300 g pack (2 fillets),Poultry,150,sourced
-chicken_thigh,chicken thigh,chicken thighs,boneless chicken thigh|skinless chicken thigh|chicken thigh fillets,MEAT_FISH,false,pack,count,140,1 × 500 g pack (boneless),Poultry,,sourced
+chicken_breast,chicken breast,chicken breasts,skinless chicken breast|boneless chicken breast|boneless skinless chicken breast|chicken tenderloin|chicken tenders|chicken mini fillets|skinless boneless chicken breast,MEAT_FISH,false,pack,count,140,1 × 300 g pack (2 fillets),Poultry,150,sourced
+chicken_thigh,chicken thigh,chicken thighs,boneless chicken thigh|skinless chicken thigh|chicken thigh fillets|skinless boneless chicken thigh|boneless skinless chicken thigh,MEAT_FISH,false,pack,count,140,1 × 500 g pack (boneless),Poultry,,sourced
 chicken_wing,chicken wings,chicken wings,chicken wing,MEAT_FISH,false,pack,mass,,,Poultry,,agent-estimate
 chicken_leg,chicken legs,chicken legs,chicken drumstick|drumsticks|chicken leg,MEAT_FISH,false,pack,count,,,Poultry,,agent-estimate
 chicken_liver,chicken livers,chicken livers,chicken liver,MEAT_FISH,false,pack,mass,,,Poultry,,agent-estimate

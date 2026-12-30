@@ -125,6 +125,11 @@ object Display {
                                 converted = true
                                 v / it
                             } ?: return null
+                        // So much juice of a lemon, however it came to be on the row (vinegar swapped for it).
+                        k == BaseKey.VOLUME && entry.id in Juice.YIELD -> {
+                            converted = true
+                            Juice.whole(v, Juice.YIELD.getValue(entry.id))
+                        }
                         k == BaseKey.VOLUME -> {
                             val g = entry.gramsPerCup?.let { v * it / Rational.of(240) } ?: return null
                             converted = true
@@ -442,10 +447,20 @@ object Display {
         return when (m.groupValues[2].lowercase()) {
             "g" -> v to BaseKey.MASS
             "kg" -> v * Rational.of(1000) to BaseKey.MASS
-            "ml" -> v to BaseKey.VOLUME
-            "l" -> v * Rational.of(1000) to BaseKey.VOLUME
+            "ml" -> unrounded(note, v) to BaseKey.VOLUME
+            "l" -> unrounded(note, v * Rational.of(1000)) to BaseKey.VOLUME
             else -> null
         }
+    }
+
+    /** "4 pint (2.27 l)" is 2,272 ml: at the label's rounding, four pints of milk were two bottles. */
+    private fun unrounded(
+        note: String,
+        ml: Rational,
+    ): Rational {
+        val pints = PINTS.find(note)?.groupValues?.get(1)?.toLongOrNull() ?: return ml
+        val exact = Rational.of(pints) * QtyUnit.PINT.baseFactor(UnitLocale.UK)!!
+        return if (kotlin.math.abs(exact.toDouble() - ml.toDouble()) <= ml.toDouble() / 100) exact else ml
     }
 
     private const val CLOVES_A_BULB = 10L
@@ -461,6 +476,7 @@ object Display {
     private val SPOONFUL = Rational.of(45)
     private val COUNTED_CONTAINERS = setOf(QtyUnit.BUNCH, QtyUnit.TIN, QtyUnit.JAR, QtyUnit.PACKET, QtyUnit.SPRIG)
     private val PACK_SIZE = Regex("""(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{1,9}(?:[.,]\d{1,6})?)\s*(kg|g|ml|l)\b""", RegexOption.IGNORE_CASE)
+    private val PINTS = Regex("""\b(\d{1,2})[ -]?pints?\b""", RegexOption.IGNORE_CASE)
     private val THOUSANDS = Regex("""[1-9]\d{0,2}(?:,\d{3})+""")
 
     /** The row text for an item: main line "<amount> <name>", sub-line the pack note or "2 already bought". */

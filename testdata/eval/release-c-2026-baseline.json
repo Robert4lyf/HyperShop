@@ -222,6 +222,7 @@
         "rc-236",
         "rc-237",
         "rc-238",
+        "rc-239",
         "rc-240",
         "rc-241",
         "rc-242",
@@ -276,8 +277,7 @@
         "rc-184",
         "rc-185",
         "rc-223",
-        "rc-226",
-        "rc-239"
+        "rc-226"
     ],
     "fields": {
         "rc-001": "nqucaogxs",
@@ -518,7 +518,7 @@
         "rc-236": "nqucaogxs",
         "rc-237": "nqucaogxs",
         "rc-238": "nqucaogxs",
-        "rc-239": "quaogxs",
+        "rc-239": "nqucaogxs",
         "rc-240": "nqucaogxs",
         "rc-241": "nqucaogxs",
         "rc-242": "nqucaogxsF",
