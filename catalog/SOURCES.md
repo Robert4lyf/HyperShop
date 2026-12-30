@@ -584,6 +584,6 @@ apples, so a recipe's own word was changed on the list. Scotch bonnets stay with
 | green_chilli | – | 15 | as `chilli`: no figure found |
 | cooking_apple | – | 240 | Waitrose, loose Bramleys "0.24 kg" (see `apple` above); a cup as for `apple` |
 | smoked_haddock | – | – | sold in 240 g to 360 g packs, as `haddock` |
-| flaked_almonds | 1 × 100 g bag | – | [Tesco Flaked Almonds 100g](https://www.trolley.co.uk/product/tesco-flaked-almonds/FMC086), [Waitrose 100g](https://www.trolley.co.uk/product/waitrose-flaked-almonds/FQU844) |
+| flaked_almonds | 1 × 100 g bag | – | 92 g a cup: USDA "1 cup, sliced" (SR 170567; its own page could not be opened from here: read from search listings of its figures, 532 kcal a cup at 578 kcal/100 g); [Tesco Flaked Almonds 100g](https://www.trolley.co.uk/product/tesco-flaked-almonds/FMC086), [Waitrose 100g](https://www.trolley.co.uk/product/waitrose-flaked-almonds/FQU844) |
 | red_wine | 1 × 750 ml bottle | – | [Campo Viejo Rioja 75cl](https://www.trolley.co.uk/product/campo-viejo-rioja-tempranillo-red-wine/QFZ196) |
 | white_wine | 1 × 750 ml bottle | – | [Jacob's Creek Sauvignon Blanc 75cl](https://www.trolley.co.uk/product/jacobs-creek-zesty-fresh-sauvignon-blanc-white-wine-bottle/PKN873) |

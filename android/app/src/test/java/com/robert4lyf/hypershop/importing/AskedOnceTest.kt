@@ -1,6 +1,7 @@
 package com.robert4lyf.hypershop.importing
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.testutil.TestContainer
@@ -71,6 +72,11 @@ class AskedOnceTest {
             kotlinx.serialization.json.JsonPrimitive(
                 """{"status":"ok","title":null,"servings":null,"ingredients":[$ingredients],"source_urls":[]}""",
             ).toString() + "}]}"
+
+    private val sugar =
+        """{"raw":"200g golden caster sugar","name":"golden caster sugar","quantity":200,"quantity_max":null,""" +
+            """"quantity_text":"200g","unit":"g","alt_quantity":null,"alt_unit":null,"note":null,"section":null,""" +
+            """"optional":false,"estimated":false,"aisle_suggestion":null}"""
 
     private val textPage =
         "<html><head><title>Nan's stew</title></head><body><p>You need 500g beef and 2 onions.</p><p>Stew it all.</p></body></html>"
@@ -257,11 +263,7 @@ class AskedOnceTest {
     @Test
     fun aLineClaudeLeftOutIsSaid() {
         val c = TestContainer.create(pages, claude, key = "sk-ant-test")
-        val one =
-            """{"raw":"200g golden caster sugar","name":"golden caster sugar","quantity":200,"quantity_max":null,""" +
-                """"quantity_text":"200g","unit":"g","alt_quantity":null,"alt_unit":null,"note":null,"section":null,""" +
-                """"optional":false,"estimated":false,"aisle_suggestion":null}"""
-        claude.enqueue(MockResponse().setBody(answer(one)).setHeadersDelay(300, TimeUnit.MILLISECONDS))
+        claude.enqueue(MockResponse().setBody(answer(sugar)).setHeadersDelay(300, TimeUnit.MILLISECONDS))
         c.reviewGate.acquire()
         val id = runBlocking { c.readyJob("200g golden caster sugar", "500g beef mince", "3 eggs", claudePending = true) }
         val vm = ReviewViewModel(c, id)
@@ -271,5 +273,49 @@ class AskedOnceTest {
         vm.addLine("3 eggs")
         val added = await(vm.state) { it is ReviewState.Ready && it.ui.notice?.contains("eggs") == false } as ReviewState.Ready
         assertEquals("Claude left out 500g beef mince. Add what you need.", added.ui.notice)
+    }
+
+    /** One corrected or taken off by hand while Claude read is settled, not left out. */
+    @Test
+    fun aLineChangedOrRemovedByHandWasNotLeftOut() {
+        val c = TestContainer.create(pages, claude, key = "sk-ant-test")
+        claude.enqueue(MockResponse().setBody(answer(sugar)).setHeadersDelay(1500, TimeUnit.MILLISECONDS))
+        c.reviewGate.acquire()
+        val id = runBlocking { c.readyJob("200g golden caster sugar", "500g beef mince", "3 eggs", "2 onions", claudePending = true) }
+        val vm = ReviewViewModel(c, id)
+        await(vm.state) { it is ReviewState.Ready && it.ui.retrying }
+        vm.editLine(vm.sheet("cat:egg")!!.lines.single().id, "4 eggs")
+        await(vm.state) { s -> s is ReviewState.Ready && s.ui.aisles.any { a -> a.second.any { it.quantity.orEmpty().startsWith("4") } } }
+        vm.removeLine(vm.sheet("cat:onion")!!.lines.single().id)
+        val after = await(vm.state) { it is ReviewState.Ready && !it.ui.busy && !it.ui.retrying } as ReviewState.Ready
+        // The mince is kept, to check: with lines changed by hand, Claude's can't be lined up with them.
+        assertEquals(null, after.ui.notice)
+        assertTrue(after.ui.aisles.any { a -> a.second.any { it.name == "beef mince" && it.check } })
+    }
+
+    /** The answer lands on the job after the review that is opening has read it: it is used, and not asked for again. */
+    @Test
+    fun anAnswerThatLandsAsTheReviewOpensIsNotPaidForTwice() {
+        val c = TestContainer.create(pages, claude, key = "sk-ant-test")
+        val id = runBlocking { c.readyJob("herby zorblax", claudePending = true) }
+        val vm = ReviewViewModel(c, id)
+        await(vm.state) { it is ReviewState.Ready }
+        val landed =
+            runBlocking {
+                val r = c.importJobs.get(id)!!.result!!
+                r.copy(
+                    parsedBy = ParsedBy.CLAUDE,
+                    claudePending = false,
+                    lines = c.ruleParser.parseLines(listOf("3 lemons")),
+                ).also { c.importJobs.update(id, it) }
+            }
+        // A name typed over what the review still holds is kept with the answer, not over it.
+        vm.setTitle("Typed")
+        awaitTrue { runBlocking { c.importJobs.get(id)!!.result!!.title } == "Typed" }
+        assertEquals(landed.lines, runBlocking { c.importJobs.get(id)!!.result!!.lines })
+        c.reviewGate.acquire()
+        await(vm.state) { s -> s is ReviewState.Ready && s.ui.aisles.any { a -> a.second.any { it.key == "cat:lemon" } } }
+        settle(300)
+        assertEquals(0, claude.requestCount)
     }
 }

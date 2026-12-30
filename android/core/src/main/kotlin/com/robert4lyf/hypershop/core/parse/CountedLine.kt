@@ -9,6 +9,11 @@ import com.robert4lyf.hypershop.core.model.Rational
  * says the 200 g is of each.
  */
 internal class CountedLine private constructor(
+    /**
+     * How many the line itself says ("2 tins (800g)"; the most of "2-3"), or null. An amount typed over it since is
+     * another number: what the line says of all of them is of these.
+     */
+    val count: Rational?,
     /** The word after the count ("tins", "rashers"); null when the line has none. */
     val counted: String?,
     /** The size written between the count and that word: what each one holds. */
@@ -96,17 +101,21 @@ internal class CountedLine private constructor(
             return Triple(Size(amount, unit, each, container, of, drained), end, alone)
         }
 
-        /** What is counted from [from] on, and the token of the size said before it, or -1. */
-        private fun head(from: Int): Pair<String?, Int> {
+        /** How many, what is counted from [from] on, and the token of the size said before it, or -1. */
+        private fun head(from: Int): Triple<Rational?, String?, Int> {
             var i = from
             var sizedAt = -1
             while (i < toks.size && word(i) in BESIDE) i++
+            var count = Lexicon.numberWords[word(i)]
             if (kind(i) == Kind.NUM && measure(i) == null) {
                 // "1", "1 ½", "2-3"
-                i++
-                if (kind(i) == Kind.NUM && measure(i) == null) i++
+                count = toks[i++].value
+                if (kind(i) == Kind.NUM && measure(i) == null) count = toks[i++].value?.let { count?.plus(it) }
                 val range = kind(i) == Kind.DASH || word(i) == "to" || word(i) == "or"
-                if (range && kind(i + 1) == Kind.NUM && measure(i + 1) == null) i += 2
+                if (range && kind(i + 1) == Kind.NUM && measure(i + 1) == null) {
+                    count = toks[i + 1].value
+                    i += 2
+                }
             }
             while (i < toks.size) {
                 val at = if (kind(i) == Kind.LPAREN) i + 1 else i
@@ -117,16 +126,16 @@ internal class CountedLine private constructor(
                         sizedAt = at
                         i = end
                     }
-                    kind(i) == Kind.NUM || kind(i) == Kind.LPAREN -> return null to sizedAt
+                    kind(i) == Kind.NUM || kind(i) == Kind.LPAREN -> return Triple(count, null, sizedAt)
                     w == null || isTimes(i) || w in Lexicon.numberWords || w in Lexicon.qualifiers || w in BESIDE || w in FILLERS -> i++
-                    else -> return w to sizedAt
+                    else -> return Triple(count, w, sizedAt)
                 }
             }
-            return null to sizedAt
+            return Triple(count, null, sizedAt)
         }
 
         fun line(): CountedLine {
-            var (counted, sizedAt) = head(0)
+            var (count, counted, sizedAt) = head(0)
             // "Chopped tomatoes, 2 x 800g tins", "For the sauce: 2 x 800g tins tomatoes": the count comes later.
             val led = kind(0) == Kind.NUM || word(0) in Lexicon.numberWords || word(0) in BESIDE
             if (!led && counted?.let { singular(it) in CONTAINERS } != true) {
@@ -140,9 +149,10 @@ internal class CountedLine private constructor(
                         }
                         depth == 0 && kind(it) == Kind.NUM
                     }
-                first?.let(::head)?.takeIf { it.first != null }?.let {
-                    counted = it.first
-                    sizedAt = it.second
+                first?.let(::head)?.takeIf { it.second != null }?.let {
+                    count = it.first
+                    counted = it.second
+                    sizedAt = it.third
                 }
             }
             val sized = if (sizedAt < 0) null else size(sizedAt)?.first?.copy(of = null)
@@ -152,7 +162,15 @@ internal class CountedLine private constructor(
                 toks.indices.filter { it != sizedAt && kind(it) == Kind.NUM }.mapNotNull { at ->
                     size(at)?.takeIf { it.third || it.first.container && at < other }?.first
                 }
-            return CountedLine(counted, sized, listOfNotNull(sized) + more, toks.indices.any { word(it) == "drained" })
+            return CountedLine(
+                count?.takeIf {
+                    it > Rational.ZERO
+                },
+                counted,
+                sized,
+                listOfNotNull(sized) + more,
+                toks.indices.any { word(it) == "drained" },
+            )
         }
     }
 

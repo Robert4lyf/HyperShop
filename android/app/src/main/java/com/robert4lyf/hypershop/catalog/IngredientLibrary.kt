@@ -241,7 +241,10 @@ class IngredientLibrary(
                 return emptyMap()
             }
         return try {
-            withoutSplitNames(json.decodeFromString(ListSerializer(EntryEdit.serializer()), text), base).associateBy { it.id }
+            withoutRings(
+                withoutSplitNames(json.decodeFromString(ListSerializer(EntryEdit.serializer()), text), base),
+                base,
+            ).associateBy { it.id }
         } catch (e: SerializationException) {
             // Kept aside rather than overwritten by the next save, so the edits aren't lost without a trace.
             val kept = File(file.parentFile, file.name + ".corrupt")
@@ -293,6 +296,27 @@ class IngredientLibrary(
 
     companion object {
         private const val MAX_SLUG = 60
+
+        /**
+         * "Always use instead" that comes round to where it started (three "Always" swaps, before that was caught) names
+         * nothing to use, and no backup takes it. The first of each ring is let go; the rest then end somewhere.
+         */
+        fun withoutRings(
+            edits: List<EntryEdit>,
+            base: Catalog = CatalogLoader.default,
+        ): List<EntryEdit> {
+            val to = edits.associateTo(HashMap()) { it.id to it.replaceWith }
+
+            fun next(id: String): String? = to[id] ?: base.byId[id]?.replaceWith
+            return edits.map { e ->
+                val seen = HashSet<String>()
+                var at: String? = next(e.id)
+                while (at != null && at != e.id && seen.add(at)) at = next(at)
+                if (at != e.id) return@map e
+                to[e.id] = null
+                e.copy(replaceWith = null)
+            }
+        }
 
         /**
          * An edit holds every other word its ingredient had when it was made. One the catalogue has since given an

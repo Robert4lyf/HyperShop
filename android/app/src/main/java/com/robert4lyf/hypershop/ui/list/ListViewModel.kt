@@ -1131,19 +1131,22 @@ class ListViewModel(
      * A typed line read as a recipe's would be on its way to the list: "lime juice" is limes (V.2), whoever
      * typed it, unless it says it comes in a bottle. Typed here, a pint is a British one (568 ml).
      */
-    private fun typed(line: String) = c.repository.merger.juiceAsFruit(c.ruleParser.parse(line), UnitLocale.UK)
+    private fun typed(line: String) = c.repository.merger.let { it.juiceAsFruit(it.oneCountUnit(c.ruleParser.parse(line)), UnitLocale.UK) }
+
+    /** What [p] asks to buy, as a recipe's line would: "1 bag potatoes" is a bag of them, not one potato. */
+    private fun asked(p: ParsedIngredient) = c.repository.merger.let { it.bought(p, it.catalogEntry(p.name), UnitLocale.UK) }
 
     private suspend fun addLine(line: String): HandAdded? {
         val p = typed(line)
         if (p.name.isBlank()) return null
-        return c.repository.addByHand(p.name, p.shopBase(UnitLocale.UK), p.shopUnit)
+        return c.repository.addByHand(p.name, asked(p), p.shopUnit)
     }
 
     /** "Add 1 more" tapped: the typed amount (or one more) goes on as a manual contribution. */
     private suspend fun addMore(line: String) {
         val parsed = typed(line)
         // As a typed add would: grams over spoons, the top of a range; one more when no amount was typed.
-        val amount = parsed.shopBase(UnitLocale.UK)
+        val amount = asked(parsed)
         val q = if (parsed.quantity == null || amount.isPresence) QtyBase.of(Rational.ONE, null, UnitLocale.UK) else amount
         val added = c.repository.addByHand(parsed.name, q, parsed.shopUnit.takeIf { parsed.quantity != null })
         flash(setOf(added.itemId))

@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -168,6 +169,59 @@ class ListStandsTest {
 
     @Test
     fun norWhatWasBoughtOfIt() = savedUnchanged(bought = true)
+
+    /** The hand-added group stands for months: last week's milk, bought and finished, is not this week's. */
+    @Test
+    fun norWhatWasBoughtOfItOnAnEarlierTrip() {
+        val vm = model()
+        add(vm, "2 pints milk", "2 onions")
+        for (i in snapshot().liveItems) go(vm.toggle(i.id))
+        run { c.repository.finishShopping() }
+        add(vm, "2 pints milk", "3 onions", "1 carrot")
+        go(vm.toggle(id("carrot")))
+        val before = rows()
+        val finished =
+            snapshot().let {
+                    l ->
+                l.items.values.filter { it.deletedAt != null }.map { it.displayName to l.total(it.id) }.toSet()
+            }
+        assertEquals(2, finished.size)
+        edit(vm)
+        assertEquals(before, rows())
+        assertEquals(
+            finished,
+            snapshot().let { l -> l.items.values.filter { it.deletedAt != null }.map { it.displayName to l.total(it.id) }.toSet() },
+        )
+    }
+
+    /** Said by hand as it is bought: a bag of potatoes, boxes of eggs, sticks of celery, which an edit counts as the same ones. */
+    @Test
+    fun whatIsTypedIsBoughtAsARecipesLineIs() {
+        val vm = model()
+        add(vm, "1 bag potatoes", "2 boxes eggs", "2 bottles red wine", "3 stalks celery", "1 bottle lemon juice", "1 bottle lime juice")
+        val said = rows().map { it.substringBefore(" /") }.toSet()
+        assertEquals(
+            setOf("1 bag potatoes", "12 eggs", "2 bottles red wine", "3 sticks celery", "1 bottle lemon juice", "1 bottle lime juice"),
+            said,
+        )
+        go(vm.toggle(id("celery")))
+        val before = rows()
+        edit(vm)
+        assertEquals(before, rows())
+    }
+
+    /** Bought and gone with the trip is not "At home": asking for more of it later is asking for more. */
+    @Test
+    fun editingARecipeAfterFinishingStillBuysMoreOfWhatWasBought() {
+        val vm = model()
+        recipe("Chilli", "2 onions", "1 carrot")
+        go(vm.toggle(id("onion")))
+        run { c.repository.finishShopping() }
+        edit(vm)
+        assertEquals(listOf("carrot"), snapshot().liveItems.map { it.displayName })
+        run { c.repository.rescaleUse(snapshot().uses.keys.single(), 8) }
+        assertEquals(mapOf("count" to "2"), parts("onion"))
+    }
 
     /** As in the Add field: a British one. */
     @Test
@@ -454,5 +508,40 @@ class ListStandsTest {
         val ui = await(vm.ui) { it.doneCount == 1 }
         assertEquals(0, ui.unavailable)
         assertEquals(TickState.DONE, ui.aisles.single().second.single().state)
+    }
+
+    /** The one not found was swiped off with the rest bought: more of it, wanted later, is to be looked for. */
+    @Test
+    fun moreOfWhatWasSetAsideIsLookedForAgain() {
+        recipe("Chilli", "2 onions")
+        val vm = model()
+        await(vm.ui) { it.loaded && it.aisles.isNotEmpty() }
+        val onion = id("onion")
+        go(vm.toggle(onion))
+        recipe("Soup", "3 onions")
+        go(vm.cantFind(onion, "onion"))
+        message(vm)
+        go(vm.removeRow(onion, "onion"))
+        val undo = message(vm)!!.undo!!
+        assertNull(snapshot().items.getValue(onion).unavailableAt)
+        run { undo() }
+        assertTrue("as it was before the swipe", snapshot().isUnavailable(onion))
+        go(vm.removeRow(onion, "onion"))
+        recipe("Pie", "1 onion")
+        assertFalse(snapshot().isUnavailable(onion))
+    }
+
+    /** Told to be always with the frozen things, deleted, and brought back: still with the frozen things. */
+    @Test
+    fun anIngredientOfYoursBroughtBackKeepsItsAisle() {
+        val name = "extra mature cheddar cheese"
+        val lib = tracked(LibraryViewModel(c))
+        assertNull(run { lib.save(EntryForm(name = name, aisle = AisleCode.DAIRY_EGGS)) })
+        val id = c.library.edits.value.keys.single()
+        run { c.repository.setOverride("cat:$id", AisleCode.FROZEN) }
+        go(lib.reset(id))
+        val undo = run { lib.events.first { it.undo != null } }.undo!!
+        run { undo() }
+        assertEquals(AisleCode.FROZEN.name, run { c.repository.overrideOf("cat:$id") }?.aisleCode)
     }
 }

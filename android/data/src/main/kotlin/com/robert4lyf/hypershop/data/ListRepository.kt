@@ -1153,7 +1153,7 @@ class ListRepository(
      * "Edit" on the Recipes tab: the recipe as it went on the list for [useId] —
      * the recipe, its lines in order, the indices of those marked in stock — and
      * the use's servings. A line swiped off the list since ("I have this already") is in stock too: saving the edit
-     * would put it back. Null when the use or recipe is gone.
+     * would put it back. One bought is not, whether its row is still there or went with a finished trip. Null when the use or recipe is gone.
      */
     suspend fun editSource(useId: Long): EditSource? =
         db.withTransaction {
@@ -1161,7 +1161,10 @@ class ListRepository(
             val use = l.uses[useId] ?: return@withTransaction null
             val recipe = use.recipeId?.let { dao.recipe(it) } ?: return@withTransaction null
             val rows = dao.lines(recipe.id)
-            val onList = l.contributionsOfUse(useId).filter { l.items[it.itemId]?.deletedAt == null }.mapNotNull { it.recipeLineId }.toSet()
+            val onList =
+                l.contributionsOfUse(useId)
+                    .filter { it.coveredBy != null || l.items[it.itemId]?.deletedAt == null }
+                    .mapNotNull { it.recipeLineId }.toSet()
             val inStock =
                 dao.decisions(useId)
                     .filter { it.status == LineStatus.IN_STOCK.name || it.status == LineStatus.ADDED.name && it.recipeLineId !in onList }
@@ -1217,7 +1220,10 @@ class ListRepository(
                 name = item.displayName,
                 quantity = v / (typed?.baseFactor(UnitLocale.UK) ?: Rational.ONE),
                 unit = unit,
-            )
+            ).let { p ->
+                // On the list as juice, so it was typed as a bottle of it: a recipe's "lemon juice" would be lemons.
+                if (merger.juiceAsFruit(p, UnitLocale.UK) == p) p else p.copy(note = "bottled")
+            }
         }
     }
 

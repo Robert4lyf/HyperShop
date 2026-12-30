@@ -360,6 +360,13 @@ interface ListDao {
         resultJson: String,
     )
 
+    /** The review's edits and Claude's answer can land together: each is laid on what the job holds ([change]), in one piece. */
+    @Transaction
+    suspend fun changeJobResult(
+        id: Long,
+        change: (String?) -> String,
+    ) = updateJobResult(id, change(job(id)?.resultJson))
+
     /** Re-emitted whenever the row changes: the review screen waits on it rather than polling. */
     @Query("SELECT * FROM ImportJob WHERE id = :id")
     fun observeJob(id: Long): Flow<ImportJobEntity?>

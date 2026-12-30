@@ -536,9 +536,28 @@ data class ShoppingList(
      * new amount is still needed only beyond it; fewer than were bought leaves the
      * bought amount at the new one; an ingredient the edit dropped keeps its bought
      * share with no line. A row the removal emptied comes back for its purchase, and
-     * so do the ticks that covered only this use.
+     * so do the ticks that covered only this use. What was added by hand is one standing use over many trips: a
+     * finished trip's milk is not this one's, so what was bought on finished rows stays as it was and counts for nothing.
      */
     fun inheritPurchases(
+        r: RemovedUse,
+        useId: Long,
+    ): ShoppingList {
+        if (uses[useId]?.kind != UseKind.MANUAL) return inheriting(r, useId)
+        val finished = r.items.filter { it.deletedAt != null }.associateBy { it.id }
+        val (past, now) = r.contributions.filter { it.coveredBy != null }.partition { it.itemId in finished }
+        val l = inheriting(r.copy(contributions = now), useId)
+        if (past.isEmpty()) return l
+        val covering = past.map { it.coveredBy }.toSet()
+        val have = l.ticks.map { it.id }.toSet()
+        return l.copy(
+            items = past.map { it.itemId }.filter { it !in l.items }.associateWith { finished.getValue(it) } + l.items,
+            contributions = l.contributions + past.map { it.copy(useId = useId) },
+            ticks = l.ticks + r.ticks.filter { it.id in covering && it.id !in have },
+        )
+    }
+
+    private fun inheriting(
         r: RemovedUse,
         useId: Long,
     ): ShoppingList {
@@ -818,11 +837,12 @@ data class ShoppingList(
         val rest = contributions.filter { it.id !in goneIds }
         val affected = gone.map { it.itemId }.toSet()
         val empty = affected.filter { id -> rest.none { it.itemId == id } }.toSet()
+        val aside = (affected - empty).mapNotNull { id -> items[id]?.unavailableAt?.let { id to it } }.toMap()
         return copy(
             items = items - empty,
             contributions = rest,
             ticks = ticks.filter { it.itemId !in empty },
-        ).bumped(affected - empty) to Withdrawn(gone, empty.mapNotNull { items[it] })
+        ).bumped(affected - empty) to Withdrawn(gone, empty.mapNotNull { items[it] }, aside)
     }
 
     /**
@@ -850,7 +870,13 @@ data class ShoppingList(
                 }
                 .filter { it.itemId in l.items }
         if (back.isEmpty()) return null
-        return l.copy(contributions = l.contributions + back).bumped(back.map { it.itemId }.toSet())
+        val touched = back.map { it.itemId }.toSet()
+        l = l.copy(contributions = l.contributions + back)
+        for ((id, at) in w.setAside) {
+            val i = l.items[id]?.takeIf { id in touched && it.unavailableAt == null } ?: continue
+            l = l.copy(items = l.items + (id to i.copy(unavailableAt = at)))
+        }
+        return l.bumped(touched)
     }
 
     // ---- manual changes ---------------------------------------------------------
@@ -1059,11 +1085,18 @@ data class ShoppingList(
 
     internal fun nextPosition(aisle: AisleCode): Int = (items.values.filter { it.aisle == aisle }.maxOfOrNull { it.position } ?: -1) + 1
 
-    /** One transaction's worth of bookkeeping: listRev + 1, and each touched item's rev + 1. */
+    /**
+     * One transaction's worth of bookkeeping: listRev + 1, and each touched item's rev + 1. One with nothing left to buy is
+     * no longer set aside ("Can't find it"): more of it, wanted later, is to be looked for.
+     */
     internal fun bumped(itemIds: Set<Long>): ShoppingList =
         copy(
             listRev = listRev + 1,
-            items = items.mapValues { (id, i) -> if (id in itemIds) i.copy(rev = i.rev + 1) else i },
+            items =
+                items.mapValues { (id, i) ->
+                    if (id !in itemIds) return@mapValues i
+                    i.copy(rev = i.rev + 1, unavailableAt = i.unavailableAt?.takeUnless { isDone(id) })
+                },
         )
 
     companion object {
@@ -1077,6 +1110,8 @@ enum class WatchTickResult { OK, NOOP, PARTIAL, STILL_DONE }
 data class Withdrawn(
     val contributions: List<Contribution>,
     val items: List<ListItem>,
+    /** Rows left that couldn't be found, with when: one bought but for these is found, until they are back. */
+    val setAside: Map<Long, Long> = emptyMap(),
 )
 
 /** What [ShoppingList.removeUseKeeping] took off the list, for Undo. */

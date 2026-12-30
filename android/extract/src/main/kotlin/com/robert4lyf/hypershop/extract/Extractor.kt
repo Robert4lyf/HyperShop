@@ -633,8 +633,8 @@ object Extractor {
                 val list = el.select("li").mapNotNull { itemLine(it) }
                 if (list.isNotEmpty()) {
                     // The first is the ingredients whatever they look like; one after it has to look like more of them.
-                    val within = inside && part?.lowercase()?.let { NOT_A_PART.containsMatchIn(it) } == false && methodAfter(all, i)
-                    if (lines.isNotEmpty() && !looksLikeIngredients(el, list, part, beside, within)) break
+                    val within = inside && part?.lowercase()?.let { isNotAPart(it) } == false && methodAfter(all, i)
+                    if (lines.isNotEmpty() && (!looksLikeIngredients(el, list, part, beside, within) || theSameAgain(lines, list))) break
                     part?.let { lines += "$it:" }
                     lines += list
                     beside = el
@@ -677,7 +677,7 @@ object Extractor {
         lower: String,
     ): Boolean {
         // A second recipe's own heading; "Ingredients for the salad" is this one's.
-        if (NOT_A_PART.containsMatchIn(lower) || lower.startsWith("ingredients") && " for " !in lower) return false
+        if (isNotAPart(lower) || lower.startsWith("ingredients") && " for " !in lower) return false
         var i = at + all[at].allElements.size
         while (i < minOf(all.size, at + MAX_LOOKED)) {
             val el = all[i]
@@ -770,12 +770,37 @@ object Extractor {
     ): Boolean {
         val named = part?.lowercase()?.let { namesAPart(it) } == true
         if (mostlyLinks(el, list) && !named) return false
+        if (part?.lowercase()?.let { ANOTHER_LIST.containsMatchIn(it) } == true) return false
         val amounts = amountsIn(list)
         if (amounts * 2 >= list.size) return true
         if (list.all { NO_AMOUNT.containsMatchIn(it) }) return false
-        if (el.tagName() == "ol" || part?.lowercase()?.let { NOT_A_PART.containsMatchIn(it) } == true) return false
+        if (el.tagName() == "ol" || part?.lowercase()?.let { isNotAPart(it) } == true) return false
         return named || within || beside != null && (amounts > 0 || laidOutAs(el) == laidOutAs(beside))
     }
+
+    /**
+     * Whether [list] is the ingredients read so far once more ("In cups", "For 8 people"), and not another part of them:
+     * nearly all of either is in the other, whatever the amounts.
+     */
+    private fun theSameAgain(
+        lines: List<String>,
+        list: List<String>,
+    ): Boolean {
+        val before = lines.filter { !it.endsWith(":") }.map(::nameIn).filter { it.isNotEmpty() }.toSet()
+        val now = list.map(::nameIn).filter { it.isNotEmpty() }.toSet()
+        val both = before.intersect(now).size
+        return both > 1 && both * 4 >= before.size * 3 && both * 4 >= now.size * 3
+    }
+
+    /** What a line is of, without how much: "200g plain flour" and "1½ cups plain flour" are both plain flour. */
+    private fun nameIn(line: String): String = line.lowercase().replace(AMOUNT_WORDS, " ").replace(NOT_WORDS, " ").trim()
+
+    private val AMOUNT_WORDS =
+        Regex(
+            """\([^)]*\)|,.*|[\d½⅓⅔¼¾⅛⅜⅝⅞][\d½⅓⅔¼¾⅛⅜⅝⅞.,/-]*(?: ?(?:g|kg|mg|ml|cl|dl|l|oz|lbs?|pounds?|ounces?|grams?|millilitres?|""" +
+                """litres?|liters?|cups?|tbsps?|tsps?|tablespoons?|teaspoons?|pints?|sticks?)\b)?""",
+        )
+    private val NOT_WORDS = Regex("""[^\p{L}]+""")
 
     /** The whole line is the link: not "2 <a>onions</a>". */
     private fun mostlyLinks(
@@ -804,7 +829,7 @@ object Extractor {
     private fun namesAPart(heading: String): Boolean {
         // "For the sauce (see note 2)"
         val h = heading.replace(IN_BRACKETS, "").trim()
-        return h.length in 1..MAX_HEADING && !NOT_A_PART.containsMatchIn(h) &&
+        return h.length in 1..MAX_HEADING && !isNotAPart(h) &&
             (FOR_A_PART.containsMatchIn(h) || (h.count { it == ' ' } < 4 && PART.containsMatchIn(h)))
     }
 
@@ -820,15 +845,36 @@ object Extractor {
     /** "Make the dough", "More sauce recipes", "Which sauce goes best?", "Pizza dough tips". */
     private val NOT_A_PART =
         Regex(
-            """^(?:variations?|swaps?|alternatives?|allergens?|allergies|dietary|tools|utensils|you will need|share)\b|""" +
+            """^(?:variations?|swaps?|alternatives?|allergens?|allergies|dietary|tools|utensils|share)\b|""" +
                 """^(?:mak|prepar|mix|cook|bak|assembl|roll|knead|shap|stor|freez|serv)(?:e|es|ing|ling|ping)?\b|""" +
                 """^(?:more|other|which|what|why|how|when|can|about|nutrition|you may|you might|related|similar)\b|""" +
                 """\b(?:recipes?|tips?|notes?|ideas|substitut\w*|storage|faqs?|step \d+)\b|\?$""",
         )
 
+    /** "Special equipment", "Per serving", "In cups": a list of its own, amounts and all, and none of the shopping. */
+    private val ANOTHER_LIST =
+        Regex(
+            """^(?:contains|tags?|keywords?|categor(?:y|ies)|comments?|reviews?|ratings?|cuisine|course|diets?|per|cost)\b|""" +
+                """\b(?:equipment|need|reviews|comments|per (?:serving|portion|person))\b|""" +
+                """\b(?:version|measure(?:ment)?s|conversions?|imperial|metric|us (?:cups|customary)|in (?:cups|grams|ounces))\b|""" +
+                """^(?:ingredients )?(?:for|serves|makes) \d|^cups$""",
+        )
+
+    private fun isNotAPart(heading: String): Boolean = NOT_A_PART.containsMatchIn(heading) || ANOTHER_LIST.containsMatchIn(heading)
+
     private const val MAX_LOOKED = 600
     private const val MAX_BLOCKS = 3000
     private val CELLS = setOf("td", "th")
+    private val ROWS = setOf("li", "tr")
+
+    /** "200g", "1 ½ tbsp", "2", "2-3 x 400g tins": so much, and of what is not said. */
+    private val JUST_AN_AMOUNT =
+        Regex(
+            """(?:about |approx\.? )?[\d½⅓⅔¼¾⅛⅜⅝⅞][\d½⅓⅔¼¾⅛⅜⅝⅞.,/ x×–-]*""" +
+                """(?:(?:g|kg|ml|cl|l|oz|lbs?|cups?|tbsps?|tsps?|tablespoons?|teaspoons?|""" +
+                """grams?|ounces?|pounds?|litres?|pints?|tins?|cans?|packs?|cloves?|bunch(?:es)?|handfuls?|pinch(?:es)?)\b\.?)*""",
+            RegexOption.IGNORE_CASE,
+        )
     private const val MAX_HEADING = 60
     private const val BIG_HEADING = 3
     private val LISTS = setOf("ul", "ol")
@@ -856,15 +902,17 @@ object Extractor {
         // Not forms: a page can wrap its ingredients in one, to tick them off or change the servings.
         doc.select("script, style, noscript, nav, footer, header, aside").remove()
         // Every block, not only paragraphs and lists: old pages part their ingredients with <br>, or keep them in a table.
+        // Whole ones: a paragraph can hold them all.
         val text =
-            doc.body()?.let {
-                blocksOf(
-                    it,
-                    MAX_BLOCKS,
-                )
-            }.orEmpty().map { clean(it) }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
+            doc.body()?.let { blocksOf(it, MAX_BLOCKS, rows = true) }.orEmpty()
+                .map { tidy(it) }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
+        // "Loading…", or the cookie notice alone: a page that says no amount and next to nothing has no recipe to ask about.
+        if (text.length < MIN_PAGE_TEXT && !AN_AMOUNT.containsMatchIn(text)) return null
         return text.take(MAX_PAGE_TEXT).ifBlank { null }
     }
+
+    private const val MIN_PAGE_TEXT = 300
+    private val AN_AMOUNT = Regex("""[\d½⅓⅔¼¾⅛⅜⅝⅞]|\b(?:a|an|one|two|three|four|five|six|half) \p{L}+ of\b""", RegexOption.IGNORE_CASE)
 
     private fun recipe(
         lines: List<String>,
@@ -937,14 +985,30 @@ object Extractor {
 
     /**
      * The text of [root] a block at a time: paragraphs, list items and what `<br>` parts, each once however they are
-     * nested, and text loose between them too. A heading is a "Heading:" line.
+     * nested, and text loose between them too. A heading is a "Heading:" line. With [rows], an amount that is a block of
+     * its own in a list item or a table row ("200g" over "flour") is on one line with what it is an amount of.
      */
     private fun blocksOf(
         root: Element,
         max: Int = MAX_STEPS,
+        rows: Boolean = false,
     ): List<String> {
         val out = ArrayList<String>()
         val now = StringBuilder()
+
+        fun joined(from: Int) {
+            var i = from
+            while (out.size > from + 1 && i < out.size) {
+                if (!JUST_AN_AMOUNT.matches(out[i])) {
+                    i++
+                } else if (i + 1 < out.size) {
+                    out[i] = "${out[i]} ${out.removeAt(i + 1)}"
+                } else {
+                    // "flour" over "200g": said after it.
+                    out[i - 1] = "${out[i - 1]} ${out.removeAt(i)}"
+                }
+            }
+        }
 
         fun end(heading: Boolean = false) {
             val t = now.toString().trim()
@@ -966,8 +1030,10 @@ object Extractor {
                         now.append(' ')
                     } else if (n.isBlock) {
                         end()
+                        val from = out.size
                         walk(n)
                         end(heading = levelOf(n) != null)
+                        if (rows && n.tagName() in ROWS) joined(from)
                     } else {
                         walk(n)
                     }

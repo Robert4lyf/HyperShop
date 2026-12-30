@@ -95,4 +95,25 @@ class IngredientLibraryTest {
         val paste = EntryEdit.of(base.byId.getValue("chipotle_paste")).copy(name = "paste", plural = "paste")
         assertEquals(listOf(mine, paste), IngredientLibrary.withoutSplitNames(listOf(mine, paste), base))
     }
+
+    /** Three "Always" swaps could make one before that was caught: the phone that has it must still be able to back up. */
+    @Test
+    fun aRingOfReplacementsFromAnOlderVersionIsBroken() =
+        runBlocking {
+            val (lib, catalog) = library()
+
+            fun to(
+                id: String,
+                other: String,
+            ) = EntryEdit.of(catalog.byId.getValue(id)).copy(replaceWith = other)
+            lib.replaceAll(listOf(to("onion", "shallot"), to("shallot", "red_onion"), to("red_onion", "onion"), to("leek", "onion")))
+            val (again, catalogAgain) = library()
+            for (id in again.edits.value.keys) {
+                val way = generateSequence(id) { catalogAgain.byId[it]?.replaceWith }.take(9).toList()
+                assertTrue("$way", way.size < 9)
+            }
+            // What led into the ring still does what it said, and only one link of it is gone.
+            assertEquals("onion", catalogAgain.byId.getValue("leek").replaceWith)
+            assertEquals(1, listOf("onion", "shallot", "red_onion").count { catalogAgain.byId.getValue(it).replaceWith == null })
+        }
 }

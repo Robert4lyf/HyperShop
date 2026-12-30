@@ -163,6 +163,15 @@ class ImportJobs(
         result: ImportResult,
     ) = dao.updateJobResult(id, json.encodeToString(ImportResult.serializer(), result))
 
+    /** [change] made to the result the job holds, with nothing landing in between. */
+    suspend fun change(
+        id: Long,
+        change: (ImportResult?) -> ImportResult,
+    ) = dao.changeJobResult(id) { held -> json.encodeToString(ImportResult.serializer(), change(held?.let(::read))) }
+
+    private fun read(resultJson: String): ImportResult? =
+        runCatching { json.decodeFromString(ImportResult.serializer(), resultJson) }.getOrNull()
+
     /**
      * Before anything reads the jobs: one too big for Android to read back (a page whose title was megabytes long) is
      * let go. Reading it threw, and the Shopping tab, which lists what is ready to review, closed the app at every start.
@@ -175,7 +184,7 @@ class ImportJobs(
      */
     suspend fun finishThrowaways() {
         for (e in dao.observeJobs(JobState.READY.name).first()) {
-            val r = e.resultJson?.let { runCatching { json.decodeFromString(ImportResult.serializer(), it) }.getOrNull() }
+            val r = e.resultJson?.let(::read)
             if (r?.throwaway == true) done(e.id)
         }
     }

@@ -252,19 +252,26 @@ class LibraryViewModel(
             val bundled = c.library.isBundled(id)
             val previous = c.library.edits.value[id]
             val staple = key in c.repository.staples()
+            val always = c.repository.overrideOf(key)
             c.library.reset(id)
             c.repository.rekeyIfCatalogChanged(if (bundled) emptyMap() else mapOf(id to name))
             // Moved to another aisle by the edit (an older version kept that apart, as an "always"): back it goes, unless
             // it has since been told to be always somewhere else.
-            val always = c.repository.overrideOf(key)?.aisleCode
-            val home = c.catalog.byId[id]?.aisle?.takeIf { it != was.aisle && (always == null || always == was.aisle.name) }
+            val home = c.catalog.byId[id]?.aisle?.takeIf { it != was.aisle && (always == null || always.aisleCode == was.aisle.name) }
             home?.let { moved(key, it) }
             val undo: (suspend () -> Unit)? =
                 previous?.let {
                     {
                         c.library.save(it)
                         c.repository.rekeyIfCatalogChanged()
-                        if (home != null) moved(key, was.aisle)
+                        if (home != null) {
+                            moved(key, was.aisle)
+                        } else {
+                            always?.let {
+                                    o ->
+                                c.repository.setOverride(key, AisleCode.valueOf(o.aisleCode))
+                            }
+                        }
                         if (staple) c.repository.setStaple(key, true)
                     }
                 }

@@ -12,8 +12,10 @@ import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.sync.WatchCodec
 import com.robert4lyf.hypershop.core.sync.WatchMessage
+import com.robert4lyf.hypershop.data.ImportJobEntity
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.di.Startup
+import com.robert4lyf.hypershop.importing.JobState
 import com.robert4lyf.hypershop.testutil.TestContainer
 import com.robert4lyf.hypershop.testutil.awaitJob
 import com.robert4lyf.hypershop.testutil.awaitTrue
@@ -23,6 +25,7 @@ import com.robert4lyf.hypershop.watch.FakeWatchLink
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -72,6 +75,22 @@ class StartupTest {
             runCatching { c.backups.restore(file) }
             c.backups.beforeStage = {}
         }
+    }
+
+    /** One import stored before page titles were cut can be too big to read back: it goes before anything reads imports. */
+    @Test
+    fun anImportTooBigToReadIsGoneOnceStarted() {
+        val c = fresh()
+        val id =
+            runBlocking {
+                c.db.dao().insertJob(
+                    ImportJobEntity(0, JobState.READY.name, """{"url":""}""", """{"title":"${"a".repeat(2_500_000)}"}""", null, 1),
+                )
+            }
+        c.startUp()
+        awaitTrue { c.startup.value == Startup.Ready }
+        assertNull(runBlocking { c.importJobs.get(id) })
+        assertTrue(runBlocking { c.importJobs.ready.first() }.isEmpty())
     }
 
     @Test

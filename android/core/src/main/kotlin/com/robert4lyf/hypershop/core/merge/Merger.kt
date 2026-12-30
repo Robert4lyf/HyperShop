@@ -279,14 +279,16 @@ class Merger(
                 else -> amount * Rational.of(240) / entry.gramsPerCup
             } / pack
         val ofTheContainer = size === line.sized || size.container || size.of != null
-        val perOne = n == Rational.ONE || size === line.sized || size.container || size.each
+        // "2 tins (800g)" with 4 typed over it is still 400 g a tin: what the line says of all of them is of its own two.
+        val said = line.count ?: n
+        val perOne = said == Rational.ONE || size === line.sized || size.container || size.each
         // Where the line leaves it open, whichever is nearer the pack.
         val can =
             when {
                 // "1 pack chicken breasts (2 x 150g)" is all of it; "2 tins (2 x 400g)" says the two again.
-                size.of != null -> listOfNotNull(inPack.takeIf { size.of == n }, inPack * size.of, inPack * size.of / n)
+                size.of != null -> listOfNotNull(inPack.takeIf { size.of == said }, inPack * size.of, inPack * size.of / said)
                 // "2 x 400g tins" says what each holds; "2 tins (800g)" and "½ pack (100g)" may be what all of it does.
-                else -> listOfNotNull(inPack, (inPack / n).takeUnless { perOne })
+                else -> listOfNotNull(inPack, (inPack / said).takeUnless { perOne })
             }
         val one = can.minBy { abs(ln(it.toDouble())) }
         val tins = p.unit == QtyUnit.TIN && Display.containerIn(entry.packNote) == "tin"

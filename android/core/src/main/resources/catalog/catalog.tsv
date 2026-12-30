@@ -1,4 +1,4 @@
-#version	ded79b6c8617
+#version	1fef27f9036e
 #id	name	plural	synonyms	aisleCode	staple	shoppingUnit	displayPolicy	gramsPerCup	packNote	group	gramsEach
 onion	onion	onions	yellow onion|brown onion|white onion|spanish onion	PRODUCE	false	each	count	160		Vegetables	150
 red_onion	red onion	red onions	purple onion	PRODUCE	false	each	count	160		Vegetables	170
@@ -373,7 +373,7 @@ condensed_milk	condensed milk	condensed milk	sweetened condensed milk	BAKING	fal
 evaporated_milk	evaporated milk	evaporated milk		BAKING	false	tin	count				
 ground_almonds	ground almonds	ground almonds	almond flour|almond meal	BAKING	false	bag	mass	96	1 × 500 g bag	Flour	
 almond	almonds	almonds	almond|slivered almonds|blanched almonds|toasted almonds	NUTS_DRIED_FRUIT	false	bag	mass	140	1 × 300 g bag	Nuts	
-flaked_almonds	flaked almonds	flaked almonds	toasted flaked almonds|almond flakes|sliced almonds	NUTS_DRIED_FRUIT	false	bag	mass		1 × 100 g bag	Nuts	
+flaked_almonds	flaked almonds	flaked almonds	toasted flaked almonds|almond flakes|sliced almonds	NUTS_DRIED_FRUIT	false	bag	mass	92	1 × 100 g bag	Nuts	
 walnut	walnuts	walnuts	walnut|walnut halves	NUTS_DRIED_FRUIT	false	bag	mass	120	1 × 200 g bag	Nuts	
 pecan	pecans	pecans	pecan|pecan halves	NUTS_DRIED_FRUIT	false	bag	mass	110		Nuts	
 hazelnut	hazelnuts	hazelnuts	hazelnut	NUTS_DRIED_FRUIT	false	bag	mass	135		Nuts	

@@ -303,4 +303,26 @@ class EditsKeptTest {
         assertEquals(setOf("plain flour"), now.keys)
         assertNotEquals(was, now.values.single())
     }
+
+    /** Asked while a saved recipe is edited, and no answer: its amounts were corrected before this review, and stand. */
+    @Test
+    fun claudeFailingOnAnEditLeavesTheSavedAmounts() {
+        val c = keyed()
+        val first = ReviewViewModel(c, runBlocking { c.readyJob("2 onions", "200g plain flour") })
+        ready(first)
+        first.setAmount(first.sheet("cat:onion")!!.lines.single().id, "5")
+        until(first) { ui -> ui.rows().any { it.key == "cat:onion" && it.quantity.orEmpty().startsWith("5") } }
+        save(first)
+        val vm = RecipesViewModel(c).shown()
+        vm.editSaved(await(vm.ui) { it.library.isNotEmpty() }.library.single())
+        val e = ReviewViewModel(c, nextReview(vm))
+        val before = ready(e).said()
+        claude.enqueue(refusal)
+        e.retryWithClaude()
+        val after = until(e) { it.claudeNote != null && !it.busy }
+        assertEquals(before, after.said())
+        save(e)
+        val saved = runBlocking { c.repository.librarySource(c.repository.observeLibrary().first().single().recipeId)!!.second }
+        assertEquals(com.robert4lyf.hypershop.core.model.Rational.of(5), saved.first { it.name == "onion" || it.name == "onions" }.quantity)
+    }
 }

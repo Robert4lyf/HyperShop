@@ -169,6 +169,8 @@ class BackupManager(
         }.onFailure { Timber.w(it, "Export succeeded but its health record could not be saved") }
     }
 
+    private fun isDay(date: String) = runCatching { java.time.LocalDate.parse(date) }.isSuccess
+
     /** The current data as a file value. */
     suspend fun snapshot(): BackupFile {
         c.flushLibraryEdits()
@@ -176,7 +178,8 @@ class BackupManager(
         return BackupFile(
             createdAt = c.clock(),
             appVersion = appVersion,
-            data = c.repository.exportBackup(),
+            // A day that is none (restored before they were checked) counts for nothing here, and no backup takes it.
+            data = c.repository.exportBackup().let { d -> d.copy(usage = d.usage.filter { u -> isDay(u.date) }) },
             settings =
                 BackupSettings(
                     units = s.units.first().name,
@@ -194,7 +197,10 @@ class BackupManager(
 
     /** What older versions could write that a restore would refuse, put right the one way it can be. */
     private fun BackupFile.mended(): BackupFile =
-        copy(data = data.withKnownStores(), libraryEdits = IngredientLibrary.withoutSplitNames(libraryEdits))
+        copy(
+            data = data.withKnownStores(),
+            libraryEdits = IngredientLibrary.withoutRings(IngredientLibrary.withoutSplitNames(libraryEdits)),
+        )
 
     /** [f] in numbers; [available] is the photo files there will be (null: count every one named as there). */
     fun summary(

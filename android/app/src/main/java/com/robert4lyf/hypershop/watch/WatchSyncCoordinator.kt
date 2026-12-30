@@ -218,7 +218,7 @@ class WatchSyncCoordinator(
             list.liveItems
                 // Set aside on the phone for this trip (X.8): not something to look for on the wrist either.
                 // Ids and revs travel as 32-bit numbers; a row beyond that (a crafted backup) is left off.
-                .filter { it.aisle in order && it.unavailableAt == null && it.id <= Int.MAX_VALUE && it.rev <= Int.MAX_VALUE }
+                .filter { it.aisle in order && !list.isUnavailable(it.id) && it.id <= Int.MAX_VALUE && it.rev <= Int.MAX_VALUE }
                 .sortedWith(
                     compareBy(
                         { order.getValue(it.aisle) },

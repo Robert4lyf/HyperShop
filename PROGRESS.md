@@ -1289,3 +1289,22 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - Finish can be undone after its question is answered; Undo after "Remove" takes back both.
   - Left: an Edit counts what was bought up to the new amount, so more bought than that isn't remembered as spare.
   - Check: `ListStandsTest`, `WidgetSaysTest`, `RestoreUseTest`, `TickingTest`
+- [x] [hunt-13] What a second reading of `[hunt-8]` to `[hunt-12]` found: three fresh reviewers, each fix tried against the old code.
+  - After Finish, Edit on a recipe opened what had been bought as "At home", so raising the servings later never asked for more
+    of it (new in hunt-11). Bought is bought, on a finished trip too.
+  - Edit on "Added by hand" took last trip's milk off this week's. The hand-added group stands for months: only what is bought on
+    rows still on the list counts, and finished rows stay as they were.
+  - "4" typed over "2 tins (800g)" bought eight: what a line says of all its tins is of its own two (new in hunt-10).
+  - Without recipe data a page's equipment list, tags, comments, "per serving" and the ingredients again in cups were bought too
+    (new in hunt-10). So is an amount on a line of its own kept with its name, and a long paragraph read to its end.
+  - "1 onion or 2 chopped shallots" was shallots. The first is kept, and the line is flagged, also when the second has an amount.
+  - "1 bag potatoes" typed in Add was one potato, "2 boxes eggs" two eggs. A typed line is bought as a recipe's is.
+  - A teaspoon of vanilla beside a bottle of it was a second bottle. Up to 3 tbsp comes out of the bottle bought.
+  - A bottle of lemon juice added by hand became lemons on Edit, and stalks of celery lost their amount.
+  - Asking Claude while editing a saved recipe, and no answer: the corrected amounts went back to the page's. They stay.
+  - An answer from Claude landing as its review reopens is used, not asked (and paid) for again, nor written over.
+  - "Claude left out…" named lines corrected or taken off by hand.
+  - Three "Always" swaps in a ring from an older version, or a spending row with no real date, stopped every backup. The ring is
+    opened when read, the row left out.
+  - More of something set aside and since bought is looked for again; the watch and the phone agree on it.
+  - Undo of deleting your own ingredient brings back its "always in" aisle. Sliced almonds have a cup weight again.

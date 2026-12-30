@@ -59,6 +59,11 @@ class ReadAsWrittenTest {
                 "Rice or mashed potato, for serving",
                 "Salt and crushed black pepper",
                 "a handful of parsley and chopped mint",
+                "1 onion or 2 chopped shallots",
+                "2 tbsp olive oil or 25g melted butter",
+                "200g ham or 2 cooked chicken breasts",
+                "1 onion and 1 chopped carrot",
+                "1 onion and 2 crushed garlic cloves",
             ).map {
                 {
                     val p = RuleParser().parse(it)
@@ -97,6 +102,7 @@ class ReadAsWrittenTest {
             "2 green chillies" to listOf("2 green chillies"),
             "400g smoked haddock" to listOf("400g smoked haddock"),
             "50g flaked almonds" to listOf("50g flaked almonds"),
+            "50g flaked almonds" to listOf("½ cup sliced almonds"),
             "4 cooking apples" to listOf("4 cooking apples"),
         )
 
@@ -149,5 +155,52 @@ class ReadAsWrittenTest {
             "12 eggs" to listOf("2 boxes eggs"),
             "1 bunch coriander" to listOf("1 bunch coriander"),
             "2 bottles red wine" to listOf("1 bottle red wine", "300ml red wine"),
+        )
+
+    /** A bare number typed over a line's: so many of the same tins, whatever the line says all of its own weigh. */
+    @Test
+    fun anotherNumberOfTheSameTins() =
+        assertAll(
+            listOf(
+                Triple("2 tins chopped tomatoes (800g)", 4L, "4 tins chopped tomatoes"),
+                Triple("2 tins chopped tomatoes (800g)", 1L, "1 tin chopped tomatoes"),
+                Triple("3 tins chopped tomatoes (1.2kg)", 2L, "2 tins chopped tomatoes"),
+                Triple("2-3 tins chopped tomatoes (1.2kg)", 5L, "5 tins chopped tomatoes"),
+                Triple("two tins chopped tomatoes (800g)", 4L, "4 tins chopped tomatoes"),
+                Triple("2 jars passata (1.4kg)", 1L, list("1 jar passata (700g)")),
+                Triple("1 tin chopped tomatoes (400g)", 4L, "4 tins chopped tomatoes"),
+                Triple("2 (400g) tins chopped tomatoes", 4L, "4 tins chopped tomatoes"),
+                Triple("2 x 400g tins chopped tomatoes", 4L, "4 tins chopped tomatoes"),
+                Triple("1 x 800g tin chopped tomatoes", 2L, "4 tins chopped tomatoes"),
+            ).map { (line, n, want) ->
+                {
+                    val p = RuleParser().parse(line).copy(quantity = Rational.of(n), quantityMax = null, altQuantity = null, altUnit = null)
+                    val inc = merger.incoming(1, 4, 4, UnitLocale.UK, listOf(1L to p))
+                    val l =
+                        (merger.apply(ShoppingList(), merger.preview(ShoppingList(), inc, emptyMap()), now = 1) as ApplyResult.Applied).list
+                    val i = l.liveItems.single()
+                    assertEquals(want, Display.row(l, i, CatalogLoader.default.byId[i.catalogId]).main, "$line, $n typed")
+                }
+            },
+        )
+
+    /** The first of the two is the one bought. */
+    @Test
+    fun orWithAnAmountOfItsOwn() =
+        check(
+            "1 onion" to listOf("1 onion or 2 chopped shallots"),
+            "200g ham" to listOf("200g ham or 2 cooked chicken breasts"),
+        )
+
+    /** Spoons of what is in a bottle come out of the one bought; another recipe's glass of wine may not. */
+    @Test
+    fun aSpoonOnTopOfABottleIsNotASecondOne() =
+        check(
+            "1 bottle vanilla extract" to listOf("1 bottle vanilla extract", "1 tsp vanilla extract"),
+            "1 bottle soy sauce" to listOf("1 bottle soy sauce", "3 tbsp soy sauce"),
+            "2 bottles soy sauce" to listOf("2 bottles soy sauce", "1 tbsp soy sauce"),
+            "2 bottles fish sauce" to listOf("2 bottles fish sauce"),
+            "2 bottles red wine" to listOf("1 bottle red wine", "200ml red wine"),
+            "soy sauce" to listOf("2 splashes soy sauce"),
         )
 }

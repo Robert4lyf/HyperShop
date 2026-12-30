@@ -354,6 +354,9 @@ class ReviewViewModel(
     ): Deferred<ImportResult> =
         c
             .claudeParse(jobId) { current ->
+                // Answered already, by a call that ended just as this review opened: that is the answer, and paid for.
+                val held = c.importJobs.get(jobId)?.result
+                if (held?.parsedBy == ParsedBy.CLAUDE && r.parsedBy != ParsedBy.CLAUDE) return@claudeParse held
                 c.importer
                     .parse(
                         r,
@@ -380,13 +383,7 @@ class ReviewViewModel(
         if (answer.parsedBy != ParsedBy.CLAUDE) {
             // It failed, and [answer] is the request as it was sent: the review as edited since stands, with why.
             if (now.lines.isEmpty()) return answer
-            if (now.parsedBy == ParsedBy.CLAUDE) return now
-            return now.copy(
-                claudePending = answer.claudePending,
-                claudeTried = answer.claudeTried,
-                claudeNote = answer.claudeNote,
-                error = answer.error,
-            )
+            return if (now.parsedBy == ParsedBy.CLAUDE) now else notRead(now, answer)
         }
         return answer.copy(
             title = now.title ?: answer.title,
@@ -403,6 +400,18 @@ class ReviewViewModel(
             claudeBefore = ReviewLines(now.lines, LineIdentity.originsOf(now)).takeIf { now.corrections.isNotEmpty() },
         )
     }
+
+    /** The review as it is ([now]) after Claude was asked and gave no reading: only why. */
+    private fun notRead(
+        now: ImportResult,
+        answer: ImportResult,
+    ) = now.copy(
+        claudePending = answer.claudePending,
+        claudeTried = answer.claudeTried,
+        claudeSkipped = answer.claudeSkipped,
+        claudeNote = answer.claudeNote,
+        error = answer.error,
+    )
 
     private suspend fun load() {
         units = c.settings.units.first()
@@ -615,7 +624,10 @@ class ReviewViewModel(
                 corrections = corrections.values.toList(),
             )
         result = edited
-        c.importJobs.update(jobId, edited)
+        // Claude's reading can have landed on the job since this review read it: the edits are kept with it, not over it.
+        c.importJobs.change(jobId) { held ->
+            if (held?.parsedBy == ParsedBy.CLAUDE && edited.parsedBy != ParsedBy.CLAUDE) withReviewOf(held, edited) else edited
+        }
     }
 
     private fun candidates(r: ImportResult): List<String> =
@@ -760,7 +772,13 @@ class ReviewViewModel(
     /** Lines of the recipe Claude's reading has nothing for, unless they are here all the same (corrected, or typed in since). */
     private fun leftOut(r: ImportResult): String? {
         val here = r.lines.map { LineIdentity.normal(it.raw) }.toSet()
-        val gone = r.leftOut.filter { LineIdentity.normal(it) !in here }.map { if (it.length > 60) it.take(57).trimEnd() + "…" else it }
+        // One corrected ("4 eggs" now) or taken off by hand is settled, though its own words are not here.
+        val settled = corrections.keys.map { LineIdentity.normal(it.source) }.toMutableList()
+        val gone =
+            r.leftOut.filter {
+                    l ->
+                LineIdentity.normal(l).let { it !in here && !settled.remove(it) }
+            }.map { if (it.length > 60) it.take(57).trimEnd() + "…" else it }
         if (gone.isEmpty()) return null
         val more = (gone.size - LEFT_OUT_SHOWN).takeIf { it > 0 }?.let { " and $it more" }.orEmpty()
         return "Claude left out ${gone.take(LEFT_OUT_SHOWN).joinToString("; ")}$more. Add what you need."
@@ -959,13 +977,18 @@ class ReviewViewModel(
             }
     }
 
-    /** Claude's reading [again] in place of the review's lines ([before]), with what was corrected and decided on them. */
+    /**
+     * Claude's reading [again] in place of the review's lines ([before]), with what was corrected and decided on them.
+     * When it gave none, [again] is the recipe's text read by the rules, and the lines stay as they are: a saved
+     * recipe's were corrected before this review, which knows nothing of it.
+     */
     private suspend fun lay(
         again: ImportResult,
         before: ImportResult,
     ) {
         val atHome = atHomeByHand(before)
-        val kept = keepCorrections(again, before, corrections.toMap())
+        val read = again.parsedBy == ParsedBy.CLAUDE || before.lines.isEmpty()
+        val kept = if (read) keepCorrections(again, before, corrections.toMap()) else notRead(before, again)
         store(kept)
         result = kept
         decideNewRows(kept, atHome)

@@ -675,9 +675,13 @@ class RuleParser(
                     }
                     val before = joinWords(kept)
                     // "2 tbsp olive oil or melted butter", "salt and crushed black pepper": two things, not the second.
-                    val joined = kept.last().text.lowercase().takeIf { it in JOINS && entryOf(joinWords(kept.dropLast(1))) != null }
+                    // So is "1 onion or 2 chopped shallots": the second thing's own amount stands between.
+                    var at = kept.lastIndex
+                    while (at > 0 && (kept[at].kind == Kind.NUM || kept[at].text.lowercase() in Lexicon.units)) at--
+                    val joined = kept[at].text.lowercase().takeIf { it in JOINS && entryOf(joinWords(kept.subList(0, at))) != null }
                     if (joined == "or" && after < end) {
-                        notes += span(toks.indexOf(kept.removeAt(kept.lastIndex)), toks.indexOf(words.last()) + 1)
+                        notes += span(toks.indexOf(kept[at]), toks.indexOf(words.last()) + 1)
+                        while (kept.size > at) kept.removeAt(kept.lastIndex)
                         flag("\"A or B\": one of two")
                         break
                     }

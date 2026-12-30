@@ -52,4 +52,17 @@ class UsageRestoreTest {
             c.repository.recordUsage("2026-13-40", ClaudeModel.HAIKU.id, 1, 1, 0, 0)
             assertEquals(0, c.usageHistory().size)
         }
+
+    /** Restored by an older version, which took it: it must stop neither a backup nor a restore now. */
+    @Test
+    fun aPhoneThatAlreadyHasOneStillBacksUpAndRestores() =
+        runBlocking {
+            val c = TestContainer.create()
+            c.add("2 onions")
+            val m = BackupManager(c, "t")
+            val clean = m.snapshot()
+            c.repository.recordUsage("2026-13-40", ClaudeModel.HAIKU.id, 1, 1, 0, 0)
+            assertEquals(emptyList<String>(), BackupFileValidator.validate(m.snapshot()))
+            assertTrue(m.restore(clean) is RestoreOutcome.Restored)
+        }
 }
