@@ -1,0 +1,153 @@
+package com.robert4lyf.hypershop.core.parse
+
+import com.robert4lyf.hypershop.core.catalog.CatalogLoader
+import com.robert4lyf.hypershop.core.merge.ApplyResult
+import com.robert4lyf.hypershop.core.merge.Display
+import com.robert4lyf.hypershop.core.merge.Merger
+import com.robert4lyf.hypershop.core.merge.ShoppingList
+import com.robert4lyf.hypershop.core.model.ParsedIngredient
+import com.robert4lyf.hypershop.core.model.QtyUnit
+import com.robert4lyf.hypershop.core.model.Rational
+import com.robert4lyf.hypershop.core.model.UnitLocale
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertAll
+
+/** Lines that were read, or shown, as something else: found by the second bug hunt ([hunt-10]). */
+class ReadAsWrittenTest {
+    private val merger = Merger()
+
+    private fun list(vararg lines: String): String {
+        val parsed = RuleParser().parseLines(lines.toList())
+        val inc = merger.incoming(1, 4, 4, UnitLocale.UK, parsed.mapIndexed { i, l -> (i + 1L) to l })
+        val l = (merger.apply(ShoppingList(), merger.preview(ShoppingList(), inc, emptyMap()), now = 1) as ApplyResult.Applied).list
+        return l.liveItems.joinToString(" | ") { i ->
+            Display.row(l, i, i.catalogId?.let { CatalogLoader.default.byId[it] }).main
+        }
+    }
+
+    private fun check(vararg c: Pair<String, List<String>>) =
+        assertAll(c.map { (want, lines) -> { assertEquals(want, list(*lines.toTypedArray()), lines.toString()) } })
+
+    @Test
+    fun packsOfTheUsualSize() =
+        check(
+            "1 bag potatoes" to listOf("1 x 2kg bag potatoes"),
+            "1 bag potatoes" to listOf("1 bag potatoes"),
+            "2 punnets cherry tomatoes" to listOf("2 x 300g punnets cherry tomatoes"),
+            "2 punnets cherry tomatoes" to listOf("1 x 300g punnet cherry tomatoes", "200g cherry tomatoes"),
+        )
+
+    @Test
+    fun presenceKeepsItsCount() =
+        check(
+            "2 bottles red wine" to listOf("2 x 75cl bottles red wine"),
+            "2 bottles red wine" to listOf("1.5 litres red wine"),
+            "2 bottles soy sauce" to listOf("2 x 150ml bottles soy sauce"),
+            "2 packs coriander" to listOf("60g coriander"),
+            "3 packs coriander" to listOf("60g coriander", "1 bunch coriander"),
+        )
+
+    @Test
+    fun orAndBeforeAPrepWord() =
+        assertAll(
+            listOf(
+                "2 tbsp olive oil or melted butter",
+                "500g chicken or diced turkey",
+                "Rice or mashed potato, for serving",
+                "Salt and crushed black pepper",
+                "a handful of parsley and chopped mint",
+            ).map {
+                {
+                    val p = RuleParser().parse(it)
+                    assertNotNull(Uncertainty.reason(p), "$it -> ${p.name} (${p.note})")
+                }
+            },
+        )
+
+    @Test
+    fun severalOnOneLine() =
+        assertAll(
+            listOf(
+                "1 tsp each dried oregano, basil and thyme",
+                "100g each carrots, celery and onion",
+                "1 onion, 2 carrots and 2 celery sticks, chopped",
+                "100g plain flour, 50g butter, 1 egg",
+            ).map {
+                {
+                    val p = RuleParser().parse(it)
+                    assertNotNull(Uncertainty.reason(p), "$it -> ${p.name} (${p.note})")
+                }
+            },
+        )
+
+    @Test
+    fun wordsAndSigns() =
+        check(
+            "2 tins chopped tomatoes" to listOf("2 × 400g tins chopped tomatoes"),
+            "1 lemon" to listOf("juice ½ lemon"),
+            "1 lemon" to listOf("zest and juice 1 lemon"),
+        )
+
+    @Test
+    fun catalogueNames() =
+        check(
+            "2 green chillies" to listOf("2 green chillies"),
+            "400g smoked haddock" to listOf("400g smoked haddock"),
+            "50g flaked almonds" to listOf("50g flaked almonds"),
+            "4 cooking apples" to listOf("4 cooking apples"),
+        )
+
+    /** The first thing is what is bought; what follows the comma is said of it. */
+    @Test
+    fun whatIsSaidOfOneThingIsNotAnother() =
+        assertAll(
+            listOf(
+                "2 lemons, 1 juiced",
+                "1 lemon, 1 zested and 1 juiced",
+                "4 eggs, 2 separated",
+                "100g butter, 50g melted",
+                "1 onion, chopped",
+                "2 tomatoes, each cut into 8",
+                "200g plain flour, plus 50g for dusting",
+            ).map { { assertNull(Uncertainty.reason(RuleParser().parse(it)), it) } },
+        )
+
+    @Test
+    fun theFirstOfTwoIsKept() =
+        assertAll(
+            listOf(
+                "2 tbsp olive oil or melted butter" to "olive oil",
+                "500g chicken or diced turkey" to "chicken",
+                "Rice or mashed potato, for serving" to "rice",
+            ).map { (line, name) -> { assertEquals(name, RuleParser().parse(line).name, line) } },
+        )
+
+    @Test
+    fun aLengthInTwoMeasuresIsOnePiece() {
+        val p = RuleParser().parse("5cm/2in piece ginger, grated")
+        assertEquals(Triple(Rational.ONE, null, "ginger"), Triple(p.quantity, p.checkReason, p.name.removePrefix("piece ").trim()))
+    }
+
+    /** "1 bag apples" with Claude's unit for a word that is none of the app's: its row would say "1 apple", so it is asked about. */
+    @Test
+    fun aContainerThatCannotBeCountedIsAskedAbout() {
+        fun claude(
+            raw: String,
+            name: String,
+        ) = ClaudeAlignment().align(ParsedIngredient(raw, name, Rational.ONE, null, "1", QtyUnit.OTHER))
+        assertNotNull(claude("1 bag apples", "apples").checkReason)
+        assertNull(claude("1 bag potatoes", "potatoes").checkReason)
+        assertNull(claude("1 pot basil", "basil").checkReason)
+    }
+
+    @Test
+    fun moreContainers() =
+        check(
+            "12 eggs" to listOf("2 boxes eggs"),
+            "1 bunch coriander" to listOf("1 bunch coriander"),
+            "2 bottles red wine" to listOf("1 bottle red wine", "300ml red wine"),
+        )
+}

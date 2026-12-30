@@ -16,6 +16,7 @@ allspice berry,allspice
 almond,almond
 almond drink,almond_milk
 almond extract,almond_extract
+almond flakes,flaked_almonds
 almond flour,ground_almonds
 almond meal,ground_almonds
 almond milk,almond_milk
@@ -178,7 +179,9 @@ bow tie pasta,farfalle
 bow-tie pasta,farfalle
 braising beef,braising_steak
 braising steak,braising_steak
-bramley apple,apple
+bramley,cooking_apple
+bramley apple,cooking_apple
+bramley cooking apple,cooking_apple
 brandy,brandy
 bread,bread
 bread crumbs,breadcrumbs
@@ -423,7 +426,8 @@ cooked king prawns,prawn
 cooked prawns,prawn
 cooked rice,rice
 cooked tiger prawns,prawn
-cooking apple,apple
+cooking apple,cooking_apple
+cooking apples,cooking_apple
 cooking oil,vegetable_oil
 cooking oil spray,cooking_spray
 cooking salt,salt
@@ -647,7 +651,7 @@ fish sauce,fish_sauce
 fish stock,fish_stock
 five spice,five_spice
 five-spice powder,five_spice
-flaked almonds,almond
+flaked almonds,flaked_almonds
 flaky sea salt,salt
 flank steak,steak
 flat mushroom,portobello
@@ -686,7 +690,7 @@ fresh egg lasagna sheets,fresh_pasta
 fresh egg lasagne sheets,fresh_pasta
 fresh fig,fig
 fresh ginger,ginger
-fresh green chilli,chilli
+fresh green chilli,green_chilli
 fresh herbs,mixed_herbs_fresh
 fresh horseradish,horseradish_root
 fresh lasagna sheets,fresh_pasta
@@ -795,11 +799,11 @@ green cabbage,cabbage
 green cardamom,cardamom
 green cardamom pod,cardamom
 green cardamom pods,cardamom
-green chile,chilli
-green chili,chilli
-green chilies,chilli
-green chilli,chilli
-green chillies,chilli
+green chile,green_chilli
+green chili,green_chilli
+green chilies,green_chilli
+green chilli,green_chilli
+green chillies,green_chilli
 green curry paste,green_curry_paste
 green grapes,grape
 green lentil,green_lentils
@@ -1530,11 +1534,13 @@ skinless chicken breast,chicken_breast
 skinless chicken thigh,chicken_thigh
 skirt steak,steak
 slab bacon,bacon
+sliced almonds,flaked_almonds
 sliced bacon,bacon
 slivered almonds,almond
 smoked bacon lardons,pancetta
 smoked german sausage,smoked_sausage
-smoked haddock,haddock
+smoked haddock,smoked_haddock
+smoked haddock fillet,smoked_haddock
 smoked ham,ham
 smoked ham hock,ham_hock
 smoked ham hocks,ham_hock
@@ -1695,6 +1701,7 @@ tinned tuna,tuna_tin
 tinned whole tomatoes,chopped_tomatoes
 tipo 00 flour,tipo_00_flour
 toasted almonds,almond
+toasted flaked almonds,flaked_almonds
 toasted sesame oil,sesame_oil
 toasted sesame seeds,sesame_seed
 tofu,tofu
@@ -1734,6 +1741,8 @@ type 00 flour,tipo_00_flour
 udon,udon_noodles
 udon noodles,udon_noodles
 unbleached all-purpose flour,flour
+undyed smoked haddock,smoked_haddock
+undyed smoked haddock fillet,smoked_haddock
 unflavored gelatin,gelatine
 unsalted butter,butter
 unsalted cashews,cashew

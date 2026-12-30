@@ -1249,3 +1249,15 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - The launcher's "Add item" opens the published build (its package has a suffix). Styled text shared from another app is
     read. A link that redirects to a UK site is read in UK measures.
   - Check: `AskedOnceTest`, `OversizeImportTest`, `EntryPointsTest`, `ImporterTest`, `ImportWorkerTest`, `ImportJobsTest`
+- [x] [hunt-10] Recipe text: things read, or shown, as something else.
+  - On a page without recipe data, a second list ("Buttercream", "Raita") was dropped without a word. A list of amounts under
+    any heading is now kept while the method is still to come; "Archives", "Macros" and links to other recipes are not.
+  - Ingredients parted by `<br>`, or in a table, reach Claude and the pick-lines screen (they were sent only the title).
+  - Green chillies, smoked haddock, flaked almonds and cooking apples are items of their own: the list turned them into red
+    chillies, haddock, almonds and apples. Wine has its bottle size, so "1.5 litres red wine" is 2 bottles, not 1.
+  - "1 bag potatoes" was "1 potato", and "2 boxes eggs" "2 eggs". A pack of the usual size is what it holds, and a container
+    nothing gives the size of ("1 bag apples") is flagged on Claude's readings too. "60g + 1 bunch coriander" says 3 packs.
+  - "Olive oil or melted butter" keeps the oil (it bought the butter). Several things on one line are flagged: "1 tsp each
+    oregano, basil and thyme" bought only oregano. rc-242 in the release C set is such a line; its baseline is re-recorded.
+  - "juice ½ lemon", "5cm/2in piece ginger", "2 × 400g tins" and "Makes 12 (serves 6)" are read.
+  - Check: `ReadAsWrittenTest`, `WholePageTest`, `EvalTest`s

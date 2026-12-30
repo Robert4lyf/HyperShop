@@ -2,9 +2,14 @@ package com.robert4lyf.hypershop.core.parse
 
 import com.robert4lyf.hypershop.core.catalog.Catalog
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
+import com.robert4lyf.hypershop.core.catalog.DisplayPolicy
+import com.robert4lyf.hypershop.core.merge.Merger
+import com.robert4lyf.hypershop.core.model.BaseKey
+import com.robert4lyf.hypershop.core.model.Dimension
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
+import com.robert4lyf.hypershop.core.model.UnitLocale
 import kotlin.math.abs
 
 /**
@@ -28,6 +33,7 @@ class ClaudeAlignment(
 ) {
     private val rules = RuleParser(catalog)
     private val shelf = Shelf(catalog)
+    private val merger = Merger(catalog)
 
     fun align(p: ParsedIngredient): ParsedIngredient {
         var out = p.copy(name = shelf.ofWritten(p.name, p.unit))
@@ -50,7 +56,15 @@ class ClaudeAlignment(
         // parser's flag stands for the line whatever amount Claude gives (November evaluation).
         if (!out.check && r.check && r.checkReason in Meaning.REASONS) out = out.copy(check = true, checkReason = r.checkReason)
         if (!out.check && amountsDiffer(out, r)) out = out.copy(check = true, checkReason = DISAGREE)
+        if (!out.check && uncounted(out)) out = out.copy(check = true, checkReason = "an unknown unit")
         return out
+    }
+
+    /** "1 bag apples": a container nothing says the size of, so its row would read "1 apple". */
+    private fun uncounted(p: ParsedIngredient): Boolean {
+        if (p.unit != QtyUnit.OTHER || p.quantity == null || !CountedLine.of(p.raw).countsContainers) return false
+        val entry = shelf.entryOf(p.name)?.takeIf { it.displayPolicy != DisplayPolicy.PRESENCE } ?: return false
+        return BaseKey(Dimension.COUNT, QtyUnit.OTHER).encode() in merger.bought(p, entry, UnitLocale.UK).parts
     }
 
     private fun amountsDiffer(

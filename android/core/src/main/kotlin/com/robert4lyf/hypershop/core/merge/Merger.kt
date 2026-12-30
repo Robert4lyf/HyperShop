@@ -241,7 +241,19 @@ class Merger(
                 Display.oneIsAPack(entry) -> BaseKey.ITEMS
                 else -> HOLDERS.firstOrNull { it != QtyUnit.OTHER && it?.serial == own }?.let { BaseKey(Dimension.COUNT, it) }
             }
-        return if (key == null) q else QtyBase(mapOf(key.encode() to n))
+        if (key != null) return QtyBase(mapOf(key.encode() to n))
+        // One of its packs, though a bare 1 of it is something else ("1 bag potatoes" is not one potato): what it holds.
+        val one = if (isPack) held?.second ?: packOf(entry) else null
+        return one?.times(n) ?: q
+    }
+
+    /** What one of [entry]'s packs holds: "1 × 2 kg bag", or the six eggs of "1 × box of 6". */
+    private fun packOf(entry: CatalogEntry): QtyBase? {
+        val note = entry.packNote ?: return null
+        val (size, key) =
+            Display.packSize(note)
+                ?: OF_SO_MANY.find(note)?.let { Rational.of(it.groupValues[1].toLong()) to BaseKey.ITEMS } ?: return null
+        return QtyBase(mapOf(key.encode() to size))
     }
 
     /** What one of the containers [p] counts holds, when it says so: how many of [entry]'s packs that is, and the amount. */
@@ -410,6 +422,9 @@ class Merger(
 
         /** A pack about the size of the catalogue's is that pack: a 390 g carton, a 14 oz can, 375 g of pastry for the 320. */
         val NEARLY = Rational.of(9, 10)..Rational.of(12, 10)
+
+        /** "1 × box of 6". */
+        val OF_SO_MANY = Regex("""\bof (\d{1,3})\b""")
 
         /** Catalogue id → the fruit bought for it, and the juice one gives (ml). */
         val JUICE =

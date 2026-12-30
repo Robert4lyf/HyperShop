@@ -41,7 +41,18 @@ class RuleParser(
     /** R8: ends with ':' or is "For the …" or all caps, with no digits and ≤ 40 characters. */
     fun sectionHeader(line: String): String? = sectionHeaderOf(line)
 
-    fun parse(raw: String): ParsedIngredient = Line(raw.take(Tokeniser.MAX_LINE)).parse()
+    fun parse(raw: String): ParsedIngredient {
+        val line = raw.take(Tokeniser.MAX_LINE)
+        // "juice ½ lemon", "zest and juice 1 lemon" (BBC Good Food): "of" goes without saying.
+        val part = PART_OF_SO_MANY.find(line)?.takeIf { it.groupValues[2].lowercase() !in Lexicon.units }
+        return if (part == null) {
+            Line(
+                line,
+            ).parse()
+        } else {
+            Line("${part.groupValues[1]} of ${line.substring(part.groupValues[1].length).trim()}").parse().copy(raw = line)
+        }
+    }
 
     /**
      * "• 2 tbsp soy sauce", "- 3 eggs": a list marker pasted in front of the
@@ -112,7 +123,7 @@ class RuleParser(
                 value += toks[j - 1].value!!
             }
             // "x6": a multiplier, "Eggs - 6": a dash; both belong to the amount.
-            if (from >= 1 && (word(from - 1) == "x" || toks[from - 1].kind == Kind.DASH)) from--
+            if (from >= 1 && (isTimes(from - 1) || toks[from - 1].kind == Kind.DASH)) from--
             // Nothing before it that could be a name, or the number is the first token (a leading amount read already).
             if (from == 0 || (0 until from).none { toks[it].kind == Kind.WORD }) return null
             if (unitAtEnd == QtyUnit.OTHER) flag("an unknown unit")
@@ -163,13 +174,14 @@ class RuleParser(
                 if (word(i) == "a" || word(i) == "an") i++
                 // A length is a size, not a count: "5cm piece of ginger" is one piece (R4.3).
                 if (word(i) in Lexicon.lengths) {
-                    notes += span(qtyStart, i + 1)
-                    i++
+                    i = lengthInInches(i + 1)
+                    notes += span(qtyStart, i)
                     qty = Rational.ONE
                     qtyMax = null
                 } else if (kind(i) == Kind.NUM && word(i + 1) in Lexicon.lengths) {
-                    notes += span(i, i + 2) // "1 2cm piece", "a 3cm piece"
-                    i += 2
+                    val from = i
+                    i = lengthInInches(i + 2)
+                    notes += span(from, i) // "1 2cm piece", "a 3cm piece"
                 } else if (kind(i) == Kind.DASH && word(i + 1) in Lexicon.lengths) {
                     // "1-inch piece ginger": the dash joins the size to its unit; one piece (review C.22).
                     notes += span(qtyStart, i + 2)
@@ -200,7 +212,7 @@ class RuleParser(
                     altQty = bare.first
                     altUnit = bare.second
                     unit = bare.third
-                } else if (word(i) == "x" && kind(i + 1) == Kind.NUM) {
+                } else if (isTimes(i) && kind(i + 1) == Kind.NUM) {
                     // R3.5: 2 x 400g tins; without a container (4 x 150g salmon fillets)
                     // the amount is a count of the named thing, each of the size.
                     val save = i
@@ -216,7 +228,7 @@ class RuleParser(
                         i = save + 1
                         flag("a count times a count")
                     }
-                } else if (word(i) == "x") {
+                } else if (isTimes(i)) {
                     // "4 x chicken thighs": a bare multiplier, not part of the name.
                     i++
                     unit = readUnit()
@@ -362,7 +374,7 @@ class RuleParser(
             if ("optional" in lower || "if desired" in lower || "if you like" in lower) optional = true
             // Several things on one line ("Toppings: cheese, avocado, lettuce"): one of them would be wrong.
             if (toks.any { it.kind == Kind.COLON } && toks.count { it.kind == Kind.COMMA } >= 2) flag("several items on one line")
-            if (name in COLOURS && countsAnother()) flag("several items on one line")
+            if (name in COLOURS && countsAnother() || namesAnother(name, qtyEnd)) flag("several items on one line")
             // A sum is shown as the sum, not as the first amount written.
             val quantityText = if (summed) null else trailingText ?: if (qtyEnd > qtyStart) span(qtyStart, qtyEnd).trim() else null
             return ParsedIngredient(
@@ -387,6 +399,43 @@ class RuleParser(
         val nameWords = HashSet<String>()
 
         // ---- quantity ---------------------------------------------------------------
+
+        /**
+         * "1 onion, 2 carrots and 2 celery sticks", "1 tsp each dried oregano, basil and thyme": another thing to buy after
+         * the first, with an amount of its own or one for "each". Not "2 lemons, 1 juiced", nor "4 eggs, 2 separated".
+         */
+        fun namesAnother(
+            name: String,
+            from: Int,
+        ): Boolean {
+            val first = entryOf(name) ?: return false
+            val each = (from..from + 1).any { word(it) == "each" && kind(it + 1) == Kind.WORD }
+            var depth = 0
+            for (k in from until toks.size) {
+                if (kind(k) == Kind.LPAREN) depth++
+                if (kind(k) == Kind.RPAREN) depth--
+                if (depth != 0 || kind(k) != Kind.COMMA && word(k) != "and" && toks[k].text != "&") continue
+                var at = k + 1
+                if (word(at) == "and") at++
+                if (kind(at) != Kind.NUM && !each) continue
+                while (kind(at) == Kind.NUM) at++
+                at += unitAt(at)?.second ?: 0
+                val words = (at until toks.size).takeWhile { kind(it) == Kind.WORD && word(it) !in AND_WORDS }.mapNotNull { word(it) }
+                val said = words.filter { it !in Lexicon.prep && it !in Lexicon.qualifiers && it != "of" }.joinToString(" ")
+                if (said.isNotEmpty() && entryOf(said)?.let { it.id != first.id } == true) return true
+            }
+            return false
+        }
+
+        /** "x" or "×". */
+        fun isTimes(at: Int): Boolean = word(at) == "x" || toks.getOrNull(at)?.text == "×"
+
+        /** Past the inches said beside a length in centimetres, from [at]: "5cm/2in piece ginger". */
+        fun lengthInInches(at: Int): Int {
+            if (kind(at) != Kind.SLASH || kind(at + 1) != Kind.NUM) return at
+            val unit = if (kind(at + 2) == Kind.DASH) at + 3 else at + 2
+            return if (word(unit) in Lexicon.lengths || word(unit) == "in") unit + 1 else at
+        }
 
         /**
          * "1 red, 1 yellow and 1 green pepper", "1 red, yellow and green pepper": what the first one is comes last. Not
@@ -625,6 +674,14 @@ class RuleParser(
                         end++
                     }
                     val before = joinWords(kept)
+                    // "2 tbsp olive oil or melted butter", "salt and crushed black pepper": two things, not the second.
+                    val joined = kept.last().text.lowercase().takeIf { it in JOINS && entryOf(joinWords(kept.dropLast(1))) != null }
+                    if (joined == "or" && after < end) {
+                        notes += span(toks.indexOf(kept.removeAt(kept.lastIndex)), toks.indexOf(words.last()) + 1)
+                        flag("\"A or B\": one of two")
+                        break
+                    }
+                    if (joined != null && after < end) flag("\"X and Y\": may be two items")
                     val rest = words.subList(after, end).joinToString(" ") { it.text }
                     if (after < end && entryOf(before) == null) {
                         val whole = entryOf("$before $rest") != null
@@ -905,6 +962,14 @@ class RuleParser(
         /** A bullet, or a dash followed by a space, at the start of a pasted line. */
         val LIST_MARKER = Regex("^\\s*(?:[•·▪◦‣⁃*]|[-–—](?=\\s))\\s*")
 
+        /** The part of a fruit, then how many, with no "of" between; and the word after the number. */
+        val PART_OF_SO_MANY =
+            Regex(
+                """^((?:(?:finely|freshly|grated|pared|squeezed|the|juice|zest|rind|and|&) ){0,5}(?:juice|zest|rind)) """ +
+                    """(?:\d+(?:[/.]\d+)?|\d* ?[½⅓⅔¼¾⅛]|half an?|one|two|three|four) +(?:(?:large|small|medium|unwaxed) +)*([a-z]+)""",
+                RegexOption.IGNORE_CASE,
+            )
+
         /** R3.3: leading unit words that mean "one of". */
         val R33 = setOf(QtyUnit.PINCH, QtyUnit.DASH, QtyUnit.BUNCH, QtyUnit.SPRIG, QtyUnit.HEAD)
 
@@ -921,6 +986,7 @@ class RuleParser(
         val HYPHEN_OR = Regex("^([a-z]+)-or ([a-z]+)-([a-z]+)")
 
         val AND_OR = setOf("and", "or")
+        val JOINS = AND_OR + "&"
         val AND_WORDS = AND_OR + "plus"
 
         val SUB_RECIPE = setOf("recipe", "recipes", "batch", "batches", "quantity")

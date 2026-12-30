@@ -573,3 +573,17 @@ own CSV downloads (SR Legacy 2018-04, `food_portion.csv`; FNDDS is the survey fo
 `gramsEach` for things a recipe or a shopper counts by the pack ("1 halloumi", "1 chickpeas" typed in): the pack note's own
 size, for halloumi, tofu, puff and shortcrust pastry, tinned beans, chickpeas, sweetcorn and tuna. Not for things counted
 singly inside their pack (lasagne sheets, anchovies, eggs), nor for tinned tomatoes ("8 whole peeled tomatoes").
+
+## Things that were filed as another (December 2026)
+
+Green chillies, smoked haddock, flaked almonds and cooking apples were synonyms of red chillies, haddock, almonds and
+apples, so a recipe's own word was changed on the list. Scotch bonnets stay with red chillies.
+
+| id | pack | g each | source |
+|---|---|---|---|
+| green_chilli | – | 15 | as `chilli`: no figure found |
+| cooking_apple | – | 240 | Waitrose, loose Bramleys "0.24 kg" (see `apple` above); a cup as for `apple` |
+| smoked_haddock | – | – | sold in 240 g to 360 g packs, as `haddock` |
+| flaked_almonds | 1 × 100 g bag | – | [Tesco Flaked Almonds 100g](https://www.trolley.co.uk/product/tesco-flaked-almonds/FMC086), [Waitrose 100g](https://www.trolley.co.uk/product/waitrose-flaked-almonds/FQU844) |
+| red_wine | 1 × 750 ml bottle | – | [Campo Viejo Rioja 75cl](https://www.trolley.co.uk/product/campo-viejo-rioja-tempranillo-red-wine/QFZ196) |
+| white_wine | 1 × 750 ml bottle | – | [Jacob's Creek Sauvignon Blanc 75cl](https://www.trolley.co.uk/product/jacobs-creek-zesty-fresh-sauvignon-blanc-white-wine-bottle/PKN873) |

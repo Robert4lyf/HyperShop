@@ -163,10 +163,10 @@ object Display {
             val loose = parts - packed.keys
             if (loose.keys.any { it.dimension == Dimension.COUNT && it != BaseKey.ITEMS }) return null
             if (packed.isNotEmpty()) {
-                // A teaspoon on top of a jar of cumin is not a second jar, nor on top of a sachet of yeast a second pack.
-                if (entry.displayPolicy == DisplayPolicy.PRESENCE) return null
                 val whole = packed.values.fold(Rational.ZERO) { a, v -> a + v }
                 val fill = if (loose.isEmpty()) null else fill(loose, entry) ?: return null
+                // A teaspoon on top of a jar of cumin is not a second jar, nor on top of a sachet of yeast a second pack.
+                if (entry.displayPolicy == DisplayPolicy.PRESENCE && (fill == null || fill.packs <= Rational.ONE)) return null
                 val n = wholePacks(whole + (fill?.packs ?: Rational.ZERO), fill?.slack ?: Rational.ZERO)
                 val also = if (fill == null) null else needed(loose, fill, entry, units, hint)
                 val need = also?.let { "${fraction(whole)} ${if (whole > Rational.ONE) pluralOf(unit) else unit} + $it needed" }
@@ -219,6 +219,9 @@ object Display {
         when (key.countUnit) {
             null -> key == BaseKey.ITEMS && oneIsAPack(entry)
             QtyUnit.PACKET -> entry.shoppingUnit.trim().lowercase() == "pack"
+            // A bunch of a herb is what the shop packs.
+            QtyUnit.BUNCH ->
+                entry.shoppingUnit.trim().lowercase().let { it == "bunch" || it == "pack" && entry.isHerb() }
             in COUNTED_CONTAINERS -> entry.shoppingUnit.trim().lowercase() == key.countUnit?.serial
             else -> false
         }
@@ -312,6 +315,8 @@ object Display {
             }
         return Fill(total / base, total, key, slack)
     }
+
+    private fun CatalogEntry.isHerb() = aisle == AisleCode.PRODUCE && displayPolicy == DisplayPolicy.PRESENCE
 
     private fun BaseKey.isMeasure() = this == BaseKey.MASS || this == BaseKey.VOLUME
 
