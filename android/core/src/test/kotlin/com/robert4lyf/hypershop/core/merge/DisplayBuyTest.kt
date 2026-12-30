@@ -1,8 +1,11 @@
 package com.robert4lyf.hypershop.core.merge
 
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
+import com.robert4lyf.hypershop.core.model.BaseKey
 import com.robert4lyf.hypershop.core.model.QtyBase
+import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
+import com.robert4lyf.hypershop.core.model.UnitLocale
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -318,6 +321,102 @@ class DisplayBuyTest {
         val counted = tins.itemByKey("cat:chopped_tomatoes")!!
         assertEquals("2 tins", Display.buy(tins.toBuy(counted.id), entry, UnitsSetting.METRIC, null)?.amount)
         assertEquals(null, Display.buy(tins.toBuy(counted.id), entry, UnitsSetting.METRIC, null)?.container)
+    }
+
+    @Test
+    fun aBracketIsNeverTakenForMoreThanItSays() {
+        // Review of the fix above. The way Claude answers for a word that is no unit of the app's.
+        fun claude(
+            raw: String,
+            name: String,
+            n: Long,
+            grams: Long,
+        ) = com.robert4lyf.hypershop.core.model.ParsedIngredient(
+            raw,
+            name,
+            Rational.of(n),
+            unit = QtyUnit.OTHER,
+            altQuantity = Rational.of(grams),
+            altUnit = QtyUnit.G,
+        )
+        for (p in listOf(
+            claude("8 rashers (200g) smoked bacon", "bacon", 8, 200),
+            claude("4 handfuls rocket (120g)", "rocket", 4, 120),
+            claude("4 sheets lasagne (80g)", "lasagne sheets", 4, 80),
+            // The pack's size, not one sheet's.
+            claude("9 sheets lasagne (250g pack)", "lasagne sheets", 9, 250),
+            claude("8 rashers bacon (1 x 200g pack)", "bacon", 8, 200),
+        )) {
+            val q = merger.bought(p, merger.catalogEntry(p.name), UnitLocale.METRIC)
+            assertEquals(null, q.parts[BaseKey.MASS.encode()], p.raw)
+        }
+
+        fun tins(line: String) = row(line, key = if ("chickpeas" in line) "chickpeas" else "chopped_tomatoes").main.substringBefore(" ")
+        // What is left once drained is less than the tin says; and a total never makes the tins fewer.
+        assertEquals("3", tins("3 tins (240g drained) chickpeas"))
+        assertEquals("3", tins("3 tins (720g) chickpeas"))
+        assertEquals("1", tins("1 x 400g tin chickpeas, drained and rinsed"))
+        assertEquals("3", tins("3 tins chickpeas (240g each, drained)"))
+        assertEquals("3", tins("3 tins chickpeas (drained weight 240g)"))
+        // But the tin's own size still counts beside it, whichever of the two Claude gives.
+        assertEquals("2", tins("1 x 800g tin chickpeas (480g drained)"))
+        assertEquals("2", tins("1 x 700g jar chickpeas (500g drained)"))
+        val big = claude("1 x 800g carton chickpeas (480g drained)", "chickpeas", 1, 480)
+        assertEquals(Rational.of(800), merger.bought(big, cat.byId["chickpeas"], UnitLocale.METRIC).parts[BaseKey.MASS.encode()])
+        // "Each" is each, before the name or after it.
+        assertEquals("4", tins("2 cans (28 oz each) chopped tomatoes"))
+        for (each in listOf("800g each", "each 800g", "800g/28oz each", "2 x 800g", "800g per tin", "800g tins")) {
+            assertEquals("4", tins("2 tins chopped tomatoes ($each)"), each)
+        }
+        assertEquals("2", tins("2 tins chopped tomatoes, plus 800g water"))
+        assertEquals("4 cartons passata", row("2 cartons passata (1 litre each)", key = "passata").main)
+        // The size before a tin is the tin's, wherever in the line it stands.
+        assertEquals("4", tins("about 2 x 800g tins chopped tomatoes"))
+        for (raw in listOf(
+            "Chopped tomatoes, 2 x 800g tins",
+            "For the sauce: 2 x 800g tins tomatoes",
+            "A couple of 800g tins of tomatoes",
+            "2 good quality 800g tins tomatoes",
+            "2 large 800g tins tomatoes",
+        )) {
+            val p = claude(raw, "chopped tomatoes", 2, 800).copy(unit = QtyUnit.TIN)
+            val held = merger.bought(p, cat.byId["chopped_tomatoes"], UnitLocale.METRIC)
+            assertEquals(Rational.of(1600), held.parts[BaseKey.MASS.encode()], raw)
+        }
+        // What is left once drained, whichever side of the bracket says so, or none does.
+        for (three in listOf("drained (240g each)", "drained and rinsed (240g each)", "(240g each)")) {
+            assertEquals("3", tins("3 tins chickpeas, $three"), three)
+        }
+        // Half a pack that weighs 100 g is that, not half of 100 g; and all of what is in the bracket is the pack.
+        val half = claude("½ pack feta (100g)", "feta", 1, 100).copy(quantity = Rational.of(1, 2), unit = QtyUnit.PACKET)
+        val feta = merger.bought(half, merger.catalogEntry("feta"), UnitLocale.METRIC)
+        assertTrue(feta.parts.values.single() in setOf(Rational.of(100), Rational.of(1, 2)), feta.toString())
+        val breasts = claude("1 pack chicken breasts (2 x 150g)", "chicken breasts", 1, 150).copy(unit = QtyUnit.PACKET)
+        val pack = merger.bought(breasts, merger.catalogEntry("chicken breasts"), UnitLocale.METRIC)
+        assertTrue(pack.parts[BaseKey.MASS.encode()] != Rational.of(150), pack.toString())
+        for (none in listOf("2 x 0g tins chopped tomatoes", "2 tins chopped tomatoes (0g each)", "2 tins (0 oz) chopped tomatoes")) {
+            assertEquals("2", tins(none), none)
+        }
+        // A size before what is counted is each one's, whatever that is.
+        val punnet = claude("1 x 250g punnet mushrooms", "mushrooms", 1, 250)
+        val mushrooms = merger.bought(punnet, merger.catalogEntry("mushrooms"), UnitLocale.METRIC)
+        assertEquals(Rational.of(250), mushrooms.parts[BaseKey.MASS.encode()])
+        assertEquals("2", tins("1 tin chopped tomatoes (800g)"))
+        assertEquals("2", tins("2 tins chopped tomatoes (800g)"))
+        // A pack a little bigger than the catalogue's is still one.
+        assertEquals("1 pack", row("375g pack puff pastry", key = "puff_pastry").main.take(6))
+    }
+
+    @Test
+    fun aPackNoteTypedByHandNeverDividesByNought() {
+        assertEquals(Rational.of(1000) to BaseKey.MASS, Display.packSize("1 x 1,000 g bag"))
+        assertEquals(Rational.of(1500) to BaseKey.MASS, Display.packSize("1 x 1,5 kg bag"))
+        assertEquals(Rational.of(1500) to BaseKey.MASS, Display.packSize("1 x 1,500 kg bag"))
+        assertEquals(Rational.of(250) to BaseKey.MASS, Display.packSize("1 x 0,250 kg bag"))
+        assertEquals(Rational.of(2270) to BaseKey.VOLUME, Display.packSize("1 × 4 pint (2.27 l) bottle"))
+        for (none in listOf("1 x 0 g bag", "1 x 0,000 g bag", "a bag", "1 x 99999999999999999999 kg bag")) {
+            assertEquals(null, Display.packSize(none), none)
+        }
     }
 
     @Test

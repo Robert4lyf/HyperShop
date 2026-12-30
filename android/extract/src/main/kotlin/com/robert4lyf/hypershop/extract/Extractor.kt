@@ -10,8 +10,10 @@ import kotlinx.serialization.json.contentOrNull
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
+import org.jsoup.select.NodeFilter
 
 /** Which extractor found the lines (PLAN §3.1, in this order). */
 enum class Method { WPRM, TASTY, JSON_LD, MICRODATA, HEADING, PAGE_TEXT, MANUAL }
@@ -139,7 +141,15 @@ object Extractor {
                 )
             return Extraction(pageTitle, listOf(recipe), null, recipe.method, count = cards) to card
         }
-        if (ld.isNotEmpty()) return Extraction(pageTitle, ld, null, Method.JSON_LD, count = ld.distinctBy { it.lines }.size) to doc
+        if (ld.isNotEmpty()) {
+            return Extraction(
+                pageTitle, ld, null, Method.JSON_LD,
+                count =
+                    ld.distinctBy {
+                        it.title?.lowercase() ?: it.lines
+                    }.distinctBy { it.lines }.size,
+            ) to doc
+        }
         microdata(doc)?.let { (recipe, scope) ->
             return Extraction(pageTitle, listOf(recipe.copy(title = recipe.title ?: pageTitle)), null, Method.MICRODATA) to scope
         }
@@ -280,14 +290,23 @@ object Extractor {
     private fun itemLine(li: Element): String? {
         val own = StringBuilder()
         var inner = false
-        for (n in li.childNodes()) {
-            when {
-                n is TextNode -> own.append(n.text())
-                n is Element && (n.tagName() in LISTS || n.selectFirst("li") != null) -> inner = true
-                n is Element -> own.append(if (n.isBlock) " ${n.text()} " else n.text())
+
+        fun walk(e: Element) {
+            for (n in e.childNodes()) {
+                when {
+                    n is TextNode -> own.append(n.wholeText)
+                    n is Element && n.tagName() in LISTS -> inner = true
+                    n is Element && (n.isBlock || n.tagName() == "br") -> {
+                        own.append(' ')
+                        walk(n)
+                        own.append(' ')
+                    }
+                    n is Element -> walk(n)
+                }
             }
         }
-        val t = clean(if (inner) own.toString() else li.text()).replace(TICK_BOX, "")
+        walk(li)
+        val t = clean(own.toString()).replace(TICK_BOX, "")
         return when {
             t.isEmpty() -> null
             inner && t.none { it.isDigit() } -> "${t.trimEnd(':')}:"
@@ -407,39 +426,51 @@ object Extractor {
             is JsonObject -> yieldText(e)?.let { servingsIn(it) }
         }
 
+    /** Cleaned and cut short first: the patterns below are for a phrase, and take their time over a page of spaces. */
     private fun yieldText(e: JsonElement): String? =
         when (e) {
             is JsonPrimitive -> e.contentOrNull
             is JsonObject -> str(e["value"])?.let { v -> listOfNotNull(v, str(e["unitText"])).joinToString(" ") }
             else -> null
-        }
+        }?.let { clean(it.take(MAX_LINE)).take(MAX_YIELD) }
 
     private fun servingsIn(s: String): Int? {
-        val t = clean(s).lowercase()
+        val t = clean(s.take(MAX_LINE)).take(MAX_YIELD).lowercase()
+        // "8 servings (1 cup each)", "makes 1 loaf, serves 10": whichever is said first.
+        val said = listOfNotNull(SERVES_NUMBER.find(t), NUMBER_SERVED.find(t)).minByOrNull { it.range.first }
+        val dozens = DOZENS.find(t)?.groupValues?.get(1)?.toIntOrNull()?.let { it * 12 }
         val n =
             bareNumber(t)
-                ?: SERVES_NUMBER.find(t)?.groupValues?.get(1)?.toIntOrNull()
-                ?: NUMBER_SERVED.find(t)?.groupValues?.get(1)?.toIntOrNull()
+                ?: said?.groupValues?.get(1)?.toIntOrNull()
+                ?: dozens
                 // "12 muffins", "1 cake (12 slices)": pieces, one or so each. Not "2 loaves", nor "2 cups".
                 ?: PIECES.findAll(t).firstOrNull { it.groupValues[2] !in NOT_PIECES }?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 1 }
         return n?.takeIf { it in 1..100 }
     }
 
-    /** "4", "4-6", "about 4", "Yield: 4", "4 (8 tacos)": the number and nothing it counts. */
+    /** "4", "4.0", "4-6", "about 4", "Yield: 4", "4 (8 tacos)": the number and nothing it counts. */
     private fun bareNumber(s: String): Int? = BARE_NUMBER.find(s.trim().lowercase())?.groupValues?.get(1)?.toIntOrNull()
 
-    private const val NUMBER = """(?<![\d.,/×x])(\d{1,4})(?![\d/×x]|[.,]\d)"""
+    private const val MAX_YIELD = 100
+    private const val NUMBER = """(?<![\d.,/×x-])(\d{1,4})(?![\d/×x]|[.,]\d|-[a-z]|\s?(?:g|kg|ml|cm|oz|inch)\b)"""
+    private const val NUMBER_WHOLE = """(\d{1,4})(?:\.0*)?(?![\d/×x]|[.,]\d)"""
     private const val TO_NUMBER = """(?:\s*(?:-|–|—|to|or|/)\s*\d+)?"""
+    private const val ABOUT = """(?:(?:about|approx\.?|approximately|around|up to|at least|circa|ca\.?|~) ?)?"""
+
+    /** "8 6-ounce servings", "16 (2-inch) squares": the size of one, between the number and what it counts. */
+    private const val OF_A_SIZE = """(?:\([^)]*\) ?|\d+(?:\.\d+)?[- ]?(?:inch|in|cm|ounces?|oz|g|ml|cups?)\.? )?"""
     private const val EATERS =
         """(?:serv|feed|people|persons?|personnes?|person[ae]|portion|porzion|porci|racion|convive|guest|diner|adult|pax)"""
     private val BARE_NUMBER =
-        Regex(
-            """^(?:(?:recipe )?yields?|makes|quantity)?\s*:?\s*(?:about|approx\.?|approximately|around|~)?\s*""" +
-                """$NUMBER$TO_NUMBER\s*(?:$|[(;])""",
-        )
-    private val SERVES_NUMBER = Regex("""\b$EATERS[a-z]*\b[^\d]{0,16}$NUMBER""")
-    private val NUMBER_SERVED = Regex("""$NUMBER$TO_NUMBER\+?\s*(?:[a-z-]+\s+){0,2}$EATERS""")
-    private val PIECES = Regex("""$NUMBER$TO_NUMBER\+?\s+(?:[a-z-]+\s+){0,2}?([a-z]+s)\b""")
+        Regex("""^(?:(?:recipe )?yields?|makes|quantity)? ?:? ?$ABOUT$NUMBER_WHOLE$TO_NUMBER ?(?:\([^)]*\)?)?;?$""")
+    private val SERVES_NUMBER = Regex("""\b$EATERS[a-z]*\b ?[:=–—-]? ?(?:a (?:family|crowd|party) of )?$ABOUT$NUMBER""")
+    private const val NOT_SERVING_N = """(?!(?:serv(?:es?|ings?)|feed[a-z]*)\b ?:? ?$ABOUT\d)"""
+
+    /** "4 main course servings"; not "1 cake to serve 8" or "2 pizzas serving 4", where the number served comes after. */
+    private val NUMBER_SERVED =
+        Regex("""$NUMBER$TO_NUMBER\+? ?$OF_A_SIZE(?:$EATERS|(?:[a-z-]+ ){1,2}$NOT_SERVING_N$EATERS)""")
+    private val DOZENS = Regex("""$NUMBER$TO_NUMBER dozen\b""")
+    private val PIECES = Regex("""$NUMBER$TO_NUMBER\+? $OF_A_SIZE(?:[a-z-]+ ){0,2}?([a-z]+s)\b""")
 
     /** Plurals that aren't a piece each: whole bakes to cut up, containers, and measures. */
     private val NOT_PIECES =
@@ -574,7 +605,7 @@ object Extractor {
         val at =
             all.indexOfFirst { el ->
                 el.tagName() in HEADED &&
-                    (if (levelOf(el) != null) el.text() else el.ownText()).trim().lowercase().let {
+                    (if (levelOf(el) != null) startOf(el) else el.ownText().trim()).lowercase().let {
                         it.startsWith("ingredients") && it.length <= 40
                     }
             }
@@ -582,6 +613,7 @@ object Extractor {
         val level = levelOf(all[at])
         val lines = ArrayList<String>()
         var part: String? = null
+        var beside: Element? = null // The list before, with nothing said since: this may be its second column.
         var i = at + all[at].allElements.size
         var looked = 0
         while (i < all.size && lines.size < MAX_LINES && looked++ < MAX_LOOKED) {
@@ -593,50 +625,122 @@ object Extractor {
             }
             if (tag in LISTS) {
                 val list = el.select("li").mapNotNull { itemLine(it) }
-                // The first is the ingredients whatever they look like; one after it has to look like more of them.
-                if (list.isNotEmpty() && (lines.isEmpty() || looksLikeIngredients(list, part))) {
+                if (list.isNotEmpty()) {
+                    // The first is the ingredients whatever they look like; one after it has to look like more of them.
+                    if (lines.isNotEmpty() && !looksLikeIngredients(el, list, part, beside)) break
                     part?.let { lines += "$it:" }
                     lines += list
-                } else if (list.isNotEmpty()) {
-                    break
+                    beside = el
                 }
                 part = null
                 i += el.allElements.size
                 continue
             }
-            if (tag in HEADED || tag == "div" || tag == "span") {
-                val t = if (tag in HEADED) clean(el.text()).trimEnd(':').trim() else clean(el.ownText()).trimEnd(':').trim()
-                val lower = t.lowercase()
-                if (lower.length <= MAX_HEADING && END_OF_INGREDIENTS.matches(lower)) break
-                if (METHOD_FROM_HERE.containsMatchIn(lower)) break
+            val own = levelOf(el)
+            val said = if (tag in HEADED) startOf(el) else clean(el.ownText().take(MAX_LINE))
+            val t = said.takeIf { it.length <= MAX_HEADING }.orEmpty().trimEnd(':').trim()
+            val lower = t.lowercase()
+            val method = METHOD.matches(lower)
+            if (method && (lines.isNotEmpty() || !onTheWay(el, lower))) break
+            if (said.isNotEmpty()) beside = null
+            if (tag in HEADED) {
+                // Before any list these are a line about the recipe ("Preparation: 10 mins", "Notes"), after one its end.
+                if (lines.isNotEmpty() && METHOD_FROM_HERE.containsMatchIn(said.lowercase())) break
+                if ((lines.isNotEmpty() || own != null) && AFTER_INGREDIENTS.containsMatchIn(lower)) break
                 val forPart = namesAPart(lower)
-                val own = levelOf(el)
                 // Under a heading only in bold, the page's own sections are the big ones.
                 if (own != null && own <= (level ?: BIG_HEADING) && !forPart) break
-                val names = own != null || forPart || clean(el.text()).endsWith(":")
-                if (t.isNotEmpty() && t.length <= MAX_HEADING && tag in HEADED && names) part = t
+                if (t.isNotEmpty() && !method && (own != null || forPart || said.endsWith(":"))) part = t
             }
             i++
         }
         return recipe(lines, Method.HEADING)
     }
 
+    /** The first words of [el], without reading all of it. */
+    private fun startOf(el: Element): String {
+        val sb = StringBuilder()
+        el.filter { node, _ ->
+            if (node is TextNode) {
+                sb.append(node.wholeText.take(MAX_LINE))
+            } else if (node.nodeName() == "br") {
+                sb.append(' ')
+            }
+            if (sb.length > MAX_LINE) NodeFilter.FilterResult.STOP else NodeFilter.FilterResult.CONTINUE
+        }
+        return clean(sb.toString())
+    }
+
+    /** The method's name before any ingredient: a link to it ("Jump to the method"), or "**Preparation:** 10 mins". */
+    private fun onTheWay(
+        el: Element,
+        lower: String,
+    ): Boolean = el.tagName() == "a" || el.selectFirst("a") != null || lower == "preparation" && !isALine(el)
+
+    /** Whether [el] has its line to itself: a block, or bold or linked words with nothing before or after them on theirs. */
+    private fun isALine(el: Element): Boolean {
+        var at = el
+        while (!at.isBlock) {
+            if (!atTheEdge(at) { it.previousSibling() } || !atTheEdge(at) { it.nextSibling() }) return false
+            at = at.parent() ?: return true
+        }
+        return true
+    }
+
+    private fun atTheEdge(
+        el: Element,
+        step: (Node) -> Node?,
+    ): Boolean {
+        var n = step(el)
+        while (n != null) {
+            if (n is TextNode && !n.isBlank) return false
+            if (n is Element && (n.isBlock || n.tagName() == "br")) return true
+            if (n is Element && n.hasText()) return false
+            n = step(n)
+        }
+        return true
+    }
+
     private fun levelOf(el: Element): Int? =
         el.tagName().takeIf { it.length == 2 && it[0] == 'h' && it[1] in '1'..'6' }?.let { it[1] - '0' }
 
-    /** Another list under the ingredients: named for a part of the recipe, or mostly amounts. Not links to other recipes. */
+    /**
+     * Another list under the ingredients: mostly amounts, named for a [part] of the recipe, or straight after the one before
+     * ([beside], null when something is said between them) and either laid out as it is or with an amount in it: a second
+     * column, not tags or buttons. Not steps, which are numbered, nor links to other recipes.
+     */
     private fun looksLikeIngredients(
+        el: Element,
         list: List<String>,
         part: String?,
+        beside: Element?,
     ): Boolean {
-        val amounts = list.count { l -> l.firstOrNull()?.let { it.isDigit() || it in "½⅓⅔¼¾⅛⅜⅝⅞" } == true }
-        return amounts * 2 >= list.size || part?.lowercase()?.let { namesAPart(it) } == true
+        val named = part?.lowercase()?.let { namesAPart(it) } == true
+        // The whole line is the link: not "2 <a>onions</a>".
+        val links = el.select("li").count { li -> li.selectFirst("a")?.let { it.text().length * 10 >= li.text().length * 9 } == true }
+        if (links * 2 >= list.size && !named) return false
+        val amounts = list.count { (it.first().isDigit() || it.first() in "½⅓⅔¼¾⅛⅜⅝⅞") && !NO_AMOUNT.containsMatchIn(it) }
+        if (amounts * 2 >= list.size) return true
+        if (list.all { NO_AMOUNT.containsMatchIn(it) }) return false
+        if (el.tagName() == "ol" || part?.lowercase()?.let { NOT_A_PART.containsMatchIn(it) } == true) return false
+        return named || beside != null && (amounts > 0 || laidOutAs(el) == laidOutAs(beside))
     }
 
+    private fun laidOutAs(el: Element) = listOf(el.tagName(), el.className(), el.parent()?.tagName(), el.parent()?.className())
+
+    /** "10 mins prep", "200 kcal", "5 stars": a number, but nothing to buy. */
+    private val NO_AMOUNT =
+        Regex("""^[\d.,½¼¾ -]+(?:mins?|minutes?|hours?|hrs?|k?cal|calories|kj|stars?(?! anise)|%)(?![a-z])""", RegexOption.IGNORE_CASE)
+
     /** "for the icing", "to serve", "sauce chasseur", "garnish": a part of this recipe, not the next thing on the page. */
-    private fun namesAPart(heading: String): Boolean =
-        heading.length <= MAX_HEADING &&
-            (FOR_A_PART.containsMatchIn(heading) || (heading.count { it == ' ' } < 4 && PART.containsMatchIn(heading)))
+    private fun namesAPart(heading: String): Boolean {
+        // "For the sauce (see note 2)"
+        val h = heading.replace(IN_BRACKETS, "").trim()
+        return h.length in 1..MAX_HEADING && !NOT_A_PART.containsMatchIn(h) &&
+            (FOR_A_PART.containsMatchIn(h) || (h.count { it == ' ' } < 4 && PART.containsMatchIn(h)))
+    }
+
+    private val IN_BRACKETS = Regex("""\([^)]*\)""")
 
     private val FOR_A_PART = Regex("""^for (?!more\b|\d)|^to (?:serve|garnish|finish|decorate|top|assemble)\b""")
     private val PART =
@@ -645,27 +749,41 @@ object Extractor {
                 """pastry|dough|batter|base|crumble|syrup|salsa|optional|extras)\b""",
         )
 
-    /** "Method: mix the flour…" in one paragraph. */
-    private val METHOD_FROM_HERE = Regex("""^(?:method|directions?|instructions?|preparation)\s*:""")
+    /** "Make the dough", "More sauce recipes", "Which sauce goes best?", "Pizza dough tips". */
+    private val NOT_A_PART =
+        Regex(
+            """^(?:mak|prepar|mix|cook|bak|assembl|roll|knead|shap|stor|freez|serv)(?:e|es|ing|ling|ping)?\b|^(?:more|other|which|what|""" +
+                """why|how|when|can|about|nutrition|you may|you might|related|similar)\b|\b(?:recipes?|tips?|notes?|ideas|""" +
+                """substitut\w*|storage|faqs?|step \d+)\b|\?$""",
+        )
 
     private const val MAX_LOOKED = 600
     private const val MAX_HEADING = 60
     private const val BIG_HEADING = 3
     private val LISTS = setOf("ul", "ol")
     private val HEADED = setOf("h1", "h2", "h3", "h4", "h5", "h6", "strong", "b", "p")
-    private val ASIDE = setOf("nav", "aside", "footer", "form", "script", "style", "noscript")
+    private val ASIDE = setOf("nav", "aside", "footer", "script", "style", "noscript")
 
-    /** A heading, or a line of its own in bold, that the ingredients end at. */
-    private val END_OF_INGREDIENTS =
+    /** A heading, or a line of its own, that the method starts at. */
+    private val METHOD =
         Regex(
-            """(?:the |cooking )?(?:method|directions?|instructions?|preparation|steps?|process|""" +
-                """equipment|notes?|tips?|nutrition(?:al)?)""" +
-                """(?: (?:notes?|tips?|information|facts|steps?|instructions?|method))?|(?:recipe|cook'?s) (?:notes?|tips?|steps?)|""" +
+            """(?:the |cooking )?(?:method|directions?|instructions?|preparation|steps?|process)(?: steps?| instructions?)?|""" +
                 """how to (?:make|cook|prepare)\b.*|step[- ]by[- ]step\b.*""",
         )
 
+    /** "Method: mix the flour…" in one paragraph, however long. */
+    private val METHOD_FROM_HERE = Regex("""^(?:method|directions?|instructions?|preparation) ?:""")
+
+    /** What else the ingredients end at: the notes, the nutrition. */
+    private val AFTER_INGREDIENTS =
+        Regex(
+            """^nutrition|^(?:the |recipe |cook'?s )?(?:equipment|notes?|tips?)""" +
+                """(?: (?:notes?|tips?))?$""",
+        )
+
     private fun pageText(doc: Document): String? {
-        doc.select("script, style, noscript, nav, footer, header, aside, form").remove()
+        // Not forms: a page can wrap its ingredients in one, to tick them off or change the servings.
+        doc.select("script, style, noscript, nav, footer, header, aside").remove()
         val blocks = doc.body()?.select("h1, h2, h3, h4, p, li")?.map { it.text().trim() }?.filter { it.isNotEmpty() }.orEmpty()
         val text = blocks.distinct().joinToString("\n")
         return text.take(MAX_PAGE_TEXT).ifBlank { null }
@@ -675,7 +793,11 @@ object Extractor {
         lines: List<String>,
         method: Method,
     ): ExtractedRecipe? =
-        lines.filter { it.isNotEmpty() }.take(MAX_LINES).takeIf { ls -> ls.any { !it.endsWith(":") } }?.let {
+        // A card's own title is no part of the recipe.
+        lines.filter { it.isNotEmpty() }.dropWhile { it.equals("Ingredients:", ignoreCase = true) }.take(MAX_LINES).takeIf {
+                ls ->
+            ls.any { !it.endsWith(":") }
+        }?.let {
             ExtractedRecipe(null, null, it, method)
         }
 

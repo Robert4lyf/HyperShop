@@ -10,6 +10,7 @@ import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
+import com.robert4lyf.hypershop.core.parse.CountedLine
 import com.robert4lyf.hypershop.core.parse.Normaliser
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -155,7 +156,8 @@ class Merger(
                 !liquid.isZero -> Rational.of(ceil((liquid * scale).toDouble() / yieldMl - SLACK).toLong().coerceAtLeast(1)) / scale
                 !whole.isZero -> return p // already counted as fruit: "juice of 2 lemons"
                 q.isPresence && !p.name.endsWith("juice") -> return p // "lemon wedges, to serve"
-                else -> Rational.ONE
+                // "1 squeeze of lemon juice", "lemon juice": one, for however many.
+                else -> Rational.ONE / scale
             }
         val part = if (p.name.endsWith("juice")) "juice" else p.name.substringAfter(' ', "").ifEmpty { "it" }
         val amount = p.quantity?.let { q -> listOfNotNull(p.quantityMax?.let { "$q-$it" } ?: "$q", p.unit?.serial).joinToString(" ") }
@@ -224,13 +226,13 @@ class Merger(
     ): QtyBase {
         val q = p.shopBase(locale)
         val n = p.quantityMax ?: p.quantity
-        if (entry == null || n == null || p.unit !in HOLDERS) return q
-        val said = p.raw.lowercase()
-        val held = held(p, n, entry, said, locale)
+        if (entry == null || n == null || n <= Rational.ZERO || p.unit !in HOLDERS) return q
+        val line = CountedLine.of(p.raw)
+        val held = held(p, n, entry, line, locale)
         if (held != null && held.first !in NEARLY) return held.second.times(n)
         if (p.unit != QtyUnit.OTHER) return q
         val own = entry.shoppingUnit.trim().lowercase()
-        val isPack = held != null || own in Display.CONTAINERS && Regex("\\b${own}s?\\b").containsMatchIn(said)
+        val isPack = held != null || own in Display.CONTAINERS && line.counts(own)
         val key =
             when {
                 !isPack -> null
@@ -245,12 +247,16 @@ class Merger(
         p: ParsedIngredient,
         n: Rational,
         entry: CatalogEntry,
-        said: String,
+        line: CountedLine,
         locale: UnitLocale,
     ): Pair<Rational, QtyBase>? {
         val (pack, key) = entry.packNote?.let(Display::packSize) ?: return null
-        val size = p.altUnit?.takeIf { it in SIZES }?.let { QtyBase.of(p.altQuantity, it, locale) } ?: return null
-        val (from, amount) = size.parts.entries.singleOrNull()?.let { BaseKey.decode(it.key) to it.value } ?: return null
+        // A word that is no unit of the app's may be no container either: "8 rashers (200g) bacon" is 200 g of it, not 8 times.
+        val ofEach = line.sized != null || line.sizes.any { it.each }
+        if (p.unit == QtyUnit.OTHER && !ofEach && !line.countsContainers) return null
+        val size = sizeOf(p, line, locale) ?: return null
+        val a = QtyBase.of(size.amount, size.unit, locale)
+        val (from, amount) = a.parts.entries.singleOrNull()?.let { BaseKey.decode(it.key) to it.value } ?: return null
         val inPack =
             when {
                 from == key -> amount
@@ -258,10 +264,51 @@ class Merger(
                 key == BaseKey.MASS -> amount * entry.gramsPerCup / Rational.of(240)
                 else -> amount * Rational.of(240) / entry.gramsPerCup
             } / pack
-        // "2 x 400g tins" says what each holds; "2 tins (800g)" may be what both do: whichever is nearer the pack.
-        val perOne = n <= Rational.ONE || SIZE_FIRST.containsMatchIn(said)
-        val each = if (perOne) inPack else listOf(inPack, inPack / n).minBy { abs(ln(it.toDouble())) }
-        return each to size.times(each / inPack)
+        val ofTheContainer = size === line.sized || size.container || size.of != null
+        val perOne = n == Rational.ONE || size === line.sized || size.container || size.each
+        // Where the line leaves it open, whichever is nearer the pack.
+        val can =
+            when {
+                // "1 pack chicken breasts (2 x 150g)" is all of it; "2 tins (2 x 400g)" says the two again.
+                size.of != null -> listOfNotNull(inPack.takeIf { size.of == n }, inPack * size.of, inPack * size.of / n)
+                // "2 x 400g tins" says what each holds; "2 tins (800g)" and "½ pack (100g)" may be what all of it does.
+                else -> listOfNotNull(inPack, (inPack / n).takeUnless { perOne })
+            }
+        val one = can.minBy { abs(ln(it.toDouble())) }
+        val tins = p.unit == QtyUnit.TIN && Display.containerIn(entry.packNote) == "tin"
+        // "3 tins (720g)", "3 tins, drained (240g each)": what is in them, not what a tin holds. Two tins would hold it, but
+        // three is what the recipe says.
+        if (one < NEARLY.start && !ofTheContainer && (tins || line.saysDrained)) return null
+        return one to a.times(one / inPack)
+    }
+
+    /** The size to count [p]'s containers by: the one the parser took for the amount beside, or the line's first. */
+    private fun sizeOf(
+        p: ParsedIngredient,
+        line: CountedLine,
+        locale: UnitLocale,
+    ): CountedLine.Size? {
+        fun qty(s: CountedLine.Size) = QtyBase.of(s.amount, s.unit, locale)
+        val each = line.sizes.any { it.each }
+        val unit = p.altUnit?.takeIf { it in CountedLine.UNITS }
+        val amount = p.altQuantity
+        val alt =
+            if (unit == null || amount == null) {
+                null
+            } else {
+                CountedLine.Size(
+                    amount,
+                    unit,
+                    each,
+                    container = false,
+                    of = null,
+                    drained = false,
+                )
+            }
+        val said = line.sizes.filterNot { qty(it).isPresence }
+        val same = alt?.let { a -> said.firstOrNull { qty(it) == qty(a) } }
+        // "3 tins (240g drained)" is less than a tin says it holds, so nothing to count tins by.
+        return listOfNotNull(same ?: alt?.takeUnless { qty(it).isPresence }).plus(said).firstOrNull { !it.drained }
     }
 
     /** What a recipe's lines take of each of the catalogue's ingredients, as they would be bought: for [GoesWell]. */
@@ -359,20 +406,8 @@ class Merger(
         /** Units that are a container of something, or may be ("a bottle"). */
         val HOLDERS = setOf(QtyUnit.TIN, QtyUnit.JAR, QtyUnit.PACKET, QtyUnit.OTHER)
 
-        /** What a container's size is said in: not spoons or cups, which say what it gives. */
-        val SIZES =
-            setOf(QtyUnit.G, QtyUnit.KG, QtyUnit.OZ, QtyUnit.LB, QtyUnit.ML, QtyUnit.L, QtyUnit.FL_OZ, QtyUnit.PINT, QtyUnit.QUART)
-
-        /** A size before its container ("2 x 800g tins", "2 (14 oz) cans"): what each one holds. */
-        val SIZE_FIRST =
-            Regex(
-                """\d\s*-?(?:g|kg|ml|l|oz|lb|grams?|ounces?|fl\.? oz|pints?|lit(?:re|er)s?)\b\.?\)?[\s-]*(?:sized? )?""" +
-                    """(?:tins?|cans?|jars?|packs?|packets?|sachets?|bottles?|cartons?|pots?|tubs?|blocks?|sheets?|bags?|box|""" +
-                    """boxes|tubes?|pouch|pouches)\b""",
-            )
-
-        /** A pack within a tenth of the catalogue's is that pack: a 390 g carton, a 14 oz can. */
-        val NEARLY = Rational.of(9, 10)..Rational.of(11, 10)
+        /** A pack about the size of the catalogue's is that pack: a 390 g carton, a 14 oz can, 375 g of pastry for the 320. */
+        val NEARLY = Rational.of(9, 10)..Rational.of(12, 10)
 
         /** Catalogue id → the fruit bought for it, and the juice one gives (ml). */
         val JUICE =

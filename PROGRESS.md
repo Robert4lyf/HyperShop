@@ -1190,3 +1190,25 @@ Five reviewers, each given one part to break: `:core`, `:data`, the app's screen
   - Watch: "Undo <item>" shows and works only while the item is still ticked. It could mark an unticked item as bought.
   - Check: `ExtractorTest`, `SafeFetcherTest` (`:extract`), `JuiceAsFruitTest` (`:core`), `RecipeServingsTest` (`:data`),
     `ReviewLeavingTest` (`:app`)
+- [x] [hunt-6] What a second review found in the fixes themselves.
+  - "8 servings (1 cup each)" was read as serving 1, and "1 cake to serve 8" must not be; a yield full of spaces could keep an
+    import busy for good.
+  - A "Usually sold as" of "1,000 g" was read as nothing, divided by, and locked the app at start-up. It is a kilo; and a
+    line that can't be counted again is left as it was.
+  - "8 rashers (200g) bacon" as Claude reads it was 1.6 kg, and "3 tins (240g drained)" two tins. What a line counts and the
+    sizes it says are now read together (`CountedLine`): a size is of each only when it stands before what is counted, says
+    "each", or what is counted is a container. Two tins of drained beans stay two, whatever the bracket weighs. "(800g each)"
+    and "(2 x 150g)" after the name are read, and a pack up to a fifth bigger than the usual one is still one. Compared with
+    the build before over 6,000 made-up lines: the differences read through were all for the better.
+  - An ingredient typed on the review that is always at home went "At home" when the review was opened again.
+  - Under "Ingredients", steps ("Make the dough"), nutrition, tags, buttons and links are not more of them; a second column, a
+    list in a form and one after "Preparation: 10 mins" are. Tried on the saved pages with their recipe data taken out: every
+    line of the five that have the heading. A Tasty card's own title is not a section called "Ingredients".
+  - "1 x 400g/14oz tin" and "1 x 75cl bottle" are read; "1 orange, cut into 8 wedges" is not flagged; "6 sheets filo (about
+    270g)" doubles both, and "4 x 115g/4oz chicken breasts" only the four; "a dash of lime juice" is one lime for however many; a pint typed on the item sheet is 568 ml.
+  - A backup of a second store without a row of its own keeps its order. An amount corrected by hand is not counted afresh.
+    Turning the phone doesn't save half-typed cooking notes.
+  - Tests: WorkManager's executor goes through the test database's gate too (KNOWN_ISSUES 49), which had failed a full run.
+  - Check: `ExtractorTest` (`:extract`), `DisplayBuyTest`, `JuiceAsFruitTest`, `RuleParserTest`, `LineScalerTest`,
+    `QuantityInputTest` (`:core`), `WatchAndRekeyTest` (`:data`), `ReviewLeavingTest`, `CookingNotesTurnTest`,
+    `BackupManagerTest` (`:app`)

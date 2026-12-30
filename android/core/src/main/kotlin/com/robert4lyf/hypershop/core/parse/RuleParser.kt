@@ -205,11 +205,10 @@ class RuleParser(
                     // the amount is a count of the named thing, each of the size.
                     val save = i
                     i++
-                    val size = readNumber()
-                    val sizeUnit = readUnit()
-                    if (size != null && sizeUnit != null) {
-                        altQty = size
-                        altUnit = sizeUnit
+                    val size = readSize()
+                    if (size != null) {
+                        altQty = size.first
+                        altUnit = size.second
                         unit = readUnit()
                         if (unit == null) sizedCount = true
                     } else {
@@ -363,8 +362,7 @@ class RuleParser(
             if ("optional" in lower || "if desired" in lower || "if you like" in lower) optional = true
             // Several things on one line ("Toppings: cheese, avocado, lettuce"): one of them would be wrong.
             if (toks.any { it.kind == Kind.COLON } && toks.count { it.kind == Kind.COMMA } >= 2) flag("several items on one line")
-            // "1 red, 1 yellow and 1 green pepper": what the first one is comes last.
-            if (name in COLOURS && toks.drop(i).any { it.kind == Kind.NUM }) flag("several items on one line")
+            if (name in COLOURS && countsAnother()) flag("several items on one line")
             // A sum is shown as the sum, not as the first amount written.
             val quantityText = if (summed) null else trailingText ?: if (qtyEnd > qtyStart) span(qtyStart, qtyEnd).trim() else null
             return ParsedIngredient(
@@ -390,6 +388,16 @@ class RuleParser(
 
         // ---- quantity ---------------------------------------------------------------
 
+        /**
+         * "1 red, 1 yellow and 1 green pepper", "1 red, yellow and green pepper": what the first one is comes last. Not
+         * "1 orange, cut into 8 wedges", nor "1 orange, white pith removed".
+         */
+        fun countsAnother(): Boolean {
+            val colours = toks.indices.filter { word(it) in COLOURS }
+            return toks.indices.any { kind(it) == Kind.NUM && (kind(it - 1) == Kind.COMMA || word(it - 1) in AND_WORDS) } ||
+                colours.drop(1).any { kind(it + 1) == Kind.COMMA || word(it + 1) in AND_WORDS }
+        }
+
         /** Skips "about"/"approx."/"around" before the amount into the note; returns where the amount starts. */
         fun skipLeadingQualifier(): Int {
             if (word(i) !in LEADING_QUALIFIERS) return i
@@ -402,15 +410,31 @@ class RuleParser(
         /** "400g tins", "14-ounce can": a size and its unit, then a container. Null (cursor kept) otherwise. */
         fun readBareSize(): Triple<Rational, QtyUnit, QtyUnit>? {
             val save = i
-            val size = readNumber()
-            if (kind(i) == Kind.DASH) i++
-            val sizeUnit = readUnit()
-            val container = if (sizeUnit != null && sizeUnit.dimension != Dimension.COUNT) readUnit() else null
-            if (size != null && sizeUnit != null && container != null && container in Lexicon.containers) {
-                return Triple(size, sizeUnit, container)
-            }
+            val size = readSize()?.takeIf { it.second.dimension != Dimension.COUNT }
+            val container = if (size != null) readUnit() else null
+            if (size != null && container != null && container in Lexicon.containers) return Triple(size.first, size.second, container)
             i = save
             return null
+        }
+
+        /** "400g", "14-ounce", "75cl", and "400g/14oz" as its first; null (and the cursor anywhere) when there is no size. */
+        fun readSize(): Pair<Rational, QtyUnit>? {
+            val size = readNumber() ?: return null
+            if (kind(i) == Kind.DASH) i++
+            val part = Lexicon.metricParts[word(i)]
+            if (part != null) i++
+            val unit = if (part != null) QtyUnit.ML else readUnit() ?: return null
+            if (kind(i) == Kind.SLASH && kind(i + 1) == Kind.NUM) {
+                val save = i
+                i++
+                // "500g/1lb 2oz pack"
+                while (kind(i) == Kind.NUM && readNumber() != null) {
+                    if (readUnit()?.dimension == unit.dimension) continue
+                    i = save
+                    break
+                }
+            }
+            return (if (part != null) size * part else size) to unit
         }
 
         fun readNumber(): Rational? {
@@ -897,6 +921,7 @@ class RuleParser(
         val HYPHEN_OR = Regex("^([a-z]+)-or ([a-z]+)-([a-z]+)")
 
         val AND_OR = setOf("and", "or")
+        val AND_WORDS = AND_OR + "plus"
 
         val SUB_RECIPE = setOf("recipe", "recipes", "batch", "batches", "quantity")
 

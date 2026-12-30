@@ -81,8 +81,13 @@ class BackupManagerTest {
             assertTrue(m.restore((read as Inspection.Ok).file) is RestoreOutcome.Restored)
             assertEquals(true, c.settings.claudeAlways.first())
             assertEquals(2L, c.settings.activeStore.first())
+            // Arranged before it had a row of its own, as older versions let it be: it gets one, and keeps its order.
+            val old = read.file.data.copy(stores = read.file.data.stores.filter { it.id == 1L })
+            assertTrue(m.restore((m.inspectText(m.jsonOf(read.file.copy(data = old))) as Inspection.Ok).file) is RestoreOutcome.Restored)
+            assertEquals(listOf(1L, 2L), c.repository.storeProfiles().map { it.id })
+            assertEquals(listOf(2L), c.db.dao().shelfRanks().map { it.storeId }.distinct())
             // A file with no second store: the phone does not go on walking one that isn't there.
-            val first = read.file.copy(data = read.file.data.copy(stores = read.file.data.stores.filter { it.id == 1L }))
+            val first = read.file.copy(data = old.copy(shelfRanks = emptyList(), storePacks = emptyList()))
             assertTrue(m.restore((m.inspectText(m.jsonOf(first)) as Inspection.Ok).file) is RestoreOutcome.Restored)
             assertEquals(1L, c.settings.activeStore.first())
         }

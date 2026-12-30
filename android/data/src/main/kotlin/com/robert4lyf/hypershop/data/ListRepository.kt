@@ -1813,7 +1813,8 @@ class ListRepository(
     /**
      * What is still to buy, counted as an import would count it now ([Merger.bought]): "1 carton passata" already on the
      * list adds up with the rest of it, as one added today does. Only lines whose amount is still the recipe's own, and
-     * nothing bought or partly at home.
+     * nothing bought, partly at home or corrected by hand (a share of its own in the same measure). A line that can't be
+     * counted stays as it was: this runs at start-up, where a throw locks the app.
      */
     private suspend fun recounted(
         l: ShoppingList,
@@ -1826,13 +1827,21 @@ class ListRepository(
         val now =
             open.mapNotNull { c ->
                 val line = lines[c.recipeLineId] ?: return@mapNotNull null
-                val locale = recipes[line.recipeId]?.let { UnitLocale.valueOf(it.unitLocale) } ?: return@mapNotNull null
-                val parsed = json.decodeFromString(ParsedIngredient.serializer(), line.parsedJson)
-                val was = parsed.shopBase(locale)
-                val bought = counting.bought(parsed, l.items[c.itemId]?.catalogId?.let { snap.byId[it] }, locale)
-                val (key, amount) = was.parts.entries.singleOrNull() ?: return@mapNotNull null
-                val has = c.qty.parts.entries.singleOrNull()?.takeIf { it.key == key }?.value
-                if (bought == was || has == null) null else c.id to c.copy(qty = bought.times(has / amount))
+                val recipe = recipes[line.recipeId] ?: return@mapNotNull null
+                val qty =
+                    runCatching {
+                        val locale = UnitLocale.valueOf(recipe.unitLocale)
+                        val parsed = json.decodeFromString(ParsedIngredient.serializer(), line.parsedJson)
+                        val was = parsed.shopBase(locale)
+                        val bought = counting.bought(parsed, l.items[c.itemId]?.catalogId?.let { snap.byId[it] }, locale)
+                        val (key, amount) = was.parts.entries.singleOrNull() ?: return@mapNotNull null
+                        val has = c.qty.parts.entries.singleOrNull()?.takeIf { it.key == key }?.value ?: return@mapNotNull null
+                        val serves = recipe.servingsOriginal?.takeIf { it > 0 && !c.noScale }
+                        val scale = serves?.let { Rational.of(l.uses.getValue(c.useId).servings.toLong(), it.toLong()) } ?: Rational.ONE
+                        val byHand = l.contributionsOf(c.itemId).any { it.recipeLineId == null && key in it.qty.parts }
+                        if (bought == was || byHand || has != amount * scale) null else bought.times(scale)
+                    }.getOrNull()
+                qty?.let { c.id to c.copy(qty = it) }
             }.toMap()
         return if (now.isEmpty()) l else l.copy(contributions = l.contributions.map { now[it.id] ?: it })
     }

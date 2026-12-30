@@ -694,6 +694,9 @@ class ReviewViewModel(
             withContext(Dispatchers.Default) {
                 val p = c.repository.preview(s, servings, decisions.toMap(), aisleMoves.toMap(), replacing)
                 preview = p
+                // Decided by being there to see: an ingredient typed here is to add, also when it is always at home, and
+                // stays so when the review is opened again or Claude's reading lands ([decideNewRows]).
+                for (row in p.rows) decisions.putIfAbsent(row.target.mergeKey, RowDecision())
                 val order = c.repository.aisleOrder(c.settings.activeStore.first())
                 p.rows.map { row(it) }.groupBy { it.aisle }.toList().sortedBy { (a, _) ->
                     order.indexOf(a).let { i -> if (i < 0) Int.MAX_VALUE else i }

@@ -621,6 +621,25 @@ class RuleParserReleaseCTest {
             assertEquals(QtyUnit.TIN, t.unit, l)
             assertEquals(Rational.of(400) to QtyUnit.G, t.altQuantity to t.altUnit, l)
         }
+        for ((l, n) in listOf("1 x 400g/14oz tin chopped tomatoes" to 1L, "2 x 400g/14oz tins chopped tomatoes" to 2L)) {
+            val t = p.parse(l)
+            assertEquals("chopped tomatoes", t.name, l)
+            assertEquals(Rational.of(n) to QtyUnit.TIN, t.quantity to t.unit, l)
+            assertEquals(Rational.of(400) to QtyUnit.G, t.altQuantity to t.altUnit, l)
+            assertFalse(t.check, l)
+        }
+        val wine = p.parse("1 x 75cl bottle red wine")
+        assertEquals("red wine", wine.name)
+        assertEquals(Rational.of(750) to QtyUnit.ML, wine.altQuantity to wine.altUnit)
+        val beef = p.parse("2 x 500g/1lb 2oz packs beef mince")
+        assertEquals("beef mince", beef.name)
+        assertEquals(Rational.of(500) to QtyUnit.G, beef.altQuantity to beef.altUnit)
+        // Cut into eight: not several things.
+        assertFalse(p.parse("1 orange, cut into 8 wedges").check)
+        assertFalse(p.parse("1 orange, white pith removed").check)
+        for (several in listOf("1 red, 1 yellow and 1 green pepper", "1 red, yellow and green pepper", "1 orange, 1 lemon")) {
+            assertTrue(p.parse(several).check, several)
+        }
         val mince = p.parse("500g/1lb 2oz pack beef mince")
         assertEquals("beef mince", mince.name)
         assertEquals(QtyUnit.PACKET, mince.unit)

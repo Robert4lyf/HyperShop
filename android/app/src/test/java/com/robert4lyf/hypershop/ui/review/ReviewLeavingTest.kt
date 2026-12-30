@@ -262,6 +262,32 @@ class ReviewLeavingTest {
     }
 
     @Test
+    fun aStapleTypedOnTheReviewIsStillToAddWhenItIsOpenedAgain() {
+        val c = TestContainer.create()
+        val job = runBlocking { c.readyJob("2 onions") }
+        val vm = ReviewViewModel(c, job)
+        ready(vm)
+        vm.addLine("salt")
+        await(vm.state) { it is ReviewState.Ready && it.ui.addCount == 2 }
+        val again = ready(ReviewViewModel(c, job))
+        assertEquals(2, again.addCount)
+        assertEquals(emptySet<String>(), again.atHome())
+    }
+
+    @Test
+    fun aStapleTypedBeforeClaudesAnswerLandsIsStillToAdd() {
+        claude.enqueue(answer("2 onions" to "onion", "herby zorblax" to "zorblax").setHeadersDelay(1, TimeUnit.SECONDS))
+        val c = keyed()
+        val vm = ReviewViewModel(c, runBlocking { c.readyJob("2 onions", "herby zorblax", claudePending = true) })
+        await(vm.state) { it is ReviewState.Ready }
+        vm.addLine("salt")
+        await(vm.state) { it is ReviewState.Ready && it.ui.addCount == 3 }
+        val ui = byClaude(vm)
+        assertEquals(emptySet<String>(), ui.atHome())
+        assertEquals(3, ui.addCount)
+    }
+
+    @Test
     fun anAmountTypedForAZestSettlesItsWarning() {
         val c = TestContainer.create()
         val vm = ReviewViewModel(c, runBlocking { c.readyJob("zest of 2 lemons") })

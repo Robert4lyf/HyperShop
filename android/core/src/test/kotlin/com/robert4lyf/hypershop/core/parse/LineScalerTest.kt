@@ -64,6 +64,14 @@ class LineScalerTest {
             "750g/1lb 10oz stewing beef, cut into 2.5cm/1in cubes" to "1500g/2lb 20oz stewing beef, cut into 2.5cm/1in cubes",
             "2 carrots, cut into 1cm/½in dice" to "4 carrots, cut into 1cm/½in dice",
             "320g sheet puff pastry (about 35 x 23cm)" to "2 x 320g sheets puff pastry (about 35 x 23cm)",
+            // Six leaves of one pack, whose weight is all of theirs; and two pieces, not a size.
+            "6 sheets filo pastry (about 270g)" to "12 sheets filo pastry (about 540g)",
+            "1 lemongrass stalk, plus 2 x 5cm pieces ginger" to "2 lemongrass stalks, plus 4 x 5cm pieces ginger",
+            "500g puff pastry, rolled to a 30 x 20cm piece" to "1000g puff pastry, rolled to a 30 x 20cm piece",
+            // The size of one, in ounces too.
+            "4 x 115g/4oz chicken breasts" to "8 x 115g/4oz chicken breasts",
+            "4 x 150g/5½oz salmon fillets" to "8 x 150g/5½oz salmon fillets",
+            "2 x 500g/1lb 2oz packs beef mince" to "4 x 500g/1lb 2oz packs beef mince",
         )
 
     @Test

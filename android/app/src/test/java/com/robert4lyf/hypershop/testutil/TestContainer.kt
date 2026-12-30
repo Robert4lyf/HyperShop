@@ -5,7 +5,6 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.WorkManager
-import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.robert4lyf.hypershop.data.HyperShopDatabase
 import com.robert4lyf.hypershop.di.AppContainer
@@ -60,7 +59,10 @@ object TestContainer {
             )
         val config =
             Configuration.Builder()
-                .setExecutor(SynchronousExecutor())
+                // Through the database's gate, which runs it at once on the calling thread as WorkManager's own
+                // SynchronousExecutor does: a worker ending on a background thread is waited for by [windDown], and one
+                // ending later is turned away before it reaches WorkManager's database.
+                .setExecutor(gate)
                 .setWorkerFactory(container.workerFactory)
                 .build()
         WorkManagerTestInitHelper.initializeTestWorkManager(context, config)

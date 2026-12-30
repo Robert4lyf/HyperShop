@@ -73,10 +73,10 @@ object ItemEdit {
     ): String? {
         val parsed = RuleParser().parse(text.trim() + " x")
         val q = parsed.quantity ?: return null
-        val old = parsed.base(UnitLocale.METRIC)
-        val new = RuleParser().parse(if (unit == EACH) "1 x" else "1 $unit x").base(UnitLocale.METRIC)
+        val old = parsed.base(UnitLocale.UK)
+        val new = RuleParser().parse(if (unit == EACH) "1 x" else "1 $unit x").base(UnitLocale.UK)
         if (old.keys != new.keys || old.isPresence || new.isPresence) return null
-        val value = q * (parsed.unit?.baseFactor(UnitLocale.METRIC) ?: Rational.ONE) / new.parts.values.single()
+        val value = q * (parsed.unit?.baseFactor(UnitLocale.UK) ?: Rational.ONE) / new.parts.values.single()
         return if (unit == EACH) number(value) else "${number(value)} $unit"
     }
 

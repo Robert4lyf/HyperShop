@@ -55,7 +55,9 @@ class JuiceAsFruitTest {
         assertEquals(Rational.of(2), lemons("1 tbsp lemon juice", 16))
         assertEquals(Rational.ONE, lemons("1 tbsp lemon juice", 4))
         assertEquals(Rational.ONE, lemons("2 tbsp lemon juice", 2))
-        assertEquals(Rational.ONE, lemons("squeeze of lemon juice", 16))
+        for (some in listOf("squeeze of lemon juice", "1 squeeze lemon juice", "a good squeeze of lemon juice", "a dash of lemon juice")) {
+            assertEquals(Rational.ONE, lemons(some, 16), some)
+        }
         assertEquals(Rational.of(8), lemons("juice of 2 lemons", 16))
     }
 

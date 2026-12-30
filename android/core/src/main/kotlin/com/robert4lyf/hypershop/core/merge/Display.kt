@@ -386,10 +386,16 @@ object Display {
             else -> word + "s"
         }
 
-    /** A pack note's size: "1 × 300 ml pot" is 300 ml; null when it gives none. */
+    /**
+     * A pack note's size: "1 × 300 ml pot" is 300 ml, "1 × 1,000 g bag" a kilo; null when it gives none. Never nought: a
+     * note is typed by hand, and amounts are divided by it, at start-up too.
+     */
     fun packSize(note: String): Pair<Rational, BaseKey>? {
         val m = PACK_SIZE.find(note) ?: return null
-        val v = Rational.fromDouble(m.groupValues[1].toDouble())
+        // "1,000 g" is a kilo, but "1,500 kg" a kilo and a half.
+        val small = m.groupValues[2].lowercase().let { it == "g" || it == "ml" }
+        val said = m.groupValues[1].let { if (small && THOUSANDS.matches(it)) it.replace(",", "") else it.replace(',', '.') }
+        val v = said.toDoubleOrNull()?.let { Rational.fromDouble(it) }?.takeIf { it > Rational.ZERO } ?: return null
         return when (m.groupValues[2].lowercase()) {
             "g" -> v to BaseKey.MASS
             "kg" -> v * Rational.of(1000) to BaseKey.MASS
@@ -410,7 +416,8 @@ object Display {
 
     private val WORD = Regex("[a-z]+")
     private val COUNTED_CONTAINERS = setOf(QtyUnit.BUNCH, QtyUnit.TIN, QtyUnit.JAR, QtyUnit.PACKET, QtyUnit.SPRIG)
-    private val PACK_SIZE = Regex("""(\d+(?:\.\d+)?)\s*(kg|g|ml|l)\b""", RegexOption.IGNORE_CASE)
+    private val PACK_SIZE = Regex("""(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{1,9}(?:[.,]\d{1,6})?)\s*(kg|g|ml|l)\b""", RegexOption.IGNORE_CASE)
+    private val THOUSANDS = Regex("""[1-9]\d{0,2}(?:,\d{3})+""")
 
     /** The row text for an item: main line "<amount> <name>", sub-line the pack note or "2 already bought". */
     fun row(
