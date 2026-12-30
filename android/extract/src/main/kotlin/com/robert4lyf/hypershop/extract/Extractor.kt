@@ -1,5 +1,6 @@
 package com.robert4lyf.hypershop.extract
 
+import com.robert4lyf.hypershop.core.parse.Unseen
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -7,6 +8,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -373,17 +375,22 @@ object Extractor {
     /** "Recipe", "schema:Recipe" or a full schema.org IRI. */
     private fun isRecipeType(t: String?): Boolean = t != null && t.substringAfterLast('/').substringAfterLast(':') == "Recipe"
 
-    private fun ingredientsOf(r: JsonObject): List<String> {
-        val v = r["recipeIngredient"] ?: r["ingredients"] ?: return emptyList()
+    /** `recipeIngredient`; where that says nothing (`[]` beside the key older pages use), the old `ingredients`. */
+    private fun ingredientsOf(r: JsonObject): List<String> =
+        listOfNotNull(r["recipeIngredient"], r["ingredients"]).firstNotNullOfOrNull { v -> linesOf(v).ifEmpty { null } }.orEmpty()
+
+    private fun linesOf(v: JsonElement): List<String> {
         val flat = ArrayList<String>()
 
         fun walk(
             e: JsonElement,
             d: Int,
+            all: Boolean = false,
         ) {
             if (flat.size >= MAX_LINES || d > MAX_DEPTH) return
             when (e) {
-                is JsonArray -> e.forEach { walk(it, d + 1) }
+                // A list of one string may be every line in it; one of several is a line, whatever is in it.
+                is JsonArray -> e.forEach { walk(it, d + 1, all = d == 0 && e.size == 1) }
                 // One string holding every line: bounded like the array form, or a 512 KB
                 // block of "\n" could queue hundreds of thousands of pieces for cleaning.
                 is JsonPrimitive ->
@@ -396,8 +403,11 @@ object Extractor {
                                 )
                             ) {
                                 blocksOf(fragment(html), MAX_LINES).asSequence()
-                            } else {
+                            } else if (d == 0 || all) {
                                 s.splitToSequence('\n')
+                            } else {
+                                // And so is "1 1/2 cups\n plain flour": a break inside one of several is how it was typed.
+                                sequenceOf(s)
                             }
                         flat += lines.take(MAX_LINES - flat.size)
                     }
@@ -589,19 +599,19 @@ object Extractor {
         doc: Document,
         url: String,
     ): String? {
-        // "lemon cake.jpg": browsers fetch it, and java.net.URI does not take it.
+        // "lemon cake.jpg": browsers fetch it.
         val t = url.trim().replace(" ", "%20")
         if (t.isEmpty() || t.length > MAX_IMAGE_URL) return null
-        val abs =
-            runCatching {
-                val base = doc.location().ifEmpty { null }
-                if (base == null) java.net.URI(t) else java.net.URI(base).resolve(t)
-            }.getOrNull() ?: return null
+        // Read as the fetcher reads an address, which is as browsers do: java.net.URI refuses a "|" in the page's own
+        // address, and the photo went with it. Anything but http(s) is no address to this.
+        val base = doc.location().ifEmpty { null }
+        val abs = (if (base == null) t.toHttpUrlOrNull() else base.toHttpUrlOrNull()?.resolve(t)) ?: return null
         // A page on https with an old http address for its photo: http is refused when it is fetched.
-        val upgraded = doc.location().startsWith("https://") && abs.scheme == "http" && abs.port == -1
-        val out = if (upgraded) "https" + abs.toString().removePrefix("http") else abs.toString()
-        return out.takeIf { abs.isAbsolute && (abs.scheme == "https" || abs.scheme == "http") }
+        val upgraded = doc.location().startsWith("https://") && !abs.isHttps && abs.port == HTTP_PORT
+        return (if (upgraded) abs.newBuilder().scheme("https").build() else abs).toString()
     }
+
+    private const val HTTP_PORT = 80
 
     // ---- 3. microdata, 4. heading, 5. page text ----------------------------------------
 
@@ -1116,6 +1126,8 @@ object Extractor {
             if (t.contains('<') || t.contains('&')) t = Jsoup.parseBodyFragment(t).text()
         }
         if (t.contains('&')) t = Parser.unescapeEntities(t, false)
+        // "but&shy;ter" is butter: after the entities, so one written as an entity goes too.
+        t = Unseen.without(t)
         val sb = StringBuilder()
         var space = false
         for (c in t) {

@@ -6,6 +6,7 @@ import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.importing.ImportInput
 import com.robert4lyf.hypershop.importing.ImportResult
 import com.robert4lyf.hypershop.importing.PhotoStore
+import com.robert4lyf.hypershop.importing.SharedText
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
@@ -55,7 +56,8 @@ internal class NewRecipe(
         servings: Int?,
         ingredients: String,
     ): Long? {
-        val lines = ingredients.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        // Typed, or pasted into the field: cleaned and capped as a share's lines are.
+        val lines = SharedText.tidy(ingredients.lines())
         val name = title.trim()
         if (lines.isEmpty() || name.isEmpty()) return null
         val parsed = c.importer.fromLines(lines, name, allowClaude = false, model = c.settings.model.first())

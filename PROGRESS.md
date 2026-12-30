@@ -1508,3 +1508,21 @@ list lost. Each was run as a failing test before it was fixed, or left with its 
   - Check: `BackupManagerTest`, `BackupFileValidatorTest`, `IngredientLibraryTest`, `LibraryViewModelTest`,
     `ConnectIqWatchLinkTest`, `SettingsScreenTest`, `WatchSyncCoordinatorTest` (`:app`), `BackupTest` (`:data`), `PagerTest` in
     `CodecTest.kt` (`:core`), the sync model.
+- [x] [hunt-25] The same hunt: bringing recipes in, and the review.
+  - On the review, something put "At home", its line then removed, and the ingredient typed in again started "At home": it
+    was never bought. What was decided for a row goes with its last line, and comes back with that line's Undo.
+  - A recipe in another language, corrected while Claude read it: when Claude's lines were as many as the page's but not the
+    same ones (one read as two, one left out), each correction went over its neighbour. An ingredient was lost and another
+    bought twice. Lines are paired by their place only where every pair says the same figures.
+  - A line put "At home" that Claude read as two things ("ginger and garlic") kept only the first of them at home.
+  - A line break inside one ingredient of a page's data ("1 1/2 cups", then "plain flour") made two ingredients of it.
+  - A soft hyphen, a zero-width space or an accent written apart, inside a word, made an ingredient nobody knew that looked
+    right on the screen ("but-ter"). They are taken out of what a page, a share, a paste or the keyboard gives.
+  - A page that starts with a byte order mark lost its title; one that calls itself UTF-16 in plain letters was read as
+    nonsense; a page address with a "|" in it lost the recipe's photo; an empty `recipeIngredient` hid the older `ingredients`.
+  - A very long page or paste made an import too big to read back, and the next start let it go without a word. Pasted and
+    typed lines are capped as shared ones are (300 lines of 500 letters), and an import is never kept bigger than can be read:
+    its method goes first, then lines from the end.
+  - Left as they are: KNOWN_ISSUES 70.
+  - Check: `ExtractorTest`, `SafeFetcherTest` (`:extract`), `TokeniserTest` (`:core`), `LineIdentityTest`, `ImportJobsTest`,
+    `SharedTextTest`, `OversizeImportTest`, `ReviewLeavingTest` (`:app`).

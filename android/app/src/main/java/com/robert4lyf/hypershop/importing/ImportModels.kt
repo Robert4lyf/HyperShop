@@ -72,7 +72,10 @@ data class ImportResult(
     val steps: List<String> = emptyList(),
     /** How many recipes the page holds: this is the first of them, and the review says so. */
     val recipesOnPage: Int = 1,
-    /** An answer from Claude saved while [corrections] stood: the lines it was asked about, to lay them over it on opening. */
+    /**
+     * An answer from Claude saved while [corrections] stood or a row was at home by hand ([atHomeLines]): the lines it
+     * was asked about, to lay the corrections over it on opening and to tell which of its lines the ones at home became.
+     */
     val claudeBefore: ReviewLines? = null,
     /** Where the page was found, when a redirect took [url] there. */
     val pageUrl: String? = null,

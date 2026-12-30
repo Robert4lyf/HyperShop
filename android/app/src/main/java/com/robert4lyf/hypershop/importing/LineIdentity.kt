@@ -1,6 +1,9 @@
 package com.robert4lyf.hypershop.importing
 
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
+import com.robert4lyf.hypershop.core.model.Rational
+import com.robert4lyf.hypershop.core.parse.Kind
+import com.robert4lyf.hypershop.core.parse.Tokeniser
 import com.robert4lyf.hypershop.core.parse.sectionHeaderOf
 import kotlinx.serialization.Serializable
 
@@ -41,7 +44,18 @@ data class ReviewLines(
 data class Reconciled(
     val lines: List<ParsedIngredient>,
     val origins: List<LineOrigin>,
-)
+    /**
+     * The further parts of a line Claude split ("salt and pepper": the pepper), each by its new origin, and the line it
+     * is a part of: what was decided for the line and is no correction (it is at home) is true of every part of it.
+     */
+    val partOf: Map<LineOrigin, LineOrigin> = emptyMap(),
+) {
+    /** [atHome], the lines of rows put "At home" by hand, with the further parts Claude read from one of them. */
+    fun atHomeWithParts(atHome: Collection<LineOrigin>): List<LineOrigin> {
+        val byHand = atHome.toSet()
+        return atHome + partOf.filterValues { it in byHand }.keys
+    }
+}
 
 object LineIdentity {
     /** Matching text: case, spacing, bullets and a trailing full stop are not what tells two lines apart. */
@@ -223,9 +237,13 @@ object LineIdentity {
      *   the user had not touched are marked for checking (with none, Claude's stand);
      * - lines whose text matched nothing on either side (Claude translated them):
      *   paired by position only when the counts agree and no removed line is among
-     *   them; otherwise, if the user decided anything about one of them, those lines
+     *   them, and, with a correction or a line put at home ([atHome]) among them,
+     *   only when the pairs show it: the same count says little when Claude split
+     *   one line and left another out, so every pair has to say the same figures
+     *   ("200 g farine", "200 g plain flour") and a corrected line has to have some.
+     *   Otherwise, if the user corrected or removed one of them, those lines
      *   stay as the review had them (untouched ones marked) and Claude's are not
-     *   added, and if not, Claude's stand.
+     *   added, and if not, Claude's stand, as new lines.
      *
      * A corrected line Claude left out stays (where it was in the recipe); an
      * untouched one Claude left out goes, as Claude's reading of the rest does.
@@ -235,6 +253,8 @@ object LineIdentity {
         before: List<ParsedIngredient>,
         origins: List<LineOrigin>,
         corrections: Map<LineOrigin, LineCorrection>,
+        /** Lines of rows put "At home" by hand: nothing is changed for them here, but a pairing has to be as sure. */
+        atHome: Set<LineOrigin> = emptySet(),
     ): Reconciled {
         require(before.size == origins.size)
         // Every occurrence the review knows, in recipe order: those on screen, then removed ones.
@@ -261,8 +281,23 @@ object LineIdentity {
         // Lines whose text matched nothing: a translation, most likely. Paired by position only when it is unambiguous.
         val loneClaude = again.indices.filter { normal(again[it].raw) !in bySource }
         val loneKnown = known.filter { it.source !in claudeBySource }
-        val byPosition = loneClaude.size == loneKnown.size && loneKnown.none { corrections[it]?.removed == true }
-        if (byPosition) loneClaude.zip(loneKnown).forEach { (i, o) -> match[i] = o }
+        val pairs = loneClaude.zip(loneKnown)
+        // As many lines back as went says little: Claude can read one as two and leave another out, and then each of
+        // the rest is paired with its neighbour. A correction laid over the wrong one loses an ingredient and buys
+        // another twice. So where something was decided among them the pairs have to show they are pairs: the same
+        // figures in every one, which a translation leaves alone, and some in a corrected one.
+        val said = HashMap<String, List<Rational>>()
+
+        fun figuresOf(text: String) = said.getOrPut(text) { figures(text) }
+        val decided = loneKnown.any { it in corrections || it in atHome }
+        val shown =
+            !decided ||
+                pairs.all { (i, o) -> figuresOf(again[i].raw) == figuresOf(o.source) } &&
+                loneKnown.none { it in corrections && figuresOf(it.source).isEmpty() }
+        val byPosition = loneClaude.size == loneKnown.size && loneKnown.none { corrections[it]?.removed == true } && shown
+        // A line at home with no figure to tell it by ("sel") is not followed by its place alone: Claude's line there
+        // is a new one, and starts as on any import. To buy something that is at home is the smaller mistake.
+        if (byPosition) pairs.forEach { (i, o) -> if (o !in atHome || figuresOf(o.source).isNotEmpty()) match[i] = o }
         // Not pairable, and a decision among them: which of Claude's lines is the corrected or removed one cannot be
         // told, so those lines stay exactly as the review had them (untouched ones marked) and Claude's unmatched lines
         // are not added beside them — adding them would buy a corrected ingredient twice, or bring a removed one back.
@@ -272,6 +307,7 @@ object LineIdentity {
         val out = ArrayList<Pair<ParsedIngredient, LineOrigin>>()
         val used = HashSet<LineOrigin>(known)
         val emitted = HashSet<LineOrigin>()
+        val partOf = HashMap<LineOrigin, LineOrigin>()
 
         fun fresh(raw: String): LineOrigin = next(raw, used).also { used += it }
 
@@ -298,8 +334,9 @@ object LineIdentity {
                 when {
                     c?.removed == true -> emitted += split
                     c != null -> if (emitted.add(split)) out += c.line to split
-                    // Claude's split stands: the first part keeps the line's origin, the rest are new lines.
-                    else -> out += l to (if (emitted.add(split)) split else fresh(l.raw))
+                    // Claude's split stands: the first part keeps the line's origin, the rest are new lines, known
+                    // as parts of it.
+                    else -> out += l to (if (emitted.add(split)) split else fresh(l.raw).also { partOf[it] = split })
                 }
                 continue
             }
@@ -336,7 +373,28 @@ object LineIdentity {
             out.add(at, line to o)
             emitted += o
         }
-        return Reconciled(out.map { it.first }, out.map { it.second })
+        return Reconciled(out.map { it.first }, out.map { it.second }, partOf)
+    }
+
+    /**
+     * The numbers [text] says, in order: "1 1/2" and "1½" are one, "2-3" is two. What a line still says when it is
+     * put in other words.
+     */
+    private fun figures(text: String): List<Rational> {
+        val out = ArrayList<Rational>()
+        // A whole number straight before a fraction is one number with it.
+        var whole = false
+        for (t in Tokeniser.tokenise(text.take(Tokeniser.MAX_LINE))) {
+            val n = t.value.takeIf { t.kind == Kind.NUM }
+            if (n != null && whole && n < Rational.ONE) {
+                out[out.lastIndex] = out.last() + n
+                whole = false
+            } else {
+                if (n != null) out += n
+                whole = n != null && n.isWhole
+            }
+        }
+        return out
     }
 
     /** Identical texts paired in order, within each section when both sides name the same sections. */

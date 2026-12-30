@@ -189,4 +189,43 @@ class SafeFetcherTest {
         assertTrue(runBlocking { SafeFetcher().fetchImage("http://example.com/p.jpg") } is FetchResult.Blocked)
         assertTrue(runBlocking { SafeFetcher().fetchImage("https://10.0.0.1/p.jpg") } is FetchResult.Blocked)
     }
+
+    /**
+     * [hunt-23] A page saved with a byte order mark is the same page: the mark came through as a character before
+     * `<html>`, and the page's title was lost with it. Where there is one the page is UTF-8, whatever else is said.
+     */
+    @Test
+    fun aByteOrderMarkIsNoPartOfThePage() {
+        val page = "<html><head><title>Lemon cake</title></head><body>\u00bd cup cr\u00e8me</body></html>"
+        val marked = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + page.toByteArray(Charsets.UTF_8)
+        for (type in listOf("text/html; charset=utf-8", "text/html", "text/html; charset=ISO-8859-1")) {
+            server.enqueue(MockResponse().setHeader("Content-Type", type).setBody(Buffer().write(marked)))
+            val r = runBlocking { fetcher.fetch(server.url("/bom").toString()) } as FetchResult.Ok
+            assertEquals(page, r.body, type)
+            assertEquals("Lemon cake", Extractor.extract(r.body).pageTitle, type)
+        }
+        // Only at the very start, and only all three bytes of it.
+        server.enqueue(html("<html><title>ok</title>\uFEFF</html>"))
+        assertTrue((runBlocking { fetcher.fetch(server.url("/later").toString()) } as FetchResult.Ok).body.contains("\uFEFF"))
+        server.enqueue(
+            MockResponse().setHeader("Content-Type", "text/html").setBody(Buffer().write(byteArrayOf(0xEF.toByte(), 0xBB.toByte()))),
+        )
+        assertTrue(runBlocking { fetcher.fetch(server.url("/short").toString()) } is FetchResult.Ok)
+    }
+
+    /**
+     * [hunt-23] A page that says "utf-16" in a tag found by reading it as ASCII cannot be UTF-16: it is UTF-8, as
+     * browsers take it. Believed, every letter of the page came out as another alphabet's.
+     */
+    @Test
+    fun aPageThatCallsItselfUtf16InPlainAsciiIsUtf8() {
+        for (name in listOf("utf-16", "UTF-16LE", "utf-16be", "UTF-32", "utf-32le")) {
+            val page = "<html><head><meta charset=\"$name\"><title>ok</title></head><body>\u00bd cup cr\u00e8me</body></html>"
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody(Buffer().write(page.toByteArray(Charsets.UTF_8))))
+            assertEquals(page, (runBlocking { fetcher.fetch(server.url("/odd").toString()) } as FetchResult.Ok).body, name)
+        }
+        val old = "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-16\">\u00bd"
+        server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody(Buffer().write(old.toByteArray(Charsets.UTF_8))))
+        assertEquals(old, (runBlocking { fetcher.fetch(server.url("/older").toString()) } as FetchResult.Ok).body)
+    }
 }

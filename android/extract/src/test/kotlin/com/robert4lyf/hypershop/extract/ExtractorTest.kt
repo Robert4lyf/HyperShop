@@ -673,4 +673,97 @@ class ExtractorTest {
         assertEquals(want, of("\"200g plain flour\\n2 <b>eggs</b>\\n1 lemon\""))
         assertEquals(listOf("1 onion (finely chopped)", "2 eggs"), of("[\"1 onion<br>(finely chopped)\",\"2 eggs\"]"))
     }
+
+    /** [hunt-23] A line break inside one ingredient of a list is not the end of it: "1 1/2 cups" was a line and "plain flour" the next. */
+    @Test
+    fun aLineBreakInsideOneIngredientOfAListIsNotTwoIngredients() {
+        fun of(json: String) = ld("{\"@type\":\"Recipe\",\"name\":\"X\",\"recipeIngredient\":$json}").recipes.single().lines
+        assertEquals(
+            listOf("1 1/2 cups plain flour", "1 onion (chopped)"),
+            of("[\"1 1/2 cups\\n   plain flour\",\"1 onion\\n(chopped)\"]"),
+        )
+        assertEquals(
+            listOf("For the sauce:", "2 tbsp soy sauce"),
+            of("[{\"name\":\"For the sauce\",\"itemListElement\":[\"2 tbsp\\nsoy sauce\"]}]"),
+        )
+        // All of them in one string are still a line each, alone in a list too.
+        assertEquals(listOf("1 egg", "2 tbsp milk"), of("\"1 egg\\n2 tbsp milk\""))
+        assertEquals(listOf("1 egg", "2 tbsp milk"), of("[\"1 egg\\n2 tbsp milk\"]"))
+    }
+
+    /**
+     * [hunt-23] What a page hides inside a word (a soft hyphen, a zero-width space, a byte order mark) is no part of the
+     * ingredient's name, and a letter with its accent apart is the letter: "but\u00ADter" was an ingredient nobody knew.
+     */
+    @Test
+    fun charactersNobodySeesAreNoPartOfALine() {
+        fun of(vararg lines: String) =
+            ld("{\"@type\":\"Recipe\",\"name\":\"X\",\"recipeIngredient\":[${lines.joinToString(",") { "\"$it\"" }}]}")
+                .recipes.single().lines
+        assertEquals(
+            listOf("100 g butter", "2 tbsp olive oil", "1 onion", "200 ml cr\u00e8me fra\u00eeche", "1 lemon"),
+            of(
+                "100 g but\u00ADter",
+                "2 tbsp olive\u200B oil\u200C\u200D\u2060",
+                "\uFEFF1 onion",
+                "200 ml cre\u0300me frai\u0302che",
+                "\u200E1 lemon\u200F",
+            ),
+        )
+        // As an entity too, in a list on the page, in the title and in a step.
+        assertEquals(
+            listOf("100 g butter", "1 onion"),
+            lines("<h2>Ingredients</h2><ul><li>100 g but&shy;ter</li><li>1&#8203; onion</li></ul>"),
+        )
+        val e =
+            ld(
+                "{\"@type\":\"Recipe\",\"name\":\"Short\u00ADbread\",\"recipeIngredient\":[\"1 egg\"]," +
+                    "\"recipeInstructions\":\"Cream the but\u00ADter\u200B.\"}",
+            )
+        assertEquals("Shortbread", e.recipes.single().title)
+        assertEquals(listOf("Cream the butter."), e.recipes.single().steps)
+        // What is seen stays: a fraction, a dash, a non-breaking space as a space.
+        assertEquals(listOf("\u00bd tsp salt", "1\u20132 tbsp oil"), of("\u00bd\u00a0tsp salt", "1\u20132 tbsp oil"))
+    }
+
+    /** [hunt-23] A page whose own address has a character java.net.URI refuses ("|") still has a photo. */
+    @Test
+    fun aPageAddressWithAnOddCharacterStillHasItsPhoto() {
+        fun image(
+            base: String,
+            image: String,
+        ) = Extractor.extract(
+            "<html><head><script type=\"application/ld+json\">" +
+                "{\"@type\":\"Recipe\",\"recipeIngredient\":[\"2 onions\"],\"image\":\"$image\"}</script></head></html>",
+            base,
+        ).image
+        assertEquals("https://example.com/img/e.jpg", image("https://example.com/recipes/chilli|con-carne", "/img/e.jpg"))
+        assertEquals("https://example.com/recipes/e.jpg", image("https://example.com/recipes/chilli?tags=a|b", "e.jpg"))
+        assertEquals(
+            "https://cdn.example.com/a.jpg",
+            image("https://example.com/recipes/chilli|con-carne", "https://cdn.example.com/a.jpg"),
+        )
+        assertEquals("https://cdn.example.com/a.jpg", image("https://example.com/r|s", "//cdn.example.com/a.jpg"))
+        // Still never anything but a web address, and an old http one of an https page is asked for over https.
+        for (bad in listOf("javascript:alert(1)", "data:image/png;base64,AAAA", "file:///etc/passwd")) {
+            assertNull(image("https://example.com/recipes/chilli|con-carne", bad), bad)
+        }
+        assertEquals("https://example.com/main.jpg", image("https://example.com/r|s", "http://example.com/main.jpg"))
+        assertEquals("http://example.com:8080/main.jpg", image("https://example.com/r|s", "http://example.com:8080/main.jpg"))
+    }
+
+    /** [hunt-23] An empty `recipeIngredient` beside the old `ingredients` key: the ingredients are under the old one. */
+    @Test
+    fun anEmptyListOfIngredientsDoesNotHideTheOldKey() {
+        val old = "\"ingredients\":[\"1 egg\",\"2 tbsp milk\"]"
+        for (empty in listOf("[]", "\"\"", "null", "[\"\"]")) {
+            assertEquals(
+                listOf("1 egg", "2 tbsp milk"),
+                ld("{\"@type\":\"Recipe\",\"recipeIngredient\":$empty,$old}").recipes.single().lines,
+                empty,
+            )
+        }
+        // The new key still wins when it says anything.
+        assertEquals(listOf("3 eggs"), ld("{\"@type\":\"Recipe\",\"recipeIngredient\":[\"3 eggs\"],$old}").recipes.single().lines)
+    }
 }

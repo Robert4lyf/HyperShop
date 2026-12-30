@@ -1,6 +1,7 @@
 package com.robert4lyf.hypershop.importing
 
 import android.content.Intent
+import com.robert4lyf.hypershop.core.parse.Unseen
 
 /**
  * What a share (ACTION_SEND text) or a paste carries (PLAN §3.1): the first
@@ -54,8 +55,15 @@ object SharedText {
         return several(text.lines())
     }
 
-    private fun several(withoutLinks: List<String>): List<String>? =
-        withoutLinks.map { it.trim().take(MAX_LINE) }.filter { it.isNotEmpty() }.take(MAX_LINES).takeIf { it.size >= 2 }
+    private fun several(withoutLinks: List<String>): List<String>? = tidy(withoutLinks).takeIf { it.size >= 2 }
+
+    /**
+     * Lines as they came (shared, pasted, typed into "Add a recipe") as lines to read: without what nobody sees in
+     * them ([Unseen]: a soft hyphen inside "butter" makes it an ingredient nobody knows), trimmed, and capped as the
+     * extractor caps a page's, so a paste of a whole book is a recipe of 300 lines and not a job too big to read back.
+     */
+    fun tidy(lines: List<String>): List<String> =
+        lines.asSequence().map { Unseen.without(it).trim().take(MAX_LINE) }.filter { it.isNotEmpty() }.take(MAX_LINES).toList()
 
     fun stripTracking(url: String): String {
         val hashAt = url.indexOf('#')

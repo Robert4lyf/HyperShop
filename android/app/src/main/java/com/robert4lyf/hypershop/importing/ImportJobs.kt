@@ -76,7 +76,7 @@ class ImportJobs(
                 0,
                 JobState.READY.name,
                 json.encodeToString(ImportInput.serializer(), input),
-                json.encodeToString(ImportResult.serializer(), result),
+                stored(result).second,
                 null,
                 clock(),
             ),
@@ -99,9 +99,47 @@ class ImportJobs(
         id: Long,
         result: ImportResult,
     ) {
+        val (kept, text) = stored(result)
         // One UPDATE, not a read then a write that could undo a concurrent change.
-        dao.finishJob(id, stateFor(result).name, json.encodeToString(ImportResult.serializer(), result), result.error?.name)
+        dao.finishJob(id, stateFor(kept).name, text, kept.error?.name)
     }
+
+    /**
+     * [result] as the job keeps it, and as it reads back: never more than Android can read ([MAX_STORED_BYTES]). A
+     * row over that can't be read at all, not even to say what is wrong with it, and [dropUnreadable] lets the whole
+     * import go at the next start. So what a recipe can do without goes first: the method, which is only shown; then
+     * lines from the end, half at a time. A recipe that long is no recipe, and what is left can be reviewed.
+     */
+    private fun stored(result: ImportResult): Pair<ImportResult, String> {
+        fun text(r: ImportResult) = json.encodeToString(ImportResult.serializer(), r)
+        var r = result
+        var s = text(r)
+        if (fits(s)) return r to s
+        r = r.copy(steps = emptyList())
+        s = text(r)
+        var keep = maxOf(r.lines.size, r.rawLines.size, r.corrections.size, r.claudeBefore?.lines?.size ?: 0, r.leftOut.size)
+        while (!fits(s) && keep > 0) {
+            keep /= 2
+            r =
+                r.copy(
+                    lines = r.lines.take(keep),
+                    rawLines = r.rawLines.take(keep),
+                    origins = r.origins.take(keep),
+                    inStockLines = r.inStockLines.filter { it < keep },
+                    corrections = r.corrections.take(keep),
+                    leftOut = r.leftOut.take(keep),
+                    claudeBefore = r.claudeBefore?.let { ReviewLines(it.lines.take(keep), it.origins.take(keep)) },
+                )
+            s = text(r)
+        }
+        if (fits(s)) return r to s
+        // Something else is that long (nothing the app makes is): only what says which import this was.
+        r = ImportResult(r.url?.take(MAX_KEPT), r.title?.take(MAX_KEPT), null, r.locale, r.method, error = ImportError.TOO_LARGE)
+        return r to text(r)
+    }
+
+    /** In bytes as SQLite counts them (UTF-8): at most three for each of a string's chars, so most need no counting. */
+    private fun fits(text: String): Boolean = text.length <= MAX_STORED_BYTES / 3 || text.toByteArray().size <= MAX_STORED_BYTES
 
     /**
      * Failed: nothing to come back for. A photo Claude still has to read (offline, busy) is ready: it may be the only copy.
@@ -129,9 +167,10 @@ class ImportJobs(
         id: Long,
         result: ImportResult,
     ) {
+        val (kept, text) = stored(result)
         // One guarded UPDATE: a job the review has already moved on from (READY, DONE) is left alone, and one being
         // discarded takes the result, for Undo, and stays discarded.
-        dao.finishRunningJob(id, stateFor(result).name, json.encodeToString(ImportResult.serializer(), result), result.error?.name)
+        dao.finishRunningJob(id, stateFor(kept).name, text, kept.error?.name)
     }
 
     /** "Paste the ingredients" on a slow page: the fetch is stopped and the job waits, ready, for the lines. */
@@ -175,13 +214,13 @@ class ImportJobs(
     suspend fun update(
         id: Long,
         result: ImportResult,
-    ) = dao.updateJobResult(id, json.encodeToString(ImportResult.serializer(), result))
+    ) = dao.updateJobResult(id, stored(result).second)
 
     /** [change] made to the result the job holds, with nothing landing in between. */
     suspend fun change(
         id: Long,
         change: (ImportResult?) -> ImportResult,
-    ) = dao.changeJobResult(id) { held -> json.encodeToString(ImportResult.serializer(), change(held?.let(::read))) }
+    ) = dao.changeJobResult(id) { held -> stored(change(held?.let(::read))).second }
 
     private fun read(resultJson: String): ImportResult? =
         runCatching { json.decodeFromString(ImportResult.serializer(), resultJson) }.getOrNull()
@@ -220,11 +259,14 @@ class ImportJobs(
         e.createdAt,
     )
 
-    private companion object {
+    companion object {
         /** Trying again, or later, changes nothing. */
-        val FOR_GOOD = setOf(ImportError.BLOCKED, ImportError.NOT_A_RECIPE, ImportError.PHOTO_NEEDS_KEY)
+        private val FOR_GOOD = setOf(ImportError.BLOCKED, ImportError.NOT_A_RECIPE, ImportError.PHOTO_NEEDS_KEY)
 
         /** Android reads a row into a window of 2 MB; an import is at most a few hundred KB. */
         const val MAX_STORED_BYTES = 1_500_000
+
+        /** A title or an address of an import cut down to nothing else ([stored]). */
+        private const val MAX_KEPT = 2_000
     }
 }
