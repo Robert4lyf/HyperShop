@@ -199,7 +199,7 @@ class BackupManager(
     private fun BackupFile.mended(): BackupFile =
         copy(
             data = data.withKnownStores(),
-            libraryEdits = IngredientLibrary.withoutRings(IngredientLibrary.withoutSplitNames(libraryEdits)),
+            libraryEdits = IngredientLibrary.mended(libraryEdits),
         )
 
     /** [f] in numbers; [available] is the photo files there will be (null: count every one named as there). */

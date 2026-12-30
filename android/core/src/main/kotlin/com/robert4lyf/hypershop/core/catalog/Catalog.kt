@@ -43,6 +43,19 @@ data class CatalogEntry(
 }
 
 /**
+ * Ingredients the catalogue no longer has, and what is bought instead. Lemon juice is always squeezed from a fresh lemon
+ * (asked for, December 2026): there is no bottle of it to pick, swap to or land on. Lists, library edits and backups from
+ * before still name them.
+ */
+object Retired {
+    /** Old id → the one that has its name now. */
+    val into = mapOf("lemon_juice" to "lemon")
+
+    /** The words that came with them: your own edit of the ingredient, made before, doesn't have them. */
+    val words = mapOf("lemon" to listOf("lemon juice", "bottled lemon juice"))
+}
+
+/**
  * Swaps that ship with the app: within each group any ingredient can stand in
  * for another. Your edits in the ingredient library replace an ingredient's list.
  */
@@ -66,7 +79,6 @@ object DefaultSwaps {
             listOf("spring_onion", "chives"),
             listOf("parsley", "coriander"),
             listOf("lemon", "lime"),
-            listOf("lemon_juice", "lime_juice"),
             listOf("white_wine_vinegar", "cider_vinegar", "red_wine_vinegar", "sherry_vinegar", "rice_vinegar"),
             listOf("olive_oil", "vegetable_oil", "evoo"),
             listOf("cheddar", "gruyere", "emmental"),

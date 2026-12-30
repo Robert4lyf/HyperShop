@@ -99,6 +99,28 @@ class ChoicesKeptTest {
             assertEquals(mapOf("cat:user_zorblax" to AisleCode.BAKERY), next.overrides())
         }
 
+    /** Always having a bottle of lemon juice in is not having lemons in, nor is where it stood where lemons are. */
+    @Test
+    fun whatWasSaidOfABottleOfLemonJuiceIsNotSaidOfLemons() =
+        runBlocking {
+            val base = CatalogLoader.default
+            val juice =
+                base.byId["lime_juice"]!!.copy(id = "lemon_juice", name = "lemon juice", plural = "lemon juice", synonyms = emptyList())
+            val fruit = base.byId["lemon"]!!.let { l -> l.copy(synonyms = l.synonyms.filterNot { "juice" in it }) }
+            val old = ListRepository(r.db, Catalog("old", base.entries.filter { it.id != "lemon" } + fruit + juice), clock = { r.now })
+            old.rekeyIfCatalogChanged()
+            val bottle = old.manualAdd("lemon juice", one, null)
+            assertEquals("cat:lemon_juice", old.snapshot().items.getValue(bottle).mergeKey)
+            old.moveAisle(bottle, AisleCode.OILS_VINEGARS, always = true)
+            old.setStaple("cat:lemon_juice", true)
+            old.arrange(ShelfOrder(mapOf("i:OILS_VINEGARS::cat:lemon_juice" to 3)))
+            r.repo.rekeyIfCatalogChanged()
+            val now = r.repo.snapshot().liveItems.single()
+            assertEquals(listOf("cat:lemon", "lemon", AisleCode.PRODUCE), listOf(now.mergeKey, now.displayName, now.aisle))
+            assertTrue(r.repo.overrides().isEmpty())
+            assertTrue(r.db.dao().staples().none { "lemon" in it.key })
+        }
+
     private suspend fun order() = r.repo.inWalkingOrder(r.repo.snapshot().liveItems).map { it.displayName }
 
     @Test

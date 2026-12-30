@@ -19,7 +19,7 @@ class ContributionsTest {
             listOf(
                 "onion" to "red onion", "butter" to "peanut butter", "egg" to "eggplant", "milk" to "coconut milk",
                 "cream" to "cream cheese", "black pepper" to "bell pepper", "paprika" to "smoked paprika",
-                "flour" to "self-raising flour", "sugar" to "icing sugar", "olive oil" to "olives", "lemon" to "lemon juice",
+                "flour" to "self-raising flour", "sugar" to "icing sugar", "olive oil" to "olives",
                 "lime" to "lime juice", "tomato" to "chopped tomatoes", "chicken" to "chicken stock", "garlic" to "garlic powder",
                 "rice" to "rice vinegar", "coconut milk" to "coconut cream", "ginger" to "ground ginger",
             )

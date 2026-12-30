@@ -217,9 +217,9 @@ object Display {
         entry.displayPolicy == DisplayPolicy.VOLUME || isBottled(entry) ||
             entry.gramsEach != null && entry.packNote?.let(::packSize) == entry.gramsEach to BaseKey.MASS
 
-    /** Soy sauce, wine, vanilla: a bottle of it, whatever a recipe's spoons come to. Not juice: "2 lemon juice" is that of two. */
+    /** Soy sauce, wine, vanilla: a bottle of it, whatever a recipe's spoons come to. Not lime juice: "2 lime juice" is that of two. */
     fun isBottled(entry: CatalogEntry): Boolean =
-        entry.displayPolicy == DisplayPolicy.PRESENCE && entry.shoppingUnit.trim().lowercase() == "bottle" && entry.id !in OF_FRUIT
+        entry.displayPolicy == DisplayPolicy.PRESENCE && entry.shoppingUnit.trim().lowercase() == "bottle" && entry.id != "lime_juice"
 
     /** Nothing, three tablespoons or a fifth of a bottle: out of the one that is bought anyway, not a reason for another. */
     private fun isLittle(
@@ -458,7 +458,6 @@ object Display {
     fun containerIn(note: String): String? = WORD.findAll(note.lowercase()).map { it.value }.firstOrNull { it in CONTAINERS }
 
     private val WORD = Regex("[a-z]+")
-    private val OF_FRUIT = setOf("lemon_juice", "lime_juice")
     private val SPOONFUL = Rational.of(45)
     private val COUNTED_CONTAINERS = setOf(QtyUnit.BUNCH, QtyUnit.TIN, QtyUnit.JAR, QtyUnit.PACKET, QtyUnit.SPRIG)
     private val PACK_SIZE = Regex("""(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{1,9}(?:[.,]\d{1,6})?)\s*(kg|g|ml|l)\b""", RegexOption.IGNORE_CASE)

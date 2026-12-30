@@ -1318,3 +1318,12 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - Undo of a recipe taken off the list brings back "Can't find it" too.
   - What was left of "Last shop's items" (the chip itself went on 2026-12-07) is gone: the date of the last trip that nothing read,
     three pictures that still showed it, and its rows in `docs/design/simple-ux.md`.
+- [x] [lemon-1] Lemon juice is never a bottle (asked for: "I only ever use a fresh lemon to get lemon juice").
+  - "Bottled lemon juice" is out of the catalogue, so it can't be suggested, picked, swapped to or landed on. Whatever a recipe or
+    the Add field says ("bottled", "from concentrate", "1 bottle"), it is lemons: about 45 ml each, and 250 ml in a bottle.
+  - `Retired` maps the old ingredient: a row of it on the list becomes lemons in Fruit & veg, and library edits, swaps and
+    backups that name it mean lemons. That it was always at home, or had an aisle of its own, isn't said of lemons.
+  - Found on the way: a size in brackets after a bag, bottle or box ("1 bag (200g) spinach") hid the ingredient, "bag spinach".
+  - Lime juice is as before: limes, unless the recipe says bottled.
+  - Check: `JuiceAsFruitTest`, `RekeyTest`, `ReadAsWrittenTest` (`:core`), `ChoicesKeptTest` (`:data`), `IngredientLibraryTest`,
+    `ListStandsTest`, `ListViewModelTest` (`:app`).

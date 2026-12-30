@@ -557,11 +557,19 @@ class RuleParser(
                 return u.first
             }
             // R2.4: other units, only when a name follows.
-            if (word(i) in Lexicon.otherUnits && kind(i + 1) == Kind.WORD) {
+            if (word(i) in Lexicon.otherUnits && nameFollows(i + 1)) {
                 i++
                 return QtyUnit.OTHER
             }
             return null
+        }
+
+        /** A word at [at], or straight after what is in brackets there: "1 bag (200g) spinach". */
+        private fun nameFollows(at: Int): Boolean {
+            if (kind(at) != Kind.LPAREN) return kind(at) == Kind.WORD
+            var j = at + 1
+            while (j < toks.size && kind(j) != Kind.RPAREN) j++
+            return kind(j + 1) == Kind.WORD
         }
 
         fun unitAt(at: Int): Pair<QtyUnit, Int>? = this@RuleParser.unitAt(toks, at)

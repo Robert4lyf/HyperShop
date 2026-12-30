@@ -36,6 +36,11 @@ class ReadAsWrittenTest {
         check(
             "1 bag potatoes" to listOf("1 x 2kg bag potatoes"),
             "1 bag potatoes" to listOf("1 bag potatoes"),
+            // What it holds, in brackets before the name.
+            "200g spinach" to listOf("1 bag (200g) spinach"),
+            "2 passata" to listOf("2 cartons (500g) passata"),
+            "1 bottle red wine" to listOf("1 bottle (750ml) red wine"),
+            "2 leaves" to listOf("2 leaves (optional)"),
             "2 punnets cherry tomatoes" to listOf("2 x 300g punnets cherry tomatoes"),
             "2 punnets cherry tomatoes" to listOf("1 x 300g punnet cherry tomatoes", "200g cherry tomatoes"),
         )
@@ -205,12 +210,11 @@ class ReadAsWrittenTest {
             // No size known: as many as were asked for.
             "1 bottle vodka" to listOf("1 bottle vodka", "60ml vodka"),
             "2 bottles vodka" to listOf("2 bottles vodka", "100ml vodka"),
-            "lemon juice" to listOf("2 lemon juice"),
+            "2 lemons" to listOf("2 lemon juice"),
             // A little of a big one; and measures, not bottles.
             "1 bottle tomato ketchup" to listOf("1 bottle tomato ketchup", "60ml tomato ketchup"),
             "1 bottle vodka" to listOf("2 x 25ml vodka"),
             "1 bottle red wine" to listOf("2 x 125ml red wine"),
             "2 bottles red wine" to listOf("2 x 75cl bottles red wine"),
-            "2 bottles lemon juice" to listOf("2 bottles lemon juice"),
         )
 }

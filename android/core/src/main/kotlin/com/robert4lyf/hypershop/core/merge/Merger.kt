@@ -139,28 +139,36 @@ class Merger(
      * "2 tbsp lime juice" is 1 lime. The recipe's own line is unchanged: only what goes on the list is the fruit.
      * A lemon written by the spoon ("2 tbsp lemon") is the same thing. The rounding is of what [scale] times the recipe
      * needs: 1 tbsp for two people is 4 tbsp for eight, two lemons and not four.
+     *
+     * Lemon juice is a fresh lemon's whatever the recipe says it comes in, so it is never a bottle: one of those is the
+     * lemons that would fill it.
      */
     fun juiceAsFruit(
         p: ParsedIngredient,
         locale: UnitLocale,
         scale: Rational = Rational.ONE,
     ): ParsedIngredient {
-        val (fruit, yieldMl) = JUICE[catalogEntry(p.name)?.id] ?: return p
+        val (fruit, yieldMl) = Juice.FRUIT[catalogEntry(p.name)?.id] ?: return p
         val said = (p.raw + " " + p.note.orEmpty()).lowercase()
-        if (BOTTLED.any { it in said }) return p
+        if (fruit != Juice.LEMON && BOTTLED.any { it in said }) return p
+        val ofLemon = fruit == Juice.LEMON && p.name.endsWith("juice")
         val q = p.shopBase(locale)
-        val liquid = q[BaseKey.VOLUME] + q[BaseKey.MASS]
+        val liquid = q[BaseKey.VOLUME] + q[BaseKey.MASS] + if (ofLemon) inBottles(p, locale) else Rational.ZERO
         val whole = q[BaseKey.ITEMS]
         val n =
             when {
-                !liquid.isZero -> Rational.of(ceil((liquid * scale).toDouble() / yieldMl - SLACK).toLong().coerceAtLeast(1)) / scale
-                !whole.isZero -> return p // already counted as fruit: "juice of 2 lemons"
+                !liquid.isZero -> Juice.whole(liquid * scale, yieldMl) / scale
+                !whole.isZero -> if (ofLemon) whole else return p // already counted as fruit: "juice of 2 lemons"
                 q.isPresence && !p.name.endsWith("juice") -> return p // "lemon wedges, to serve"
                 // "1 squeeze of lemon juice", "lemon juice": one, for however many.
                 else -> Rational.ONE / scale
             }
         val part = if (p.name.endsWith("juice")) "juice" else p.name.substringAfter(' ', "").ifEmpty { "it" }
-        val amount = p.quantity?.let { q -> listOfNotNull(p.quantityMax?.let { "$q-$it" } ?: "$q", p.unit?.serial).joinToString(" ") }
+        val amount =
+            p.quantity?.takeIf { whole.isZero }?.let {
+                    q ->
+                listOfNotNull(p.quantityMax?.let { "$q-$it" } ?: "$q", p.unit?.serial).joinToString(" ")
+            }
         val juice = amount?.let { "for $it $part" } ?: "for the $part"
         return p.copy(
             name = fruit,
@@ -172,6 +180,20 @@ class Merger(
             altUnit = null,
             note = listOfNotNull(juice, p.note).joinToString(", "),
         )
+    }
+
+    /** The ml in "2 bottles lemon juice", for what is bought as fruit; none when [p] counts no container. */
+    private fun inBottles(
+        p: ParsedIngredient,
+        locale: UnitLocale,
+    ): Rational {
+        val line = CountedLine.of(p.raw)
+        val n = p.quantityMax ?: p.quantity
+        if (n == null || p.unit == null || p.unit !in HOLDERS || p.unit == QtyUnit.OTHER && !line.countsContainers) return Rational.ZERO
+        val said = sizeOf(p, line, locale)?.let { QtyBase.of(it.amount, it.unit, locale) }?.let { it[BaseKey.VOLUME] + it[BaseKey.MASS] }
+        // A sachet or a squeeze that doesn't say is a little: one lemon.
+        val each = said ?: Juice.BOTTLE.takeIf { line.counts("bottle") || line.counts("carton") } ?: Rational.ZERO
+        return n * each
     }
 
     /** How many whole fruit [p]'s juice is at [scale] times the recipe ([juiceAsFruit]); null when it isn't juice bought as fruit. */
@@ -434,18 +456,6 @@ class Merger(
         /** "1 × box of 6". */
         val OF_SO_MANY = Regex("""\bof (\d{1,3})\b""")
 
-        /** Catalogue id → the fruit bought for it, and the juice one gives (ml). */
-        val JUICE =
-            mapOf(
-                "lemon_juice" to ("lemon" to 45.0),
-                "lime_juice" to ("lime" to 30.0),
-                "lemon" to ("lemon" to 45.0),
-                "lime" to ("lime" to 30.0),
-            )
-
-        /** Fruit vary: a line a little over a whole fruit's juice (¼ cup of lime) is still that many fruit. */
-        const val SLACK = 0.15
-
         /** Produce counted in sticks, whichever of "stalk" or "stick" the recipe says. */
         val STICKS = setOf("celery", "rhubarb")
         val NAMED_STICKS = Regex("""\b(?:stick|stalk|rib)s?$""")
@@ -453,4 +463,32 @@ class Merger(
         /** Words saying the juice is bought as juice. */
         val BOTTLED = listOf("bottle", "concentrate", "squeezy", "jif", "carton", "shop-bought", "store-bought")
     }
+}
+
+/** Juice bought as the fruit it is squeezed from ([Merger.juiceAsFruit]). */
+internal object Juice {
+    const val LEMON = "lemon"
+
+    /** What a bottle holds when it doesn't say (ml). */
+    val BOTTLE = Rational.of(250)
+
+    /** Catalogue id → the fruit bought for it, and the juice one gives (ml). */
+    val FRUIT =
+        mapOf(
+            LEMON to (LEMON to 45.0),
+            "lime_juice" to ("lime" to 30.0),
+            "lime" to ("lime" to 30.0),
+        )
+
+    /** Fruit vary: a line a little over a whole fruit's juice (¼ cup of lime) is still that many fruit. */
+    private const val SLACK = 0.15
+
+    /** Whole fruit giving [yieldMl] each for [ml] of juice: one at least. */
+    fun whole(
+        ml: Rational,
+        yieldMl: Double,
+    ): Rational = Rational.of(ceil(ml.toDouble() / yieldMl - SLACK).toLong().coerceAtLeast(1))
+
+    /** Whole lemons for [ml] of juice; none for none. */
+    fun lemons(ml: Rational): Rational = if (ml.isZero) ml else whole(ml, FRUIT.getValue(LEMON).second)
 }

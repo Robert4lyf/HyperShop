@@ -88,7 +88,7 @@ chervil,chervil,chervil,,PRODUCE,false,pack,presence,,,Herbs,,agent-estimate
 marjoram,marjoram,marjoram,,PRODUCE,false,pack,presence,,,Herbs,,agent-estimate
 bay_leaf,bay leaf,bay leaves,bay leave|bay,SPICES_CONDIMENTS,false,jar,presence,,1 × 3 g jar (dried),Herbs & spices,,sourced
 mixed_herbs_fresh,mixed herbs,mixed herbs,herb|herbs|fresh herbs|bouquet garni,PRODUCE,false,pack,presence,,,Herbs,,agent-estimate
-lemon,lemon,lemons,lemon wedge|lemon zest|lemon rind|lemon peel,PRODUCE,false,each,count,,,Fruit,130,sourced
+lemon,lemon,lemons,lemon wedge|lemon zest|lemon rind|lemon peel|lemon juice|bottled lemon juice|lemon juice concentrate|jif lemon|jif lemon juice,PRODUCE,false,each,count,,,Fruit,130,sourced
 lime,lime,limes,lime wedge|lime zest,PRODUCE,false,each,count,,,Fruit,80,sourced
 orange,orange,oranges,orange zest|orange peel|orange rind|navel orange,PRODUCE,false,each,count,,,Fruit,180,sourced
 blood_orange,blood orange,blood oranges,,PRODUCE,false,each,count,,,Fruit,,agent-estimate
@@ -487,7 +487,6 @@ orange_liqueur,orange liqueur,orange liqueur,grand marnier|cointreau|triple sec,
 bitters,angostura bitters,angostura bitters,bitters|lemon bitters,DRINKS,false,bottle,presence,,,Wine & spirits,,agent-estimate
 orange_juice,orange juice,orange juice,fresh orange juice,DRINKS,false,carton,volume,248,1 × 1 l carton,Juice & soft drinks,,sourced
 apple_juice,apple juice,apple juice,,DRINKS,false,carton,volume,248,,Juice & soft drinks,,agent-estimate
-lemon_juice,lemon juice,lemon juice,bottled lemon juice,DRINKS,false,bottle,presence,,1 × 250 ml bottle,Juice & soft drinks,,sourced
 lime_juice,lime juice,lime juice,bottled lime juice,DRINKS,false,bottle,presence,,,Juice & soft drinks,,agent-estimate
 tonic,tonic water,tonic water,,DRINKS,false,bottle,count,,,Juice & soft drinks,,agent-estimate
 soda_water,soda water,soda water,sparkling water|club soda|carbonated water|seltzer,DRINKS,false,bottle,count,,,Juice & soft drinks,,agent-estimate

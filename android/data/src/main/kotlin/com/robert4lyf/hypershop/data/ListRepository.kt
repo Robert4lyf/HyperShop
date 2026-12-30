@@ -3,6 +3,7 @@ package com.robert4lyf.hypershop.data
 import androidx.room.withTransaction
 import com.robert4lyf.hypershop.core.catalog.Catalog
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
+import com.robert4lyf.hypershop.core.catalog.Retired
 import com.robert4lyf.hypershop.core.merge.ApplyResult
 import com.robert4lyf.hypershop.core.merge.Contribution
 import com.robert4lyf.hypershop.core.merge.Display
@@ -1221,7 +1222,7 @@ class ListRepository(
                 quantity = v / (typed?.baseFactor(UnitLocale.UK) ?: Rational.ONE),
                 unit = unit,
             ).let { p ->
-                // On the list as juice, so it was typed as a bottle of it: a recipe's "lemon juice" would be lemons.
+                // On the list as juice, so it was typed as a bottle of it: a recipe's "lime juice" would be limes.
                 if (merger.juiceAsFruit(p, UnitLocale.UK) == p) p else p.copy(note = "bottled")
             }
         }
@@ -1910,7 +1911,7 @@ class ListRepository(
                 dao.renameTripItems(from, to)
                 dao.deleteTripItems(from)
             }
-            for ((from, to) in named) renameShelfRanks(from, to)
+            for ((from, to) in named) if (from.removePrefix("cat:") !in Retired.into) renameShelfRanks(from, to)
             dao.putMeta(dao.meta()!!.copy(catalogVersion = snap.version))
             true
         }
@@ -1936,17 +1937,23 @@ class ListRepository(
             ).distinct()
                 .filter { it.startsWith("name:") }
                 .mapNotNull { k -> normaliser.entry(k.removePrefix("name:"))?.let { k to it.mergeKey } }
-        return gone + since
+        val retired =
+            Retired.into.filter {
+                    (old, now) ->
+                old !in snap.byId && now in snap.byId
+            }.map { (old, now) -> "cat:$old" to "cat:$now" }
+        return gone + since + retired
     }
 
     /**
      * Your own "dried spaghetti", deleted, is the catalogue's spaghetti again. That yours was always at home, or had an
-     * aisle of its own, isn't said of that one for you: it would be left off lists unasked.
+     * aisle of its own, isn't said of that one for you: it would be left off lists unasked. Nor is it of a lemon that there
+     * was always a bottle of its juice.
      */
     private fun yoursIntoAnother(
         from: String,
         to: String,
-    ) = from.startsWith("cat:user_") && to.startsWith("cat:")
+    ) = (from.startsWith("cat:user_") || from.removePrefix("cat:") in Retired.into) && to.startsWith("cat:")
 
     /**
      * What is still to buy, counted as an import would count it now ([Merger.bought]): "1 carton passata" already on the

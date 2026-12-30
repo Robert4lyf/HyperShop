@@ -249,7 +249,6 @@ weights from the USDA FoodData Central SR Legacy and FNDDS 2024 dataset download
 | cumin_seed | – | 1 × 37 g jar | – | [Tesco Whole Cumin Seeds 37g](https://www.trolley.co.uk/product/tesco-whole-cumin-seeds/MQU422) | sourced |
 | garlic_powder | – | 1 × 56 g jar | – | [Tesco Garlic Granules 56g](https://www.trolley.co.uk/product/tesco-garlic-granules/RJW679), [Sainsbury's Garlic Granules 58g](https://www.trolley.co.uk/product/sainsburys-garlic-granules/GBX190) | sourced — the UK own-brand product is called *granules* (see Table B) |
 | onion_powder | – | 1 × 58 g jar | – | [Sainsbury's Onion Granules 58g](https://www.trolley.co.uk/product/sainsburys-onion-granules/IUQ831) | sourced — UK name is *granules* (Table B) |
-| lemon_juice | – | 1 × 250 ml bottle | – | [Sainsbury's Lemon Juice 250ml](https://www.trolley.co.uk/product/sainsburys-lemon-juice/JKK977) (Tesco 500 ml) | sourced |
 | orange_juice | – | 1 × 1 l carton | – | [Tesco Pure Orange Juice 1l](https://www.trolley.co.uk/product/tesco-pure-orange-juice-with-bits/HDG939) | sourced |
 | white_wine | – | 1 × 75 cl bottle | – | [Sainsbury's House Sweet White 75cl](https://www.trolley.co.uk/product/sainsburys-house-sweet-white/KNL653) | sourced (standard UK wine bottle) |
 | red_wine | – | 1 × 75 cl bottle | – | same 75 cl standard; no own-brand red listing fetched | estimate (75 cl is the legal standard size, not checked here) |

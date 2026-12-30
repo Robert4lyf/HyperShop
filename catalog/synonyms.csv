@@ -169,7 +169,7 @@ boneless chicken breast,chicken_breast
 boneless chicken thigh,chicken_thigh
 boneless lamb shoulder,lamb
 boneless skinless chicken breast,chicken_breast
-bottled lemon juice,lemon_juice
+bottled lemon juice,lemon
 bottled lime juice,lime_juice
 bouillon,stock_cube
 bouillon cube,stock_cube
@@ -929,6 +929,8 @@ jam,jam
 japanese breadcrumbs,panko
 jarred roasted peppers,roasted_pepper
 jasmine rice,jasmine_rice
+jif lemon,lemon
+jif lemon juice,lemon
 jumbo shrimp,prawn
 juniper berries,juniper
 juniper berry,juniper
@@ -996,7 +998,8 @@ legs of lamb,lamb_leg
 lemon,lemon
 lemon bitters,bitters
 lemon grass,lemongrass
-lemon juice,lemon_juice
+lemon juice,lemon
+lemon juice concentrate,lemon
 lemon peel,lemon
 lemon rind,lemon
 lemon sole,sole
