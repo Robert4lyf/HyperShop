@@ -290,6 +290,11 @@ class WatchSync {
         if (acked >= nextSeq) {
             helloDue = true;
         } else if (acked > ackedThrough || inFlight) {
+            // Behind what is settled here: the hello that voided the rest was lost, and the phone
+            // would wait for them for good.
+            if (acked < ackedThrough) {
+                helloDue = true;
+            }
             settle(acked, ax as Lang.Dictionary<Lang.Number, Lang.String>, pageRev);
         }
 

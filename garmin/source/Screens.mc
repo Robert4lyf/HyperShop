@@ -22,7 +22,6 @@ class Screens {
 
     private const VIBRATE_KEY = "vb";
     private const DEBOUNCE_MS = 700;
-    private const SUB_CHARS = 18;
     //! Rows: the focused one is taller, for a name wrapped onto two lines and its sub-line.
     private const ROW_H = 48;
     private const FOCUS_ROW_H = 92;
@@ -42,7 +41,11 @@ class Screens {
     private var _builtCodes as Lang.Array<Lang.String> = [] as Lang.Array<Lang.String>;
     //! Each built aisle's heading, or null where it has none (all of it ticked).
     private var _headers as Lang.Array<HeaderRow or Null> = [] as Lang.Array<HeaderRow or Null>;
-    private var _lastPress as Lang.Number = -DEBOUNCE_MS;
+    //! The open list was built with nothing to get.
+    private var _allDone as Lang.Boolean = false;
+    //! When a tick was last pressed, by the device's timer; null before the first. The timer runs from the watch's start-up and
+    //! goes negative after 25 days on, so no number can stand for "long ago".
+    private var _lastPress as Lang.Number or Null = null;
     //! The item ticked last, for the "Undo" row.
     private var _lastTicked as Lang.Number = -1;
 
@@ -123,7 +126,8 @@ class Screens {
                 rows += 1;
             }
         }
-        if (sync.hasSnapshot && firstOpen < 0 && sync.items.size() > 0) {
+        _allDone = sync.hasSnapshot && firstOpen < 0 && sync.items.size() > 0;
+        if (_allDone) {
             menu.addItem(new HeaderRow("alldone", text(Rez.Strings.AllDone), null));
             rows += 1;
         }
@@ -265,7 +269,7 @@ class Screens {
         if (sub.length() == 0) {
             return null;
         }
-        return sub.length() > SUB_CHARS ? sub.substring(0, SUB_CHARS) : sub;
+        return sub;
     }
 
     function onListSelected(item as WatchUi.MenuItem) as Void {
@@ -298,8 +302,12 @@ class Screens {
     private function onItemSelected(item as ItemRow) as Void {
         var id = item.getId() as Lang.Number;
         var now = System.getTimer();
-        if (now - _lastPress < DEBOUNCE_MS) {
-            return;
+        var last = _lastPress;
+        if (last != null) {
+            var since = now - last;
+            if (since >= 0 && since < DEBOUNCE_MS) {
+                return;
+            }
         }
         _lastPress = now;
         var wasDone = item.isDone();
@@ -408,6 +416,12 @@ class Screens {
             showList(null);
             return;
         }
+        if (_allDone && anyOpen(view)) {
+            // Something bought is to be got again (more was added on the phone). "All done" is wrong
+            // now, and with nothing open on screen there is no place to lose.
+            showList(null);
+            return;
+        }
         // The same rows, so the focus stays where it is: ticks are sorted at the next one. The name can
         // have changed too ("2 onions", now "8 onions"), and a tick buys what the phone's newest list says.
         setStatus(menu);
@@ -447,6 +461,15 @@ class Screens {
         if (status instanceof TextRow) {
             (status as TextRow).setText(statusLine(), noticeLine());
         }
+    }
+
+    private function anyOpen(view as Lang.Dictionary<Lang.Number, Lang.Boolean>) as Lang.Boolean {
+        for (var i = 0; i < _builtItems.size(); i++) {
+            if (view.get(_builtItems[i]) == false) {
+                return true;
+            }
+        }
+        return false;
     }
 
     //! The same aisles in the same order, each with the same items, as the open list was built with.

@@ -1342,3 +1342,14 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
     it means a British one, as one typed in does.
   - Check: `ReadAsWrittenTest`, `JuiceAsFruitTest`, `RekeyTest`, `DisplayBuyTest`. Four more lines of the labelled sets are right, so
     their floors and recorded readings went up.
+- [x] [hunt-16] The same hunt: the watch, and arranging items.
+  - Ticks were ignored for as long as the watch had been on for 25 days: its timer goes negative then, and every press looked like a
+    double one.
+  - A list that didn't get through to the watch is sent again after 5, 15 and 60 seconds; it waited for the next change.
+  - After a restore, a lost hello left ticks unsent until the watch app was opened again. The watch now notices from the phone's
+    answer and says hello again (vector `epoch-hello-lost`).
+  - "All done" goes when something bought is to be got again. "Undo 2 x 400g tins chopped tomatoes" keeps its "Undo".
+  - Arrange items with something in the group already bought saved an order that wasn't the one shown. Bought rows stay in their
+    places while arranging, and sink again on Done.
+  - Check: `WatchSyncCoordinatorTest`, `ListViewModelTest`, `SyncVectorTest`, the sync model. The watch's screens are compiled in CI
+    only.

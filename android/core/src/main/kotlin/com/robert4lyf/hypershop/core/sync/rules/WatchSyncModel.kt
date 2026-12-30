@@ -131,6 +131,8 @@ class WatchSyncModel(
         if (page.ackedThrough >= nextSeq) {
             helloDue = true
         } else if (page.ackedThrough > ackedThrough || inFlight) {
+            // Behind what is settled here: the hello that voided the rest was lost, and the phone would wait for them for good.
+            if (page.ackedThrough < ackedThrough) helloDue = true
             for (p in outbox.filter { (it.seq ?: Int.MAX_VALUE) <= page.ackedThrough }) {
                 val r = page.ackExceptions.firstOrNull { it.first == p.seq }?.second ?: OpResult.OK
                 results[p.seq!!] = r

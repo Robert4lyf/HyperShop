@@ -104,7 +104,9 @@ Every change bumps `listRev` and the item's `rev`.
   `onStop`. Outbox full → ticking blocked ("Sync with phone").
 - **Acks.** Any reply ends the in-flight batch. Ops with `seq ≤ at` leave the
   outbox; results come from `ax` (default `ok`): `partial` → "1 more",
-  `rejected` → "Changed on phone". An `ok` op stays drawn on top of the snapshot
+  `rejected` → "Changed on phone". An `at` below `ackedThrough` that answers a
+  batch means the phone never heard the hello that voided the seqs between
+  (see Epoch): `helloDue`. An `ok` op stays drawn on top of the snapshot
   until a snapshot at least as new as the ack's `lr` arrives.
 - **Snapshots.** Pages are kept per `lr` until pages `0 … pgs−1` are all there;
   then the snapshot replaces the cache. Pages with a lower `lr` than the cache

@@ -1,0 +1,126 @@
+{
+  "name": "epoch-hello-lost",
+  "group": "epoch",
+  "description": "After a restore the hello that voids the discarded seq is lost: the phone answers the next op from behind what the watch has settled, so the watch says hello again and the op is applied.",
+  "steps": [
+    {
+      "do": "phone.add",
+      "name": "Onion"
+    },
+    {
+      "do": "phone.add",
+      "name": "Milk"
+    },
+    {
+      "do": "watch.hello"
+    },
+    {
+      "do": "settle"
+    },
+    {
+      "do": "watch.toggle",
+      "item": 1
+    },
+    {
+      "do": "settle"
+    },
+    {
+      "do": "watch.toggle",
+      "item": 2
+    },
+    {
+      "do": "settle"
+    },
+    {
+      "expect": {
+        "phone.lastSeq": 2
+      }
+    },
+    {
+      "do": "watch.toggle",
+      "item": 1
+    },
+    {
+      "do": "watch.send"
+    },
+    {
+      "do": "drop",
+      "to": "phone"
+    },
+    {
+      "do": "phone.newEpoch",
+      "epoch": 5
+    },
+    {
+      "do": "watch.hello"
+    },
+    {
+      "do": "deliver",
+      "to": "phone"
+    },
+    {
+      "expect": {
+        "phone.lastSeq": 2
+      }
+    },
+    {
+      "do": "deliverAll",
+      "to": "watch"
+    },
+    {
+      "expect": {
+        "watch.epoch": 5,
+        "watch.outbox": 0,
+        "watch.ackedThrough": 3,
+        "watch.nextSeq": 4,
+        "watch.helloDue": true
+      }
+    },
+    {
+      "do": "watch.hello"
+    },
+    {
+      "do": "drop",
+      "to": "phone"
+    },
+    {
+      "do": "watch.toggle",
+      "item": 2
+    },
+    {
+      "do": "watch.timeout"
+    },
+    {
+      "do": "watch.send"
+    },
+    {
+      "do": "deliver",
+      "to": "phone"
+    },
+    {
+      "do": "deliverAll",
+      "to": "watch"
+    },
+    {
+      "expect": {
+        "phone.lastSeq": 2,
+        "watch.outbox": 1,
+        "watch.ackedThrough": 3,
+        "watch.helloDue": true
+      }
+    },
+    {
+      "do": "settle"
+    },
+    {
+      "expect": {
+        "phone.lastSeq": 4,
+        "watch.outbox": 0,
+        "phone.done": {
+          "2": false
+        },
+        "converged": true
+      }
+    }
+  ]
+}

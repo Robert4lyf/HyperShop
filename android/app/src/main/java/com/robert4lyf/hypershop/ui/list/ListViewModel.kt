@@ -307,6 +307,7 @@ class ListViewModel(
                 v.layout,
                 src,
                 v.shelf,
+                boughtSink = !v.arranging,
             ).let { ui ->
                 ui.copy(
                     readyJobs = ready.map { it.id },
@@ -472,6 +473,7 @@ class ListViewModel(
         view: ListView = ListView.STORE,
         src: Sources = Sources(emptyMap(), emptyMap(), emptyMap()),
         shelf: ShelfOrder = ShelfOrder(),
+        boughtSink: Boolean = true,
     ): ListUi {
         val from = fromTitles(list, src)
         val rows =
@@ -498,11 +500,12 @@ class ListViewModel(
                 ) to item.position
             }
         // X.9: groups keep together in every view (the herbs, the salad), as arranged or in the catalogue's
-        // order; within a group what was arranged first, then the rest as added. Bought rows sink in their group.
+        // order; within a group what was arranged first, then the rest as added. Bought rows sink in their group, but
+        // not while arranging: what is moved is the order shown, and that is what is saved.
         val order =
             compareBy<Pair<ListRow, Int>>(
                 { shelf.groupSort(it.first.aisle, it.first.group, c.catalog.groupRank(it.first.aisle, it.first.group)) },
-                { it.first.state == TickState.DONE },
+                { boughtSink && it.first.state == TickState.DONE },
                 { shelf.itemSort(it.first.slot()) },
                 { it.second },
             )

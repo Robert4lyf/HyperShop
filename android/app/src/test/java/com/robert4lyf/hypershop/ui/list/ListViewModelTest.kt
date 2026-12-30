@@ -104,6 +104,31 @@ class ListViewModelTest {
         await(vm.ui) { names(it) == listOf("dill", "basil", "mint", "carrot", "lemon") }
     }
 
+    /** Bought rows sink, but not while arranging: the order shown is the order saved, and a move past one is seen. */
+    @Test
+    fun arrangingWithSomethingBoughtSavesTheOrderShown() {
+        val c = TestContainer.create()
+        c.add("2 onions", "4 potatoes", "3 carrots")
+        val vm = tracked(ListViewModel(c))
+
+        fun names(u: ListUi) = u.aisles.single().second.map { it.name }
+        var ui = await(vm.ui) { it.loaded && it.aisles.isNotEmpty() }
+        runBlocking { c.repository.toggle(ui.row("onion").id) }
+        await(vm.ui) { names(it) == listOf("potato", "carrot", "onion") }
+        vm.arrange(true)
+        ui = await(vm.ui) { it.arranging }
+        assertEquals(listOf("onion", "potato", "carrot"), names(ui))
+        vm.moveItemToEnd(ui.row("potato"), top = false)
+        ui = await(vm.ui) { names(it) == listOf("onion", "carrot", "potato") }
+        vm.moveItem(ui.row("carrot"), -1)
+        await(vm.ui) { names(it) == listOf("carrot", "onion", "potato") }
+        vm.arrange(false)
+        await(vm.ui) { names(it) == listOf("carrot", "potato", "onion") }
+        // To buy again: back in its place, not last.
+        runBlocking { c.repository.toggle(ui.row("onion").id) }
+        await(vm.ui) { names(it) == listOf("carrot", "onion", "potato") }
+    }
+
     @Test
     fun byRecipeGivesEachRecipeACardThenSharedThenByHand() {
         val c = TestContainer.create()
@@ -651,5 +676,16 @@ class ListViewModelTest {
         val walked = listOf(AisleCode.DAIRY_EGGS, AisleCode.PRODUCE)
         val second = await(vm.ui) { it.activeStore == 2L && it.aisles.map { a -> a.first } == walked }
         assertEquals(walked, second.aisles.map { it.first })
+    }
+
+    /** Two millilitres more than the label's "2.27 l" made a second bottle. */
+    @Test
+    fun fourPintsOfMilkAreOneBottle() {
+        val c = TestContainer.create()
+        c.add("4 pints milk")
+        val vm = tracked(ListViewModel(c))
+        assertEquals("1 bottle milk", await(vm.ui) { it.loaded && it.aisles.isNotEmpty() }.row("milk").main)
+        c.add("4 pints milk")
+        await(vm.ui) { it.row("milk").main == "2 bottles milk" }
     }
 }

@@ -18,7 +18,9 @@ import com.robert4lyf.hypershop.data.ListRepository
 import com.robert4lyf.hypershop.data.WatchListView
 import com.robert4lyf.hypershop.data.WatchReply
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -63,6 +65,8 @@ class WatchSyncCoordinator(
      * a restore the process died in is finished first. Messages wait in the inbox until then.
      */
     private val ready: suspend () -> Unit = {},
+    /** The waits before a list that did not get through is sent again; after the last, not until something else sends. */
+    private val retryAfterMs: List<Long> = listOf(5_000L, 15_000L, 60_000L),
 ) {
     private val inbox = Channel<Map<*, *>>(INBOX)
     private val sending = Mutex()
@@ -183,7 +187,33 @@ class WatchSyncCoordinator(
         val v = repository.watchView(store())
         if (onlyIfNew && v.list.listRev.toInt() == sentRev) return@withLock
         val pages = SnapshotPager.build(input(v, installId, reply()), cap)
-        if (sendPages(pages)) sentRev = v.list.listRev.toInt()
+        if (sendPages(pages)) {
+            sentRev = v.list.listRev.toInt()
+            retry?.cancel()
+            failed = 0
+        } else {
+            // Not even a listRev it had: a hello is answered with it because the watch may have lost it.
+            sentRev = -1
+            retryLater()
+        }
+    }
+
+    /** The next try, and how many have failed in a row. Both only touched under [sending]. */
+    private var retry: Job? = null
+    private var failed = 0
+
+    /** The watch cannot tell a list it never got from one that never changed, so it does not ask. */
+    private fun retryLater() {
+        retry?.cancel()
+        val wait = retryAfterMs.getOrNull(failed)
+        failed = if (wait == null) 0 else failed + 1
+        if (wait == null) return
+        retry =
+            scope.launch {
+                delay(wait)
+                // On its own: a send that gets through cancels [retry], and must not cancel itself.
+                scope.launch { push(force = false) }
+            }
     }
 
     private suspend fun send(pages: List<SnapshotPage>): Boolean = sending.withLock { sendPages(pages) }
