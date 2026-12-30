@@ -192,7 +192,7 @@ class AppContainer(
             store = { settings.activeStore.first() },
             log = log::log,
             clock = clock,
-            cap = PayloadCap(bytes = PayloadCap.FR245_BYTES),
+            cap = PayloadCap(bytes = PayloadCap.FR245_BYTES, maxItems = PayloadCap.FR245_ITEMS),
             ready = { awaitReady() },
         )
 

@@ -2369,6 +2369,15 @@ class ListRepository(
     suspend fun watchAck(installId: Int): WatchReply =
         db.withTransaction { reply(installId, dao.install(installId)?.lastSeq ?: 0, full = true) }
 
+    /**
+     * [watchView] and, for [acksFor], its [watchAck], read together. Acks read after the list could cover a
+     * batch the list does not show yet: the watch would drop a tick as done and be shown the row unticked.
+     */
+    suspend fun watchViewWithAck(
+        storeId: Long,
+        acksFor: Int?,
+    ): Pair<WatchListView, WatchReply?> = db.withTransaction { watchView(storeId) to acksFor?.let { watchAck(it) } }
+
     private suspend fun reply(
         installId: Int,
         last: Int,

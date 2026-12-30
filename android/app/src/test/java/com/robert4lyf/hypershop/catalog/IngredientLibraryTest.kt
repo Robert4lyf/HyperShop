@@ -1,6 +1,7 @@
 package com.robert4lyf.hypershop.catalog
 
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
+import com.robert4lyf.hypershop.core.model.Rational
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -82,6 +83,26 @@ class IngredientLibraryTest {
             // Where one is the pack, it is the pack you say: a tofu of 450 g and 150 g more are two (bug hunt, December).
             lib.save(EntryEdit.of(catalog.byId.getValue("tofu")).copy(packNote = "1 × 450 g pack"))
             assertEquals(450.0, catalog.byId.getValue("tofu").gramsEach!!.toDouble(), 0.0)
+        }
+
+    /**
+     * [hunt-23] "Grams per cup: 0.0004" passed as more than nothing and was kept as nothing, and a row with cups and
+     * grams to add up then divided by it: the list crashed every time it was drawn. It is no weight at all, wherever
+     * it comes from: an edit from before it was refused, or a backup's.
+     */
+    @Test
+    fun aCupWeightTooSmallToBeOneIsNone() =
+        runBlocking {
+            val flour = EntryEdit.of(base.byId.getValue("flour"))
+            assertNull(flour.copy(id = "user_dust", gramsPerCup = 0.0004).toEntry().gramsPerCup)
+            assertNull(flour.copy(id = "user_dust", gramsPerCup = 0.0).toEntry().gramsPerCup)
+            assertEquals(Rational.of(1, 1000), flour.copy(gramsPerCup = 0.001).toEntry().gramsPerCup)
+            // An edit an older version kept: read as none given, so the catalogue's own weight stands.
+            assertEquals(listOf(flour.copy(gramsPerCup = null)), IngredientLibrary.mended(listOf(flour.copy(gramsPerCup = 0.0004)), base))
+            val (lib, catalog) = library()
+            lib.replaceAll(listOf(flour.copy(gramsPerCup = 0.0004)))
+            assertEquals(base.byId.getValue("flour").gramsPerCup, catalog.byId.getValue("flour").gramsPerCup)
+            assertTrue(catalog.entries.none { it.gramsPerCup != null && it.gramsPerCup!! <= Rational.ZERO })
         }
 
     @Test

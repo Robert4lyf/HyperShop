@@ -143,8 +143,10 @@ first. Ack-only replies read `epochAndRev()` rather than the list.
 384 bytes × 16 pages (the test vectors' size); the app uses 2048 bytes × 16
 pages (`PayloadCap.FR245_BYTES`), half of what the Hand-off B probe measured on
 the Forerunner 245 (4096 B both ways, the probe's ceiling).
+The app also sends at most 120 rows (`PayloadCap.FR245_ITEMS`): an estimate
+from the watch app's 128 KB, not measured on a watch.
 Each page carries the envelope and acks first. Then aisles, then items. When
-it all needs more than `maxPages`, drop in order: DONE items (except ticked in
+it all needs more than `maxPages`, or is more rows than that, drop in order: DONE items (except ticked in
 the last 30 minutes or in the current aisle), then shorten names to 16
 characters, then unticked items from the end of the store order. `mo` counts
 what was left off; each aisle's `left` counts all its unticked items, so the

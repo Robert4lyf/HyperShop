@@ -195,10 +195,16 @@ class BackupManager(
         ).mended()
     }
 
-    /** What older versions could write that a restore would refuse, put right the one way it can be. */
+    /**
+     * What older versions could write that a restore would refuse, put right the one way it can be: rows today's
+     * export leaves out ([BackupData.asWrittenToday]), and a list view this version no longer has, which reads as
+     * the store order here as it does in the phone's own settings ([com.robert4lyf.hypershop.settings.Settings.listView]).
+     * Only a view the app once had: any other word there is still a damaged file.
+     */
     private fun BackupFile.mended(): BackupFile =
         copy(
-            data = data.withKnownStores(),
+            data = data.withKnownStores().asWrittenToday(),
+            settings = if (settings.listView in RETIRED_VIEWS) settings.copy(listView = ListView.STORE.name) else settings,
             libraryEdits = IngredientLibrary.mended(libraryEdits),
         )
 
@@ -208,7 +214,8 @@ class BackupManager(
         available: Set<String>? = null,
     ): BackupSummary {
         val live = f.data.items.filter { it.deletedAt == null }.map { it.id }.toSet()
-        val recipes = f.data.recipes.count { it.lastAddedAt != null }
+        // Saved recipes, not their copies: Edit and Add again each store another row of the same library entry.
+        val recipes = f.data.recipes.filter { it.lastAddedAt != null }.map { it.libraryKey ?: it.url ?: "r:${it.id}" }.distinct().size
         val named = f.data.recipeNotes.filter { it.photo != null }
         val have = named.mapNotNull { it.photo }.filter { available == null || it in available }.toSet()
         val missing = named.filter { available != null && it.photo !in available && it.photoUrl == null }.mapNotNull { it.photo }.toSet()
@@ -507,6 +514,10 @@ class BackupManager(
         beforeStage(Stage.REKEY)
         // The library edits may have changed the catalogue; the list's keys follow.
         c.repository.rekeyIfCatalogChanged()
+        // The units and the store being walked were restored after the list's revs last moved, and nothing above
+        // moves them again unless the catalogue changed: the watch and the widget would go on showing the list in
+        // the old units and the old store's order. Every rev moves once more (again on a replay, which is harmless).
+        c.repository.unitsChanged()
         beforeStage(Stage.DONE)
         return emptyList()
     }
@@ -518,6 +529,9 @@ class BackupManager(
     enum class Recovery { FINISHED, ROLLED_BACK, STUCK }
 
     companion object {
+        /** List views older versions had and wrote into their backups ("by type", until the review of 2026-10-27). */
+        private val RETIRED_VIEWS = setOf("TYPE")
+
         /** Well above any real backup (a 500-recipe library is a few MB). */
         const val MAX_BYTES = 64 * 1024 * 1024
 

@@ -81,6 +81,21 @@ data class BackupData(
             storePacks = storePacks.filter { it.storeId in known },
         )
     }
+
+    /**
+     * As [ListRepository.exportBackup] writes it today, for a file from before it did: an alias or a "deleted" row
+     * whose item has gone for good is left out, and a recipe's title is cut to what a backup takes. Each was written
+     * as it stood by older versions, and their own files were then refused as damaged. Keep the two in step.
+     */
+    fun asWrittenToday(): BackupData {
+        val itemIds = items.map { it.id }.toSet()
+        val max = ListRepository.MAX_TEXT
+        return copy(
+            aliases = aliases.filter { it.newId in itemIds && it.oldId !in itemIds },
+            deleted = deleted.filter { it.id in itemIds },
+            recipes = recipes.map { r -> r.title?.takeIf { it.length > max }?.let { r.copy(title = it.take(max)) } ?: r },
+        )
+    }
 }
 
 private const val SECOND_STORE = 2L
@@ -186,7 +201,8 @@ object BackupValidator {
         for (i in b.items) {
             check(i.aisleCode in aisleNames, "item ${i.id}: unknown aisle ${i.aisleCode}")
             check(
-                i.mergeKey.length in 1..MAX_TEXT && i.displayName.length <= MAX_TEXT && i.normName.length <= MAX_TEXT,
+                i.mergeKey.length in 1..MAX_TEXT && i.displayName.length <= MAX_TEXT && i.normName.length <= MAX_TEXT &&
+                    (i.catalogId?.length ?: 0) <= MAX_TEXT,
                 "item ${i.id}: text too long",
             )
             check(i.rev >= 1, "item ${i.id}: rev below 1")
@@ -210,12 +226,18 @@ object BackupValidator {
         check(b.stores.size <= MAX_STORES, "stores: ${b.stores.size} is more than a backup can hold")
         val storeIds = b.stores.map { it.id }.toSet()
         check(storeIds.size == b.stores.size, "duplicate stores")
+        for (st in b.stores) check(st.name.length <= MAX_TEXT, "store ${st.id}: name too long")
         val orderKeys = b.aisleOrder.map { it.storeId to it.aisleCode }
         check(orderKeys.size == orderKeys.toSet().size, "duplicate aisle order rows")
         val usageKeys = b.usage.map { it.date to it.model }
         check(usageKeys.size == usageKeys.toSet().size, "duplicate usage rows")
         for (r in b.recipes) {
             check((r.title?.length ?: 0) <= MAX_TEXT && (r.url?.length ?: 0) <= MAX_TEXT, "recipe ${r.id}: text too long")
+            // Every other word a recipe row holds: the app writes a few characters in each, a file could hold megabytes.
+            check(
+                listOf(r.libraryKey, r.book, r.page, r.source, r.parsedBy, r.model).all { (it?.length ?: 0) <= MAX_TEXT },
+                "recipe ${r.id}: text too long",
+            )
             check(
                 runCatching { com.robert4lyf.hypershop.core.model.UnitLocale.valueOf(r.unitLocale) }.isSuccess,
                 "recipe ${r.id}: unknown locale",
@@ -223,7 +245,10 @@ object BackupValidator {
         }
         for (l in b.lines) {
             check(l.recipeId in recipes, "line ${l.id}: recipe ${l.recipeId} is missing")
-            check(l.raw.length <= MAX_TEXT && l.parsedJson.length <= MAX_JSON, "line ${l.id}: text too long")
+            check(
+                l.raw.length <= MAX_TEXT && l.parsedJson.length <= MAX_JSON && (l.section?.length ?: 0) <= MAX_TEXT,
+                "line ${l.id}: text too long",
+            )
             check(
                 runCatching { json.decodeFromString(ParsedIngredient.serializer(), l.parsedJson) }.isSuccess,
                 "line ${l.id}: unreadable parse",
@@ -259,6 +284,7 @@ object BackupValidator {
             check(c.createdListRev <= b.listRev, "contribution ${c.id}: made after the list's own revision")
             check(soundAmount(c.qtyBase), "contribution ${c.id}: unreadable amount")
             check(c.homeUsed == null || soundAmount(c.homeUsed), "contribution ${c.id}: unreadable home amount")
+            check(c.unitHint == null || c.unitHint.length <= 20, "contribution ${c.id}: bad unit")
         }
         for (d in b.decisions) {
             check(d.useId in uses && d.recipeLineId in lines, "decision ${d.useId}/${d.recipeLineId}: missing use or line")
@@ -275,11 +301,11 @@ object BackupValidator {
             "aisle order ${o.aisleCode}: unknown aisle or store",
         )
         for (o in b.overrides) check(
-            o.aisleCode in aisleNames && o.key.length in 1..MAX_TEXT,
+            o.aisleCode in aisleNames && o.key.length in 1..MAX_TEXT && o.source.length <= MAX_TEXT,
             "override ${o.key.take(40)}: unknown aisle or bad key",
         )
         check(b.overrides.map { it.key }.toSet().size == b.overrides.size, "duplicate overrides")
-        for (st in b.staples) check(st.key.length in 1..MAX_TEXT, "staple: bad key")
+        for (st in b.staples) check(st.key.length in 1..MAX_TEXT && st.source.length <= MAX_TEXT, "staple: bad key")
         check(b.staples.map { it.key }.toSet().size == b.staples.size, "duplicate staples")
         val deletedAt = b.items.associate { it.id to it.deletedAt }
         for (d in b.deleted) check(d.id in items, "deleted ${d.id}: item is missing")
@@ -336,7 +362,10 @@ object BackupValidator {
         check(b.storePacks.size <= MAX_ROWS, "too many store pack preferences")
         check(b.storePacks.map { it.storeId to it.key }.distinct().size == b.storePacks.size, "duplicate store packs")
         for (p in b.storePacks) {
-            val q = runCatching { json.decodeFromString(QtyBase.serializer(), p.qty) }.getOrNull()
+            // Not read at all past the length any amount has: one pack size, not megabytes to parse.
+            val q =
+                p.qty.takeIf { it.length <= MAX_JSON }
+                    ?.let { runCatching { json.decodeFromString(QtyBase.serializer(), it) }.getOrNull() }
             check(p.storeId in storeIds && p.key.length in 1..MAX_TEXT, "invalid store pack key")
             check(
                 q != null && runCatching { q.keys }.isSuccess && q.parts.size == 1 &&

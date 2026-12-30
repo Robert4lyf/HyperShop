@@ -135,6 +135,54 @@ class BackupTest {
             assertEquals(emptyList<String>(), BackupValidator.validate(b))
         }
 
+    /**
+     * [hunt-23] Every word a row holds has a length it cannot pass. These columns had none: a file could carry megabytes
+     * in a store's name or a recipe's "source", pass, and be written to the database as it stood.
+     */
+    @Test
+    fun textTooLongForItsColumnIsRefused() =
+        runBlocking {
+            val pack = StorePackEntity(1, "cat:onion", """{"parts":{"mass":"500"}}""")
+            val b = populate().let { it.copy(storePacks = listOf(pack)) }
+            assertEquals(emptyList<String>(), BackupValidator.validate(b))
+            val long = "x".repeat(2_001)
+
+            fun recipes(change: (RecipeEntity) -> RecipeEntity) = b.copy(recipes = b.recipes.map(change))
+            val tooLong =
+                listOf(
+                    "an item's ingredient id" to b.copy(items = b.items.map { it.copy(catalogId = long) }),
+                    "a store's name" to b.copy(stores = b.stores.map { it.copy(name = long) }),
+                    "a line's heading" to b.copy(lines = b.lines.map { it.copy(section = long) }),
+                    "a recipe's library key" to recipes { it.copy(libraryKey = long) },
+                    "a recipe's book" to recipes { it.copy(book = long) },
+                    "a recipe's page" to recipes { it.copy(page = long) },
+                    "a recipe's source" to recipes { it.copy(source = long) },
+                    "who read a recipe" to recipes { it.copy(parsedBy = long) },
+                    "a recipe's model" to recipes { it.copy(model = long) },
+                    "a contribution's unit" to b.copy(contributions = b.contributions.map { it.copy(unitHint = "x".repeat(21)) }),
+                    "a staple's source" to b.copy(staples = b.staples.map { it.copy(source = long) }),
+                    "an override's source" to b.copy(overrides = b.overrides.map { it.copy(source = long) }),
+                    // A real amount, and thirty thousand spaces after it.
+                    "a pack size" to b.copy(storePacks = listOf(pack.copy(qty = pack.qty + " ".repeat(30_000)))),
+                )
+            for ((what, bad) in tooLong) assertTrue(what, BackupValidator.validate(bad).isNotEmpty())
+            // The longest the app itself writes still passes.
+            val longest =
+                b.copy(
+                    stores = b.stores.map { it.copy(name = "s".repeat(80)) },
+                    recipes =
+                        b.recipes.map {
+                            it.copy(
+                                libraryKey = "k".repeat(ListRepository.MAX_URL),
+                                book = "b".repeat(ListRepository.MAX_BOOK),
+                                page = "p".repeat(ListRepository.MAX_PAGE),
+                            )
+                        },
+                    lines = b.lines.map { it.copy(section = "h".repeat(100)) },
+                )
+            assertEquals(emptyList<String>(), BackupValidator.validate(longest))
+        }
+
     @Test
     fun aRestoreReplacesWhatWasThere() =
         runBlocking {

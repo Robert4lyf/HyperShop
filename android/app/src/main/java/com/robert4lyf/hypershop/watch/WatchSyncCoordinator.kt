@@ -151,7 +151,7 @@ class WatchSyncCoordinator(
             // A hello always gets the list. Ticks change the list, so the change push may
             // already have sent this listRev, built after the write and so carrying these
             // acks: sending it twice put the next tick behind both.
-            reply.fullSnapshot -> sendSnapshot(m.installId, onlyIfNew = m !is WatchMessage.Hello) { reply }
+            reply.fullSnapshot -> sendSnapshot(m.installId, onlyIfNew = m !is WatchMessage.Hello)
             else -> sendAckOnly(reply)
         }
     }
@@ -171,10 +171,7 @@ class WatchSyncCoordinator(
         if (link.state.value != WatchLinkState.APP_READY) return
         val to = install ?: repository.lastInstall()?.also { install = it } ?: return
         if (!force && repository.epochAndRev().second.toInt() == sentRev) return
-        // Connect IQ delivers to the device, whatever install runs there. Acks belong to the install that
-        // sent the ops; one that has not spoken since this process started gets the list and no acks
-        // (nothing has seq <= 0), rather than another install's ackedThrough (review D.34).
-        sendSnapshot(to, onlyIfNew = !force, tries) { if (spoken == to) repository.watchAck(to) else WatchReply(0, emptyList(), true) }
+        sendSnapshot(to, onlyIfNew = !force, tries)
     }
 
     private suspend fun sendAckOnly(reply: WatchReply) {
@@ -183,17 +180,24 @@ class WatchSyncCoordinator(
         send(listOf(page))
     }
 
-    /** Read and sent under the lock, so [onlyIfNew] sees a snapshot that went out while this one waited. */
+    /**
+     * Read and sent under the lock, so [onlyIfNew] sees a snapshot that went out while this one waited.
+     *
+     * The list and the acks that travel with it are one read: a batch can land at any moment, and acks from
+     * after it beside a list from before it would settle a tick on the watch that the list then shows undone.
+     */
     private suspend fun sendSnapshot(
         installId: Int,
         onlyIfNew: Boolean,
         /** How many times this one has been sent again already. */
         tries: Int = 0,
-        reply: suspend () -> WatchReply,
     ) = sending.withLock {
-        val v = repository.watchView(store())
+        // Connect IQ delivers to the device, whatever install runs there. Acks belong to the install that
+        // sent the ops; one that has not spoken since this process started gets the list and no acks
+        // (nothing has seq <= 0), rather than another install's ackedThrough (review D.34).
+        val (v, acks) = repository.watchViewWithAck(store(), installId.takeIf { spoken == it })
         if (onlyIfNew && v.list.listRev.toInt() == sentRev) return@withLock
-        val pages = SnapshotPager.build(input(v, installId, reply()), cap)
+        val pages = SnapshotPager.build(input(v, installId, acks ?: WatchReply(0, emptyList(), true)), cap)
         if (sendPages(pages)) {
             sentRev = v.list.listRev.toInt()
             retry?.cancel()

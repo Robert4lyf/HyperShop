@@ -28,10 +28,15 @@ object PayloadSize {
             }
 }
 
-/** The largest payload the phone will send, and how many pages a snapshot may use. */
+/**
+ * The largest payload the phone will send, how many pages a snapshot may use, and how many
+ * rows it may show: the bytes are what one message can carry, the rows what the watch can
+ * hold of the whole list at once.
+ */
 data class PayloadCap(
     val bytes: Int = DEFAULT_BYTES,
     val maxPages: Int = DEFAULT_MAX_PAGES,
+    val maxItems: Int = NO_ROW_BUDGET,
 ) {
     companion object {
         /** "Low hundreds of bytes" (BangGym's notes); replaced by the probe's measurement. */
@@ -44,5 +49,16 @@ data class PayloadCap(
          */
         const val FR245_BYTES = 2048
         const val DEFAULT_MAX_PAGES = 16
+
+        /** No row budget: the pages alone bound the list (the test vectors, and anything that is not a 245). */
+        const val NO_ROW_BUDGET = Int.MAX_VALUE
+
+        /**
+         * The Forerunner 245's rows. An estimate, not measured on a watch: its app gets 128 KB
+         * in all (garmin/README.md), it holds the list on screen while the next one is put
+         * together from its pages, and 16 pages of 2048 B would otherwise let several hundred
+         * rows through. A shop longer than this shows "+N on phone" for the rest.
+         */
+        const val FR245_ITEMS = 120
     }
 }

@@ -1486,3 +1486,25 @@ list lost. Each was run as a failing test before it was fixed, or left with its 
   - Check: `RegressionTest`, `DisplayBuyTest`, `DisplayTest`, `LineScalerTest`, `ReadAsWrittenTest`, `RecipeSearchTest`,
     `CollectionRuleTest` (`:core`), `RecipeServingsTest`, `ReadyToCookTest`, `PlannerTest` (`:data`), `ListStandsTest`,
     `ListScreenTest`, `ListViewModelTest`, `RecipesViewModelTest` (`:app`).
+- [x] [hunt-24] The same hunt: backups, your own ingredients, and the link to the watch.
+  - A backup made by an older version while the list was "Group by type" was refused as damaged, and so was one holding a
+    row of an item long gone or a page title over 2,000 letters. Each is read as today's version would have written it.
+  - A file made by hand could hold megabytes in a store's name, an ingredient id or a recipe's book: it restored, and the list
+    could not be read again. Every text a backup holds has a length now.
+  - "Restore this backup? 4 recipes" counted every copy an Edit or "Add again" had made. It counts recipes.
+  - After a restore that changed the units or the store being walked, the watch and the widget went on showing the old ones
+    until the next change. The list's revs move once more when the settings are in.
+  - Undo of deleting an ingredient of yours brought back the ingredient, and not the "always use instead" and swaps that other
+    ingredients had for it.
+  - "Grams per cup" of 0.0004 was kept as nothing and divided by: the list closed the app at every draw. It is refused where
+    it is typed and in a backup, and one already kept is taken as none given.
+  - The watch was sent every row on the list, the bought ones too: a few hundred, where its app has 128 KB for everything. It
+    gets 120 at most (an estimate, not measured on a watch); old bought rows go first, and "+N on phone" counts the rest.
+  - If Garmin Connect never said whether the watch app was there, Settings said "Watch connected" for good, with nothing to
+    tap. After ten seconds it says "The watch app didn't answer" with "Try again", and coming back to the app asks once more.
+  - A list sent to the watch could carry acknowledgements newer than itself: a tick was settled and then shown undone. The
+    two are read together.
+  - Not run against Garmin Connect or on a watch: KNOWN_ISSUES 69.
+  - Check: `BackupManagerTest`, `BackupFileValidatorTest`, `IngredientLibraryTest`, `LibraryViewModelTest`,
+    `ConnectIqWatchLinkTest`, `SettingsScreenTest`, `WatchSyncCoordinatorTest` (`:app`), `BackupTest` (`:data`), `PagerTest` in
+    `CodecTest.kt` (`:core`), the sync model.

@@ -35,7 +35,9 @@ import kotlin.coroutines.resume
  *
  * A failed or shut-down SDK is tried again whenever an activity comes to the
  * foreground (the user may have installed or restarted Garmin Connect in
- * between), and on [retry], which Settings › Watch can call.
+ * between), and on [retry], which Settings › Watch can call. So is a watch
+ * whose app has not been found: asked for once more, unless the question is
+ * still out ([retriesOnResume]).
  *
  * `WIRELESS` in every build: the APK you install is the debug build, and
  * `TETHERED` (the simulator over adb) would cut it off from a real watch.
@@ -67,6 +69,18 @@ class ConnectIqWatchLink(
 
     @Volatile private var handler: ((Map<*, *>) -> Unit)? = null
 
+    /** The watch has been asked for its app and has not answered yet ([requestApp]). Main thread only. */
+    private var asking = false
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Garmin Connect never said whether the app is there: without this the link stayed "connected" for good. */
+    private val noAnswer =
+        Runnable {
+            asking = false
+            unanswered()
+        }
+
     /**
      * One send in flight: the SDK keeps a single completion listener per app,
      * so a second send before the first is answered steals its answer (BangGym).
@@ -86,7 +100,7 @@ class ConnectIqWatchLink(
         (appContext as? Application)?.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityResumed(activity: Activity) {
-                    if (!started) retry()
+                    if (retriesOnResume(started, sdkReady, s.value, asking)) retry()
                 }
 
                 override fun onActivityCreated(
@@ -238,6 +252,8 @@ class ConnectIqWatchLink(
             when (status) {
                 IQDevice.IQDeviceStatus.CONNECTED -> {
                     device = changed
+                    // What was wrong before this watch came is not what is wrong with it: its app says, below.
+                    _problem.value = null
                     s.value = WatchLinkState.CONNECTED
                     // Re-registers for app events: they do not survive a reconnect.
                     requestApp(changed)
@@ -250,6 +266,8 @@ class ConnectIqWatchLink(
                 }
                 else -> {
                     app = null
+                    // The watch went away: that, not its app's silence, is what is wrong now.
+                    if (_problem.value == NO_ANSWER) _problem.value = null
                     s.value = WatchLinkState.DISCONNECTED
                 }
             }
@@ -283,14 +301,22 @@ class ConnectIqWatchLink(
             return
         }
         device = target
+        _problem.value = null
         s.value = WatchLinkState.CONNECTED
         requestApp(target)
     }
 
+    /**
+     * Asks the watch for its app. Garmin Connect may throw, or never call back (killed, or the watch out of
+     * reach mid-question): either way the link says so after [ANSWER_TIMEOUT_MS], so that Settings offers
+     * "Try again" instead of "Watch connected" for a watch nothing can be sent to. An answer that comes late
+     * still counts.
+     */
     private fun requestApp(target: IQDevice) {
         val listener =
             object : ConnectIQ.IQApplicationInfoListener {
                 override fun onApplicationInfoReceived(info: IQApp) {
+                    answered()
                     if (info.status == IQApp.IQAppStatus.NOT_INSTALLED || info.status == IQApp.IQAppStatus.NOT_SUPPORTED) {
                         notInstalled()
                         return
@@ -301,13 +327,32 @@ class ConnectIqWatchLink(
                     s.value = WatchLinkState.APP_READY
                 }
 
-                override fun onApplicationNotInstalled(applicationId: String) = notInstalled()
+                override fun onApplicationNotInstalled(applicationId: String) {
+                    answered()
+                    notInstalled()
+                }
             }
+        // One wait, for the latest question: an answer to any of them says what there is to know.
+        main.removeCallbacks(noAnswer)
         try {
             connectIq.getApplicationInfo(appId, target, listener)
+            asking = true
+            main.postDelayed(noAnswer, ANSWER_TIMEOUT_MS)
         } catch (e: Exception) {
             Timber.w(e, "Could not query the watch app")
+            asking = false
+            unanswered()
         }
+    }
+
+    private fun answered() {
+        asking = false
+        main.removeCallbacks(noAnswer)
+    }
+
+    /** Only while that is still the question: a watch that has gone, or an app known to be missing, says more. */
+    private fun unanswered() {
+        if (app == null && s.value == WatchLinkState.CONNECTED) _problem.value = NO_ANSWER
     }
 
     private fun notInstalled() {
@@ -350,5 +395,31 @@ class ConnectIqWatchLink(
 
         /** How long after a timed-out send the next one waits for its late status to land harmlessly. */
         const val LATE_GRACE_MS = 2_000L
+
+        /** How long the watch has to say whether its app is there: it answers in a second or two when it does. */
+        const val ANSWER_TIMEOUT_MS = 10_000L
+
+        /** Settings › Watch shows this with "Try again" (`watchCanRetry`). */
+        const val NO_ANSWER = "The watch app didn't answer"
     }
 }
+
+/**
+ * Whether coming back to the foreground tries the link again ([ConnectIqWatchLink.retry]).
+ *
+ * A link that never started, or whose SDK failed or shut down, starts over. One that found the watch but not
+ * its app asks once more: the question may have gone unanswered, or the app been installed since. Nothing
+ * while the SDK is still starting or a question is still out (one per return, never a storm), nothing once
+ * the app is there, and nothing for a watch that is away: its coming back is reported by the SDK itself.
+ */
+internal fun retriesOnResume(
+    started: Boolean,
+    sdkReady: Boolean,
+    state: WatchLinkState,
+    asking: Boolean,
+): Boolean =
+    when {
+        !started -> true
+        !sdkReady || asking -> false
+        else -> state == WatchLinkState.CONNECTED || state == WatchLinkState.NOT_INSTALLED
+    }

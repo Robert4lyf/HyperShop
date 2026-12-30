@@ -60,7 +60,8 @@ data class EntryEdit(
             staple = false,
             shoppingUnit = shoppingUnit,
             displayPolicy = runCatching { DisplayPolicy.valueOf(displayPolicy) }.getOrDefault(DisplayPolicy.COUNT),
-            gramsPerCup = gramsPerCup?.let { Rational.fromDouble(it) },
+            // Never nothing: a list row with cups and grams to add up divides by it.
+            gramsPerCup = gramsPerCup?.takeIf { weighs(it) }?.let { Rational.fromDouble(it) },
             packNote = packNote?.takeIf { it.isNotBlank() },
             swaps = swaps,
             replaceWith = replaceWith,
@@ -68,6 +69,12 @@ data class EntryEdit(
         )
 
     companion object {
+        /**
+         * Whether [gramsPerCup] is a weight at all. Amounts are kept to the thousandth ([Rational.fromDouble]), so
+         * 0.0004 is nothing: it passed as "more than 0", and the list then divided by zero every time it was drawn.
+         */
+        fun weighs(gramsPerCup: Double): Boolean = gramsPerCup.isFinite() && Rational.fromDouble(gramsPerCup) > Rational.ZERO
+
         fun of(
             e: CatalogEntry,
             custom: Boolean = false,
@@ -212,6 +219,34 @@ class IngredientLibrary(
             )
         }
 
+    /**
+     * Undo of deleting an ingredient you added: the edits in [was] (as they were before [reset]) swap for [id], or use
+     * it instead, again. Only what [reset] took from them: an edit changed since keeps its changes, one that has gone
+     * stays gone. Nothing unless [id] is there again (an edit must not name an ingredient that isn't), and no "use
+     * instead" that would now go round in a circle.
+     */
+    suspend fun pointBackTo(
+        id: String,
+        was: List<EntryEdit>,
+    ) = lock.withLock {
+        val now = _edits.value
+        if (id !in now) return@withLock
+        val next = now.toMutableMap()
+        for (w in was) {
+            val cur = now[w.id] ?: continue
+            val swaps =
+                when {
+                    id !in w.swaps || id in cur.swaps -> cur.swaps
+                    // Untouched since: in its old place.
+                    cur.swaps == w.swaps - id -> w.swaps
+                    else -> cur.swaps + id
+                }
+            val instead = cur.replaceWith ?: id.takeIf { w.replaceWith == id && !catalog.replacementsLead(id, w.id) }
+            next[w.id] = cur.copy(swaps = swaps, replaceWith = instead)
+        }
+        if (next != now) write(next)
+    }
+
     private suspend fun write(next: Map<String, EntryEdit>) {
         withContext(Dispatchers.IO) {
             file.parentFile?.mkdirs()
@@ -299,7 +334,18 @@ class IngredientLibrary(
         fun mended(
             edits: List<EntryEdit>,
             base: Catalog = CatalogLoader.default,
-        ): List<EntryEdit> = withoutRings(withoutSplitNames(withoutRetired(edits), base), base)
+        ): List<EntryEdit> = withoutRings(withoutSplitNames(withoutRetired(edits), base), base).map { withARealCupWeight(it) }
+
+        /**
+         * "Grams per cup" above nothing but too small to be a weight (0.0004) was taken until December 2026, and no
+         * backup takes it now: it is none given.
+         */
+        private fun withARealCupWeight(e: EntryEdit): EntryEdit =
+            if (e.gramsPerCup == null || e.gramsPerCup <= 0 || !e.gramsPerCup.isFinite() || EntryEdit.weighs(e.gramsPerCup)) {
+                e
+            } else {
+                e.copy(gramsPerCup = null)
+            }
 
         /**
          * An edit of an ingredient the catalogue has retired ([Retired]) goes with it, and one that swaps for it, or uses it
