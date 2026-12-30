@@ -209,6 +209,8 @@ private fun AppShell(
     LaunchedEffect(route, pending) {
         onMain {
             val next = pending.firstOrNull() ?: return@onMain
+            // As for a widget's request below: not before NavHost has set its graph.
+            nav.currentBackStackEntryFlow.first()
             if (nav.currentBackStackEntry?.destination?.route == Routes.REVIEW) return@onMain
             nav.navigate(Routes.review(next)) { launchSingleTop = true }
             container.reviewOpened(next)
