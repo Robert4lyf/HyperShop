@@ -165,6 +165,15 @@ data class Finished(
     /** What it left on the list: how many rows, and their unbought shares, for "Remove" on the question that follows ([ListRepository.takeOff]). */
     val left: Int = 0,
     val leftShares: Set<Long> = emptySet(),
+    /** The recipes something was bought for ([ShoppingList.uses]), and how many of them became ready to cook. */
+    val boughtFor: Set<Long> = emptySet(),
+    val ready: Int = 0,
+)
+
+/** What "Mark as cooked" changed on a recipe, for its Undo. */
+data class BeforeCooked(
+    val readySince: Long?,
+    val lastCookedAt: Long?,
 )
 
 data class WatchReply(
@@ -766,6 +775,57 @@ class ListRepository(
     ) {
         val text = steps.map { it.trim().take(MAX_STEP) }.filter { it.isNotEmpty() }.take(MAX_STEPS).joinToString("\n")
         if (text.isNotEmpty()) changeNote(key) { it.copy(method = text) }
+    }
+
+    // ---- ready to cook --------------------------------------------------------------------
+
+    /** "Ready to cook" by hand: what it needs is in. Already so, it keeps the day it was. */
+    suspend fun markReady(key: String) = changeNote(key) { if (it.readySince == null) it.copy(readySince = clock()) else it }
+
+    /** Undo of [markReady]. */
+    suspend fun unmarkReady(key: String) = changeNote(key) { it.copy(readySince = null) }
+
+    /** "Mark as cooked": no longer ready to cook. The list, the freezer and what "Most used" counts are left alone. */
+    suspend fun markCooked(key: String): BeforeCooked {
+        var before = BeforeCooked(null, null)
+        changeNote(key) {
+            before = BeforeCooked(it.readySince, it.lastCookedAt)
+            it.copy(readySince = null, lastCookedAt = clock())
+        }
+        return before
+    }
+
+    /** Undo of [markCooked]. */
+    suspend fun undoCooked(
+        key: String,
+        before: BeforeCooked,
+    ) = changeNote(key) { it.copy(readySince = before.readySince, lastCookedAt = before.lastCookedAt) }
+
+    /**
+     * Ready to cook from [stamp]: the saved recipes among [useIds] with nothing left to buy on [l]. One cooked since it
+     * went on the list is not (cooked before the shop was finished). How many became so.
+     */
+    private suspend fun markReady(
+        l: ShoppingList,
+        useIds: Set<Long>,
+        stamp: Long,
+    ): Int {
+        val bought = useIds.mapNotNull { l.uses[it] }.filter { it.kind == UseKind.RECIPE && l.progress(it.id).toBuy == 0 }
+        val recipes = recipesById(bought.mapNotNull { it.recipeId })
+        val added = HashMap<String, Long>()
+        for (u in bought) {
+            val r = u.recipeId?.let { recipes[it] } ?: continue
+            added.merge(r.libraryKey ?: r.url ?: "r:${r.id}", u.addedAt, ::maxOf)
+        }
+        var n = 0
+        for ((key, at) in added) {
+            if (dao.recipesByKey(key).none { it.lastAddedAt != null }) continue
+            val was = dao.recipeNote(key)
+            if (was?.readySince != null || (was?.lastCookedAt ?: Long.MIN_VALUE) >= at) continue
+            changeNote(key) { it.copy(readySince = stamp) }
+            n++
+        }
+        return n
     }
 
     private suspend fun changeNote(
@@ -1658,10 +1718,18 @@ class ListRepository(
             l.withdrawKeeping(ids)
         }
 
-    /** Takes [shares] off, those of them not bought since: more of the same thing added meanwhile stays. Undo: [undoRemoveUnbought]. */
-    suspend fun takeOff(shares: Set<Long>): Withdrawn? = write { l -> l.withdrawKeeping(shares) }
+    /**
+     * "Remove them" after [finished]: what it left goes, those of it not bought since; more of the same thing added
+     * meanwhile stays. A recipe that was waiting for nothing else is ready to cook. What went (Undo: [undoRemoveUnbought],
+     * then [undoFinish]) and how many recipes are ready from this shop.
+     */
+    suspend fun takeOffLeft(finished: Finished): Pair<Withdrawn?, Int> =
+        db.withTransaction {
+            val gone = write { l -> l.withdrawKeeping(finished.leftShares) }
+            gone to finished.ready + markReady(load(), finished.boughtFor, finished.stamp)
+        }
 
-    /** Undo of [removeUnbought] and [takeOff]: the shares back, unbought. False when nothing could come back. */
+    /** Undo of [removeUnbought] and [takeOffLeft]: the shares back, unbought. False when nothing could come back. */
     suspend fun undoRemoveUnbought(w: Withdrawn): Boolean = write { l -> l.reinstate(w)?.let { it to true } } ?: false
 
     /** Soft-deletes; returns the stamp for Undo. */
@@ -1676,7 +1744,8 @@ class ListRepository(
     /**
      * "Finish shopping", with the number of ticked items it removed, counted inside
      * the write. What was bought is kept as a trip ([TripItemEntity]) in the same
-     * transaction, for Buy again; Undo ([undoDelete]) takes the trip back too.
+     * transaction, for Buy again; Undo ([undoDelete]) takes the trip back too. A saved recipe bought for, with nothing
+     * of it left to buy, is ready to cook ([RecipeNoteEntity.readySince]).
      */
     suspend fun finish(): Finished {
         val stamp = clock()
@@ -1688,7 +1757,10 @@ class ListRepository(
             persist(old, next)
             recordTrip(old, done, stamp)
             val shares = next.liveItems.flatMap { next.contributionsOf(it.id) }.filter { it.coveredBy == null }.map { it.id }.toSet()
-            Finished(stamp, done.size, setAside, next.liveItems.size, shares)
+            val boughtFor =
+                done.flatMap { old.contributionsOf(it.id) }.map { it.useId }.toSet()
+                    .filter { old.uses[it]?.kind == UseKind.RECIPE && old.uses[it]?.archivedAt == null }.toSet()
+            Finished(stamp, done.size, setAside, next.liveItems.size, shares, boughtFor, markReady(old, boughtFor, stamp))
         }
     }
 
@@ -1734,11 +1806,13 @@ class ListRepository(
 
     /**
      * Undo of [finish]: as [undoDelete], and the items it had set aside are set aside again (KNOWN_ISSUES #50: they
-     * came back as plain items to buy). Only those still on the list, not bought and not set aside since.
+     * came back as plain items to buy). Only those still on the list, not bought and not set aside since. The recipes
+     * it made ready to cook are not.
      */
     suspend fun undoFinish(finished: Finished) =
         db.withTransaction {
             undoDelete(finished.stamp)
+            dao.clearReadyAt(finished.stamp)
             write { l ->
                 var next = l
                 for ((id, at) in finished.setAside) next = next.markUnavailable(id, at) ?: next

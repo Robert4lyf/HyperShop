@@ -540,10 +540,10 @@ class ListViewModel(
         val finished = asked?.first ?: return
         asked = null
         viewModelScope.launch {
-            val gone = c.repository.takeOff(finished.leftShares)
+            val (gone, ready) = c.repository.takeOffLeft(finished)
             val rows = gone?.contributions.orEmpty().distinctBy { it.itemId }.size
             messages.send(
-                UiMessage("Shopping finished: ${finished.removed} bought · $rows taken off", undo = {
+                UiMessage(finishedText(finished.removed, "$rows taken off", ready), undo = {
                     gone?.let { c.repository.undoRemoveUnbought(it) }
                     c.repository.undoFinish(finished)
                 }),
@@ -674,6 +674,16 @@ class ListViewModel(
             }
         }
 
+    /** "Shopping finished: 43 bought · 1 to buy · 3 recipes ready to cook". */
+    private fun finishedText(
+        bought: Int,
+        rest: String?,
+        ready: Int,
+    ): String {
+        val recipes = (if (ready == 1) "1 recipe ready to cook" else "$ready recipes ready to cook").takeIf { ready > 0 }
+        return "Shopping finished: " + listOfNotNull("$bought bought", rest, recipes).joinToString(" · ")
+    }
+
     private suspend fun finishOnce() {
         // Counted inside the write: a tick still on its way to the screen is included.
         val finished = c.repository.finish()
@@ -682,7 +692,7 @@ class ListViewModel(
         if (n == 0) return
         val left = finished.left
         // Step Q: what Finish did, in plain words: the bought things recorded, the rest still on the list.
-        val text = if (left > 0) "Shopping finished: $n bought · $left to buy" else "Shopping finished: $n bought"
+        val text = finishedText(n, "$left to buy".takeIf { left > 0 }, finished.ready)
         val said = UiMessage(text, undo = { c.repository.undoFinish(finished) })
         messages.send(said)
         // Missing 3: what was not bought is asked about once, rather than carried over unnoticed.

@@ -10,7 +10,7 @@ import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.model.AisleCode
 
 @Database(
-    version = 19,
+    version = 20,
     exportSchema = true,
     entities = [
         MetaEntity::class, ItemEntity::class, ItemAliasEntity::class, RecipeEntity::class, RecipeLineEntity::class,
@@ -262,6 +262,14 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 }
             }
 
+        /** v20: since when a saved recipe is ready to cook ([RecipeNoteEntity.readySince]). */
+        val MIGRATION_19_20: Migration =
+            object : LiveKeyMigration(19, 20) {
+                override fun migrateTables(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `RecipeNote` ADD COLUMN `readySince` INTEGER")
+                }
+            }
+
         /** Seeds aisles, the store and its aisle order, staples and Meta (PLAN §3.4, §4). */
         val CALLBACK =
             object : Callback() {
@@ -325,6 +333,7 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 MIGRATION_16_17,
                 MIGRATION_17_18,
                 MIGRATION_18_19,
+                MIGRATION_19_20,
             )
                 .build()
 

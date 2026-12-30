@@ -1389,3 +1389,13 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
     recipe's name in Group by recipe always has the count under it.
   - Check: `ListStandsTest`, `EntryNavigationTest`, `ReviewScreenTest`, `AmountAndRenameTest`, `EditsKeptTest`, `LibraryScreenTest`,
     `CookingNotesTurnTest`, `ItemEditTest`, `DisplayBuyTest`.
+- [x] [ready-1] "Ready to cook": which recipes have been shopped for (owner: "I need this to be able to remember which recipes I have
+    purchased ingredients for").
+  - Finish shopping marks every saved recipe it bought for that has nothing left to buy, and says so: "43 bought · 3 recipes ready to
+    cook". One still waiting for something is marked by the shop that gets it, or when what is left is taken off. Undo takes it back.
+  - They are at the top of Recipes, the one bought for longest ago first. "Mark as cooked" is on the card, on the recipe's page and
+    at the end of the cooking view, each with Undo. ⋮ › "Mark ready to cook" does it by hand (all of it at home, say).
+  - It is kept with the recipe's stars and notes (`RecipeNote.readySince`, database version 20), so an edit, a new week or a backup
+    keeps it. A recipe cooked before the shop was finished isn't marked by finishing it.
+  - Pick for me and "Goes well with" don't offer what is bought for already.
+  - Check: `ReadyToCookTest`, `ListStandsTest`, `RecipesViewModelTest`, `RecipesScreenTest`, `docs/screenshots/recipes-ready-light.png`.

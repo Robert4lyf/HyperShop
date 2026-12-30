@@ -65,6 +65,8 @@ On the review, lines still to go on the list are counted as **N to add** ("4 to 
 | A chip under **Collections** | A recipe's page, under its rating | `setInCollection`: in or out |
 | **− Cooking for N +** | The cooking view of a recipe that says what it serves | nothing stored: the amounts shown, in the recipe's own words (`LineScaler`). Opens at the size last put on the list, for two weeks after. "As written, for 4" on what isn't changed, the steps included. Never the word "Serves", which changes the list |
 | **Put in the freezer** | A saved recipe's page, and the end of its cooking view | `putInFreezer`: portions and the day; the same thing on the same day is one line. Undo takes back what it added. The shopping list is untouched |
+| **Mark ready to cook** | A recipe's ⋮ on Recipes, and its page | `markReady`: at the top of Recipes, under **Ready to cook**, the longest first. **Finish shopping** does it for every saved recipe it bought for that has nothing left to buy, and says how many; so does taking off what that shop left. Its Undo takes the marks back too |
+| **Mark as cooked** | A recipe that is ready to cook: its card (Add to list is in ⋮ meanwhile), its page, and the end of the cooking view, which says "✓ Cooked" with Undo | `markCooked`: back among the other recipes. Nothing else changes: not the list, not the freezer, not "Most used" |
 | **− N portions +** | The freezer (the snowflake on Recipes) | `setPortions` on each press; the last one out removes the line, with Undo |
 | **Can't find it** / **Found it** | The item's sheet | `markUnavailable` / `markAvailable` |
 | Swipe a row away (either way; "Remove" shows under it as it moves), or TalkBack's **Remove** | The list, a row still to buy | `removeUnbought`: only its unbought share comes off; "Removed Carrot", or for a partly bought row "Onion: the rest taken off, what's bought stays"; Undo puts the share back. The way to say "I have this already" after Add to list (Step AD) |
@@ -101,6 +103,8 @@ On the review, lines still to go on the list are counted as **N to add** ("4 to 
 - An amount in several kinds is added up where the pack's size allows: "1 + 350g + 500ml passata" is **"3 cartons passata"**
   over "1 carton + 880g needed". A count that may not be its packs ("6 lasagne sheets", a jar of what is sold in cartons)
   stays as written.
+- What is ready to cook is one group at the top of Recipes, open until it is shut, and the rest is under "Other recipes". Searching,
+  there is one list, best match first, and the card says "Ready to cook · uses …". Pick for me offers none of them.
 - On Recipes, a card keeps its place when it is put on the list; the order settles when the tab is next opened or another
   sort is picked.
 - An aisle's heading is one slim row (Step AC): its small icon, its name, "N to buy" and the collapse arrow, in the

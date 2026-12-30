@@ -430,7 +430,7 @@ data class RecipeNoteEntity(
      * something names it. See [ListRepository.retireOrphanNotes].
      */
     val orphanedAt: Long? = null,
-    /** "Cooked it" on a meal (missing 2 of the review of 2026-10-27): how often, and when last. What "your usual" counts. */
+    /** How often it was cooked, from before Step AA.6 (no longer counted), and when last, by "Mark as cooked". */
     @ColumnInfo(defaultValue = "0") val timesCooked: Int = 0,
     val lastCookedAt: Long? = null,
     /**
@@ -438,6 +438,11 @@ data class RecipeNoteEntity(
      * with the library entry so the recipe outlives its page; set from an import of the page, never typed here.
      */
     val method: String? = null,
+    /**
+     * "Ready to cook" (v20): since when everything for it has been bought. Set when a shop is finished with nothing of it
+     * left to buy ([ListRepository.finish]) or by hand; "Mark as cooked" clears it, and nothing else but Undo does.
+     */
+    val readySince: Long? = null,
 )
 
 /**

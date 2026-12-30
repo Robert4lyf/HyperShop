@@ -240,6 +240,41 @@ class RecipesViewModelTest {
         watching.cancel()
     }
 
+    /** Marked by hand, on its own in the group; the dice leaves it be; Cooked clears it; each with Undo. */
+    @Test
+    fun aRecipeIsMarkedReadyToCookAndCooked() {
+        val c = TestContainer.create()
+        val stew = c.saved("Stew", "2 onions")
+        c.saved("Dal", "200g red lentils")
+        val vm = RecipesViewModel(c).shown()
+        val got = java.util.concurrent.CopyOnWriteArrayList<UiMessage>()
+        val watching = CoroutineScope(Dispatchers.Main).launch { vm.events.collect { got += it } }
+        await(vm.ui) { it.library.size == 2 }
+        vm.markReady(vm.ui.value.library.single { it.key == stew })
+        val ready = await(vm.ui) { it.ready.isNotEmpty() }.ready.single()
+        assertEquals(stew, ready.key)
+        com.robert4lyf.hypershop.testutil.awaitTrue { got.size == 1 }
+        assertEquals("Stew is ready to cook", got[0].text)
+        vm.rollDice()
+        assertTrue(vm.dice.value!!.key != stew)
+        vm.passDice()
+        assertEquals(null, vm.dice.value!!.key)
+        vm.closeDice()
+        vm.markCooked(ready)
+        await(vm.ui) { it.ready.isEmpty() }
+        com.robert4lyf.hypershop.testutil.awaitTrue { got.size == 2 }
+        assertEquals("Cooked Stew", got[1].text)
+        runBlocking { got[1].undo!!() }
+        assertEquals(ready.readySince, await(vm.ui) { it.ready.isNotEmpty() }.ready.single().readySince)
+        // In the cooking view, which says it and undoes it itself.
+        vm.markCooked(ready, say = false)
+        await(vm.ui) { it.ready.isEmpty() }
+        vm.undoCooked(ready)
+        await(vm.ui) { it.ready.isNotEmpty() }
+        assertEquals(2, got.size)
+        watching.cancel()
+    }
+
     @Test
     fun addsWhileTheMessageIsUpMakeOneMessageWhoseUndoTakesThemAllBack() {
         // Step AA.7: three quick adds, one "3 recipes added" message; its Undo takes back all three (only the unbought).

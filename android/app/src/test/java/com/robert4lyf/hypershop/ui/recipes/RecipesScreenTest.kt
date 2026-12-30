@@ -217,6 +217,86 @@ class RecipesScreenTest {
         compose.onNodeWithTag("servings-field").assertDoesNotExist()
     }
 
+    /** What has been bought for is at the top, the longest first, with "Cooked" for when it is. */
+    @Test
+    fun whatIsReadyToCookIsAtTheTopUntilItIsCooked() {
+        val got = mutableListOf<String>()
+        val stew = LibraryRow(20, "r:20", "Lamb stew", null, 9, 1L, onList = false, writtenFor = 4, readySince = 2)
+        val pie = LibraryRow(21, "r:21", "Fish pie", null, 9, 1L, onList = false, writtenFor = 4, readySince = 1)
+        val again = USES.library.last().copy(readySince = 3)
+        var ui by mutableStateOf(USES.copy(library = listOf(USES.library.first(), stew, again, pie)))
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) {
+                RecipesScreen(
+                    ui,
+                    library =
+                        LibraryActions(
+                            onAdd = { got += "add ${it.key}" },
+                            onReady = { got += "ready ${it.key}" },
+                            onCooked = { got += "cooked ${it.key}" },
+                        ),
+                )
+            }
+        }
+
+        fun top(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().top
+        compose.onNodeWithText("Ready to cook · 3").assertExists()
+        assertTrue(top("lib-r:21") < top("lib-r:20") && top("lib-r:20") < top("lib-r:1") && top("lib-r:1") < top("lib-r:9"))
+        TestPhotos.settle(compose)
+        compose.onRoot().captureRoboImage(Shots.path("recipes-ready-light.png"))
+        compose.onNodeWithTag("lib-cooked-r:21").performClick()
+        // Add to list is in the menu while it is ready; on the list as well, it is Cooked that is.
+        compose.onNodeWithContentDescription("More for Lamb stew").performClick()
+        compose.onNodeWithTag("lib-add-r:20").performClick()
+        compose.onNodeWithTag("lib-serves-r:1").assertExists()
+        compose.onNodeWithContentDescription("More for Weeknight chilli").performClick()
+        compose.onNodeWithTag("lib-cooked-r:1").performClick()
+        compose.onNodeWithContentDescription("More for Red lentil dal").performClick()
+        compose.onNodeWithTag("lib-ready-r:9").performClick()
+        assertEquals(listOf("cooked r:21", "add r:20", "cooked r:1", "ready r:9"), got)
+        // Shut, and there is no such group while searching: best match first.
+        compose.onNodeWithTag("ready-title").performClick()
+        compose.onNodeWithTag("lib-r:20").assertDoesNotExist()
+        compose.onNodeWithTag("lib-r:9").assertExists()
+        ui = ui.copy(terms = listOf("onion"), library = listOf(stew.copy(uses = "onion")))
+        compose.onNodeWithTag("ready-title").assertDoesNotExist()
+        compose.onNodeWithTag("lib-status-r:20", useUnmergedTree = true).assertTextEquals("Ready to cook · uses onion")
+        compose.onNodeWithTag("lib-cooked-r:20").assertExists()
+    }
+
+    @Test
+    fun aRecipesPageMarksItReadyAndTheCookingViewSaysItIsCooked() {
+        val got = mutableListOf<String>()
+        var row by mutableStateOf(DETAIL.row)
+        val actions =
+            RecipeNoteActions(
+                onReady = { row = it.copy(readySince = 1) },
+                onCooked = { got += "cooked" },
+                onCookedWhileCooking = { r, done ->
+                    got += if (done) "cooked cooking" else "undo"
+                    row = r.copy(readySince = if (done) null else 1)
+                },
+            )
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) { RecipeDetailContent(DETAIL.copy(row = row), onAdd = {}, notes = actions) }
+        }
+        compose.onNodeWithTag("detail-is-ready").assertDoesNotExist()
+        compose.onNodeWithTag("detail-ready").performClick()
+        compose.onNodeWithTag("detail-is-ready").assertExists()
+        compose.onNodeWithTag("detail-ready").assertDoesNotExist()
+        compose.onRoot().captureRoboImage(Shots.path("recipe-ready-light.png"))
+        compose.onNodeWithTag("cook-recipe").performClick()
+        val view = hasAnyAncestor(hasTestTag("cooking-view"))
+        compose.onNode(hasScrollToNodeAction() and view).performScrollToNode(hasTestTag("cooking-cooked"))
+        compose.onNodeWithTag("cooking-cooked").performClick()
+        compose.onNode(hasText("✓ Cooked") and view).assertExists()
+        compose.onNodeWithTag("cooking-cooked-undo").performClick()
+        compose.onNodeWithTag("cooking-cooked").assertExists()
+        compose.onNodeWithText("Back to recipe").performClick()
+        compose.onNodeWithTag("detail-cooked").performClick()
+        assertEquals(listOf("cooked cooking", "undo", "cooked"), got)
+    }
+
     @Test
     fun whatGoesWellWithTheRecipeJustAddedIsUnderItsCard() {
         val got = mutableListOf<String>()
@@ -750,7 +830,7 @@ class RecipesScreenTest {
         assertEquals(1, again)
         // Nothing said no to: every recipe shown is on the list already.
         passedAny = false
-        compose.onNodeWithText("Every recipe shown is already on your list.").assertExists()
+        compose.onNodeWithText("Every recipe shown is on your list or ready to cook.").assertExists()
         compose.onNodeWithTag("dice-again").assertDoesNotExist()
     }
 }

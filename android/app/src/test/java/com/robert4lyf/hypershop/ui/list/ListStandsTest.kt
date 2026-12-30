@@ -445,6 +445,20 @@ class ListStandsTest {
         assertTrue(snapshot().isDone(id("onion")))
     }
 
+    @Test
+    fun finishingSaysWhatCanBeCooked() {
+        recipe("Stew", "2 onions", "1 carrot")
+        recipe("Soup", "1 leek")
+        val vm = model()
+        await(vm.ui) { it.loaded && it.aisles.isNotEmpty() }
+        go(vm.toggle(id("onion")))
+        go(vm.toggle(id("leek")))
+        go(vm.finishShopping())
+        assertEquals("Shopping finished: 2 bought · 1 to buy · 1 recipe ready to cook", message(vm)!!.text)
+        vm.dropLeftovers()
+        assertEquals("Shopping finished: 2 bought · 1 taken off · 2 recipes ready to cook", message(vm)!!.text)
+    }
+
     private fun left() =
         snapshot().let { l ->
             l.liveItems.map {

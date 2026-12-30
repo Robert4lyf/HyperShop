@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,8 +42,11 @@ import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SoupKitchen
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,9 +83,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -150,6 +156,8 @@ fun RecipesRoute(
                 onRemoveFromList = vm::removeFromList,
                 onRoll = vm::rollDice,
                 onFreezer = onFreezer,
+                onReady = { vm.markReady(it) },
+                onCooked = { vm.markCooked(it) },
             ),
         search =
             SearchBox(
@@ -209,6 +217,13 @@ fun RecipesRoute(
                     onPagePhoto = vm::pagePhoto,
                     onRemovePhoto = vm::removePhoto,
                     onFreeze = { row, n, on -> vm.putInFreezer(row, n, on) },
+                    onReady = { vm.markReady(it) },
+                    onCooked = { row ->
+                        // As Add to list: the message with Undo is under this page.
+                        vm.closeDetail()
+                        vm.markCooked(row)
+                    },
+                    onCookedWhileCooking = { row, done -> if (done) vm.markCooked(row, say = false) else vm.undoCooked(row) },
                 ),
             collections = ui.collections,
             onCollections = collections,
@@ -247,23 +262,70 @@ fun RecipesRoute(
 /** The saved recipe a dialog is about, by its key; null for no dialog (or one whose row has gone). */
 private fun RecipesUi.libraryRow(key: String?): LibraryRow? = key?.let { k -> all.firstOrNull { it.key == k } }
 
+/** [goesWell] shows under the card of the recipe it is about, if that is one of [rows]. */
 private fun LazyListScope.cards(
     rows: List<LibraryRow>,
     library: LibraryActions,
+    goesWell: GoesWellWith?,
+    onGoesWell: GoesWellActions,
+    /** "ready" in the group at the top: a card that moves there is another, so that the list doesn't follow it. */
+    prefix: String = "lib",
     onRename: (LibraryRow) -> Unit,
-) = items(rows, key = { "lib-${it.key}" }) { row ->
-    LibraryCard(
-        row,
-        onAdd = { library.onAdd(row) },
-        onRemove = { library.onRemove(row) },
-        onOpen = { library.onOpen(row) },
-        onRename = { onRename(row) },
-        onEdit = { library.onEdit(row) },
-        onServings = { library.onServings(row, it) },
-        onSetServings = { library.onSetServings(row, it) },
-        onRemoveFromList = { library.onRemoveFromList(row) },
-    )
+) {
+    for (part in split(rows, goesWell)) {
+        items(part, key = { "$prefix-${it.key}" }) { LibraryCard(it, library, onRename = { onRename(it) }) }
+        if (goesWell != null && part.lastOrNull()?.key == goesWell.key) {
+            item(key = "goes-well") { GoesWellPanel(goesWell, onGoesWell) }
+        }
+    }
 }
+
+/** [rows] up to the recipe [goesWell] is about, and the rest; all of them when it isn't among them. */
+private fun split(
+    rows: List<LibraryRow>,
+    goesWell: GoesWellWith?,
+): List<List<LibraryRow>> {
+    val upTo = goesWell?.let { g -> rows.indexOfFirst { it.key == g.key } + 1 } ?: 0
+    return listOf(rows.subList(0, upTo), rows.subList(upTo, rows.size)).filter { it.isNotEmpty() }
+}
+
+/** "Ready to cook · 3": the recipes everything is in for, which open and shut under it. */
+@Composable
+private fun ReadyTitle(
+    count: Int,
+    open: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClickLabel = if (open) "Hide" else "Show", role = Role.Button, onClick = onToggle)
+            .padding(horizontal = 20.dp)
+            .semantics(mergeDescendants = true) {
+                heading()
+                stateDescription = if (open) "Expanded" else "Collapsed"
+            }.testTag("ready-title"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            Icons.Rounded.SoupKitchen,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp),
+        )
+        Text("$READY_TO_COOK · $count", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Icon(
+            if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+internal const val READY_TO_COOK = "Ready to cook"
+internal const val MARK_COOKED = "Mark as cooked"
 
 /** The Recipes tab, stateless. */
 @Composable
@@ -284,13 +346,14 @@ fun RecipesScreen(
     LaunchedEffect(goesWell?.key) {
         val key = goesWell?.key ?: return@LaunchedEffect
         val view = scroll.layoutInfo
-        val card = view.visibleItemsInfo.firstOrNull { it.key == "lib-$key" } ?: return@LaunchedEffect
+        val card = view.visibleItemsInfo.firstOrNull { it.key == "lib-$key" || it.key == "ready-$key" } ?: return@LaunchedEffect
         val over = card.offset + card.size - view.viewportEndOffset * ROOM_FOR_CARD
         if (over > 0) scroll.animateScrollBy(over)
     }
     // Which saved recipe a dialog is about, by key, so it survives a rotation.
     var renamingSaved by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var readyOpen by rememberSaveable { mutableStateOf(true) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
@@ -389,11 +452,20 @@ fun RecipesScreen(
                             }
                         }
                     }
-                    // Up to the recipe just added, what goes well with it, then the rest.
-                    val upTo = goesWell?.let { g -> ui.library.indexOfFirst { it.key == g.key } + 1 } ?: 0
-                    cards(ui.library.subList(0, upTo), library) { renamingSaved = it.key }
-                    if (goesWell != null && upTo > 0) item(key = "goes-well") { GoesWellPanel(goesWell, onGoesWell) }
-                    cards(ui.library.subList(upTo, ui.library.size), library) { renamingSaved = it.key }
+                    if (ui.ready.isNotEmpty()) {
+                        item(key = "ready") { ReadyTitle(ui.ready.size, readyOpen) { readyOpen = !readyOpen } }
+                        if (readyOpen) cards(ui.ready, library, goesWell, onGoesWell, prefix = "ready") { renamingSaved = it.key }
+                        if (ui.ready.size < ui.library.size) {
+                            item(key = "others") {
+                                Text(
+                                    "Other recipes",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp).semantics { heading() },
+                                )
+                            }
+                        }
+                    }
+                    cards(ui.library - ui.ready.toSet(), library, goesWell, onGoesWell) { renamingSaved = it.key }
                 }
             }
             FloatingActionButton(
@@ -552,6 +624,9 @@ data class LibraryActions(
     /** "Pick for me": the dice. */
     val onRoll: () -> Unit = {},
     val onFreezer: () -> Unit = {},
+    /** "Mark ready to cook", and "Mark as cooked". */
+    val onReady: (LibraryRow) -> Unit = {},
+    val onCooked: (LibraryRow) -> Unit = {},
 )
 
 /** What the open recipe's sheet can change about it: stars, cooking notes, its photo. */
@@ -563,25 +638,24 @@ data class RecipeNoteActions(
     val onRemovePhoto: (LibraryRow) -> Unit = {},
     /** "Put in the freezer": how many portions, and when they were frozen. */
     val onFreeze: (LibraryRow, Int, LocalDate) -> Unit = { _, _, _ -> },
+    val onReady: (LibraryRow) -> Unit = {},
+    val onCooked: (LibraryRow) -> Unit = {},
+    /** "Mark as cooked" at the end of the cooking view (true), and its Undo there (false). */
+    val onCookedWhileCooking: (LibraryRow, Boolean) -> Unit = { _, _ -> },
 )
 
 /**
  * One saved recipe, as one compact card (Step AD.5): a square thumbnail (its photo cropped, or its art), the title, one
  * status line that never wraps (the site, else "Serves N"; "Uses …" while searching), then "Add to list", or the
- * "On your list" tick with the servings stepper ("Set servings" when it doesn't say); ⋮ for the rest. "Last added" is
+ * "On your list" tick with the servings stepper ("Set servings" when it doesn't say), or "Mark as cooked" while it is
+ * ready to cook; ⋮ for the rest. "Last added" is
  * on the recipe's own page.
  */
 @Composable
 private fun LibraryCard(
     row: LibraryRow,
-    onAdd: () -> Unit,
-    onRemove: () -> Unit,
-    onOpen: () -> Unit,
+    library: LibraryActions,
     onRename: () -> Unit,
-    onEdit: () -> Unit,
-    onServings: (Int) -> Unit = {},
-    onSetServings: (Int) -> Unit = {},
-    onRemoveFromList: () -> Unit = {},
 ) {
     Surface(
         Modifier
@@ -589,7 +663,7 @@ private fun LibraryCard(
             .padding(horizontal = 16.dp)
             .cardLift(MaterialTheme.shapes.large)
             .clip(MaterialTheme.shapes.large)
-            .clickable(onClickLabel = "Show ingredients", onClick = onOpen)
+            .clickable(onClickLabel = "Show ingredients", onClick = { library.onOpen(row) })
             .testTag("lib-${row.key}"),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.card,
@@ -619,39 +693,46 @@ private fun LibraryCard(
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More for ${row.title}") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        if (row.onList) {
-                            DropdownMenuItem(
-                                text = { Text("Remove from list") },
-                                modifier = Modifier.testTag("lib-remove-from-list-${row.key}"),
-                                onClick = {
-                                    menu = false
-                                    onRemoveFromList()
-                                },
-                            )
+                        val choice: @Composable (String, String, () -> Unit) -> Unit = { label, tag, act ->
+                            DropdownMenuItem(text = { Text(label) }, modifier = Modifier.testTag("lib-$tag-${row.key}"), onClick = {
+                                menu = false
+                                act()
+                            })
                         }
-                        DropdownMenuItem(text = { Text("Rename") }, modifier = Modifier.testTag("lib-rename-${row.key}"), onClick = {
-                            menu = false
-                            onRename()
-                        })
-                        DropdownMenuItem(text = { Text("Edit") }, modifier = Modifier.testTag("lib-edit-${row.key}"), onClick = {
-                            menu = false
-                            onEdit()
-                        })
-                        DropdownMenuItem(text = { Text("Delete recipe") }, onClick = {
-                            menu = false
-                            onRemove()
-                        })
+                        when {
+                            !row.ready -> choice("Mark ready to cook", "ready") { library.onReady(row) }
+                            // Its button is the other of the two.
+                            row.onList -> choice(MARK_COOKED, "cooked") { library.onCooked(row) }
+                            else -> choice("Add to list", "add") { library.onAdd(row) }
+                        }
+                        if (row.onList) choice("Remove from list", "remove-from-list") { library.onRemoveFromList(row) }
+                        choice("Rename", "rename", onRename)
+                        choice("Edit", "edit") { library.onEdit(row) }
+                        choice("Delete recipe", "delete") { library.onRemove(row) }
                     }
                 }
             }
             // Step AA/AC: on the list, the tick and how many it is for, changed in place; off it, "Add to list".
             // As tall whichever it holds, so every card is.
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (row.onList) {
-                    OnYourList(row.listCount, Modifier.weight(1f).testTag("lib-on-list-${row.key}"))
-                    ServingsOnList(row, onServings, onSetServings, tag = "lib-serves-${row.key}")
-                } else {
-                    FilledTonalButton(onClick = onAdd, modifier = Modifier.testTag("lib-add-${row.key}")) { Text("Add to list") }
+                when {
+                    row.onList -> {
+                        OnYourList(row.listCount, Modifier.weight(1f).testTag("lib-on-list-${row.key}"))
+                        ServingsOnList(
+                            row,
+                            onServings = { library.onServings(row, it) },
+                            onSetServings = { library.onSetServings(row, it) },
+                            tag = "lib-serves-${row.key}",
+                        )
+                    }
+                    row.ready ->
+                        FilledTonalButton(onClick = { library.onCooked(row) }, modifier = Modifier.testTag("lib-cooked-${row.key}")) {
+                            Text(MARK_COOKED)
+                        }
+                    else ->
+                        FilledTonalButton(onClick = { library.onAdd(row) }, modifier = Modifier.testTag("lib-add-${row.key}")) {
+                            Text("Add to list")
+                        }
                 }
             }
         }
@@ -660,7 +741,8 @@ private fun LibraryCard(
 
 /** Step AD.5: a card's one status line: what a search matched, else the site (or book), else what it serves. */
 internal fun statusLine(row: LibraryRow): String =
-    row.uses?.let { "Uses $it" }
+    // Found by a search, away from the others that are.
+    row.uses?.let { if (row.ready) "$READY_TO_COOK · uses $it" else "Uses $it" }
         ?: listOfNotNull(
             // First, so a long site name never hides it: there is some to eat already.
             row.frozen.takeIf { it > 0 }?.let { "$it in the freezer" },
@@ -726,7 +808,9 @@ fun RecipeDetailContent(
     var cooking by rememberSaveable(detail.row.key) { mutableStateOf(false) }
     var freezing by rememberSaveable(detail.row.key) { mutableStateOf(false) }
     val freeze: (Int, LocalDate) -> Unit = { n, on -> notes.onFreeze(detail.row, n, on) }
-    if (cooking) CookingView(detail, today, onFreeze = freeze) { cooking = false }
+    if (cooking) {
+        CookingView(detail, today, onFreeze = freeze, onCooked = { notes.onCookedWhileCooking(detail.row, it) }) { cooking = false }
+    }
     if (freezing) {
         FreezeRecipeDialog(detail.row, portionsToOffer(detail.row.cookingFor, detail.servings), today, freeze) { freezing = false }
     }
@@ -775,10 +859,22 @@ fun RecipeDetailContent(
         }
         item(key = "buttons") {
             Column {
-                DetailButtons(onAdd, url?.let { { open(it) } }, row = detail.row, onServings = onServings, onSetServings = onSetServings)
+                DetailButtons(
+                    onAdd,
+                    url?.let { { open(it) } },
+                    row = detail.row,
+                    onServings = onServings,
+                    onSetServings = onSetServings,
+                    onCooked = { notes.onCooked(detail.row) },
+                )
                 FlowRow {
                     TextButton(onClick = { cooking = true }, modifier = Modifier.testTag("cook-recipe")) { Text("Cooking view") }
                     TextButton(onClick = { freezing = true }, modifier = Modifier.testTag("freeze-recipe")) { Text(PUT_IN_FREEZER) }
+                    if (!row.ready) {
+                        TextButton(onClick = { notes.onReady(row) }, modifier = Modifier.testTag("detail-ready")) {
+                            Text("Mark ready to cook")
+                        }
+                    }
                 }
                 InTheFreezer(detail.row, today)
             }
@@ -877,19 +973,41 @@ private fun DetailButtons(
     row: LibraryRow,
     onServings: (Int) -> Unit,
     onSetServings: (Int) -> Unit,
+    onCooked: () -> Unit,
 ) {
+    if (row.ready) {
+        FlowRow(
+            Modifier.padding(top = 8.dp).testTag("detail-is-ready"),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                READY_TO_COOK,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
+            Button(onClick = onCooked, modifier = Modifier.testTag("detail-cooked")) { Text(MARK_COOKED) }
+        }
+    }
     FlowRow(
         Modifier.padding(top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         when {
-            !row.onList ->
-                Button(onClick = onAdd, modifier = Modifier.testTag("detail-add")) {
+            !row.onList -> {
+                val add: @Composable RowScope.() -> Unit = {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))
                     Text("Add to list")
                 }
+                // Bought for already, it is "Mark as cooked" that is wanted next.
+                if (row.ready) {
+                    OutlinedButton(onClick = onAdd, modifier = Modifier.testTag("detail-add"), content = add)
+                } else {
+                    Button(onClick = onAdd, modifier = Modifier.testTag("detail-add"), content = add)
+                }
+            }
             else ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OnYourList(modifier = Modifier.testTag("detail-on-list"))
