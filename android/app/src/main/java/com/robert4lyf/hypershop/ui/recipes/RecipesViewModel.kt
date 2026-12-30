@@ -7,8 +7,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.robert4lyf.hypershop.core.merge.GoesWell
 import com.robert4lyf.hypershop.core.merge.UseState
 import com.robert4lyf.hypershop.core.model.ParsedBy
+import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.search.CollectionRule
 import com.robert4lyf.hypershop.core.search.RecipeSearch
@@ -25,15 +27,18 @@ import com.robert4lyf.hypershop.importing.LineIdentity
 import com.robert4lyf.hypershop.ui.common.UiMessage
 import com.robert4lyf.hypershop.ui.freezer.putInFreezer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -140,6 +145,8 @@ data class LibraryRow(
     val servings: Int? = null,
     /** How many times it is on the list now (a share added again makes two). */
     val listCount: Int = 0,
+    /** How many it is on the list for altogether, when it is on it more than once; null when one of them doesn't say. */
+    val listServings: Int? = null,
     /** What it was last shopped for, while that is likely what is being cooked; null: the recipe's own servings. */
     val cookingFor: Int? = null,
     /** Portions of it in the freezer, and when the oldest of them was frozen (null: none); [frozenSince]: others later. */
@@ -182,6 +189,14 @@ class RecipesViewModel(
         val freezer: List<FrozenFood>,
     )
 
+    /** What narrows and orders the saved recipes. */
+    private data class View(
+        val search: Pair<List<String>, Boolean>,
+        val order: Pair<LibrarySort, Boolean>,
+        val collection: Long?,
+        val places: Map<String, RecipeFacts>,
+    )
+
     /** What the search index was built from: the library's recipes, and the catalogue (its synonyms are in it). */
     private data class IndexKey(
         val recipeIds: List<Long>,
@@ -204,6 +219,7 @@ class RecipesViewModel(
     /** "Sort": the order of "Saved", remembered for next time. Nothing planned or bought changes. */
     fun sortBy(sort: LibrarySort) {
         picked = true
+        placed.value = emptyMap()
         order.update { it.copy(first = sort) }
         viewModelScope.launch { c.settings.setLibrarySort(sort.name) }
     }
@@ -212,6 +228,30 @@ class RecipesViewModel(
     fun showHighlyRated(on: Boolean) = order.update { it.copy(second = on) }
 
     private val shownCollection = MutableStateFlow<Long?>(null)
+
+    /**
+     * Where the recipes put on the list since the tab opened stood before: "Most used" moved a card out from under the
+     * finger the moment it was added, and with it the servings and what goes well with it. They move when the tab is
+     * next opened, or another sort is picked.
+     */
+    private val placed = MutableStateFlow<Map<String, RecipeFacts>>(emptyMap())
+
+    /** The recipe last put on the list from its card or page: what goes well with it shows under its card. */
+    private val justAdded = MutableStateFlow<String?>(null)
+
+    /** Times the tab has been left (main thread): an add still under way then shows no suggestions on the next visit. */
+    private var visits = 0
+
+    /** The tab is left: its cards settle into their order, and the suggestions go. */
+    fun settle() {
+        visits++
+        placed.value = emptyMap()
+        justAdded.value = null
+    }
+
+    fun closeGoesWell() {
+        justAdded.value = null
+    }
 
     /** Only the recipes of the collection [id]; null shows them all. */
     fun showCollection(id: Long?) {
@@ -244,8 +284,8 @@ class RecipesViewModel(
             ),
             c.repository.observeRecipeNotes(),
             c.recipePhotos.paths(),
-            combine(terms, order, shownCollection, ::Triple),
-        ) { uses, (lib, added, groups, freezer), notes, photos, (search, view, chosenId) ->
+            combine(terms, order, shownCollection, placed, ::View),
+        ) { uses, (lib, added, groups, freezer), notes, photos, (search, view, chosenId, places) ->
             val (q, typing) = search
             val (sort, highly) = view
             // "On the shopping list" only while something of it is still to buy: a recipe bought (or removed with
@@ -274,6 +314,7 @@ class RecipesViewModel(
                         // On the list more than once: the stepper shows and changes the latest (AA.1).
                         servings = live[it.key]?.maxByOrNull { u -> u.useId }?.servings,
                         listCount = live[it.key]?.size ?: 0,
+                        listServings = live[it.key]?.map { u -> u.servings }?.takeIf { null !in it }?.sumOf { n -> n!! },
                         cookingFor = added[it.key]?.takeIf { a -> c.clock() - a.lastAt < COOKED_WITHIN_MS }?.servings,
                         frozen = frozen[it.key]?.sumOf { f -> f.portions } ?: 0,
                         frozenOn = frozen[it.key]?.minOf { f -> f.frozenOn },
@@ -284,7 +325,11 @@ class RecipesViewModel(
             val collection = collections.firstOrNull { it.id == chosenId }
             val shown =
                 if (q.isEmpty()) {
-                    LibraryOrder.sort(rows, sort) { it.facts }
+                    LibraryOrder.sort(rows, sort) { r ->
+                        places[r.key]?.let {
+                            r.facts.copy(addedAt = it.addedAt, timesAdded = it.timesAdded, lastAddedToList = it.lastAddedToList)
+                        } ?: r.facts
+                    }
                 } else {
                     // Searching: best match first, whatever the sort.
                     val byId = rows.associateBy { it.recipeId }
@@ -311,6 +356,75 @@ class RecipesViewModel(
             )
         }.flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecipesUi())
+
+    /** What each saved recipe takes of the catalogue's ingredients (and the catalogue it was read with), by recipe id. */
+    @Volatile private var kitchen: Pair<String, Map<Long, Map<String, GoesWell.Use>>>? = null
+
+    /** Read once per copy of a recipe, as an add or an edit makes one new copy and leaves the rest. */
+    private suspend fun kitchenOf(rows: List<LibraryRow>): Map<Long, Map<String, GoesWell.Use>> {
+        val version = c.catalog.version
+        val ids = rows.map { it.recipeId }.toSet()
+        val known = kitchen?.takeIf { it.first == version }?.second.orEmpty().filterKeys { it in ids }
+        val missing = ids - known.keys
+        if (missing.isEmpty()) return known
+        return (known + c.repository.usesOf(missing.toList())).also { kitchen = version to it }
+    }
+
+    /** "Goes well with": for the open recipe's page, and for the recipe just put on the list while it is on it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val goesWell: StateFlow<GoesWellUi> by lazy {
+        combine(ui.map { it.all }.distinctUntilChanged(), justAdded, _detail.map { it?.row?.key }.distinctUntilChanged(), ::Triple)
+            .mapLatest { (all, added, open) ->
+                val stillOn = added?.takeIf { k -> all.any { it.key == k && it.onList } }
+                GoesWellUi(
+                    page = open?.let { goesWellWith(it, all, PAGE_SUGGESTIONS) },
+                    added = stillOn?.let { suggestions(it, all) }.also { panel = it },
+                )
+            }.flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GoesWellUi())
+    }
+
+    /** What the panel under a card last showed (the flow above only). */
+    @Volatile private var panel: GoesWellWith? = null
+
+    /**
+     * Under [key]'s card: something new to add, so nothing that was on the list already. Once shown, the same recipes in
+     * the same places until it is closed: with an added one gone the next took its place, under a finger that had just
+     * tapped "Add to list".
+     */
+    private suspend fun suggestions(
+        key: String,
+        all: List<LibraryRow>,
+    ): GoesWellWith? {
+        val shown = panel?.takeIf { it.key == key }?.rows?.map { it.row.key }
+        if (shown == null) return goesWellWith(key, all, CARD_SUGGESTIONS) { !it.onList }
+        val now = goesWellWith(key, all, shown.size) { it.key in shown } ?: return null
+        return now.copy(rows = now.rows.sortedBy { shown.indexOf(it.row.key) })
+    }
+
+    private suspend fun goesWellWith(
+        key: String,
+        all: List<LibraryRow>,
+        limit: Int,
+        offered: (LibraryRow) -> Boolean = { true },
+    ): GoesWellWith? {
+        val row = all.firstOrNull { it.key == key } ?: return null
+        val kitchen = kitchenOf(all)
+
+        // On the list, for as many as it is on the list for.
+        fun recipe(r: LibraryRow): GoesWell.Recipe {
+            val written = GoesWell.Recipe(r.key, kitchen[r.recipeId].orEmpty())
+            if (!r.onList) return written
+            if (r.listServings == null || r.writtenFor == null) return written.times(Rational.of(r.listCount.coerceAtLeast(1).toLong()))
+            return written.times(Rational.of(r.listServings.toLong(), r.writtenFor.toLong()))
+        }
+        val byKey = all.associateBy { it.key }
+        // Most used first among equals, whatever the tab is sorted by.
+        val others = LibraryOrder.sort(all.filter(offered), LibrarySort.MOST_USED) { it.facts }.map(::recipe)
+        val onList = all.filter { it.onList }.map { it.key }.toSet()
+        val matches = GoesWell.matches(recipe(row), others, c.repository.staples(), first = onList, limit = limit)
+        return GoesWellWith(key, row.title, matches.map { GoesWellRow(byKey.getValue(it.key), it.why) }).takeIf { it.rows.isNotEmpty() }
+    }
 
     /** Which saved recipes are in [g]: what its ingredients take in, then what was put in or kept out by hand. */
     private suspend fun collectionRow(
@@ -394,33 +508,47 @@ class RecipesViewModel(
      * one Undo takes them all back, latest first, through [com.robert4lyf.hypershop.data.Planner.takeBack] (only what
      * is still unbought).
      */
-    fun addToList(row: LibraryRow) =
-        viewModelScope.launch {
-            // Review 2026-11-23, G: a double tap added the recipe twice, every ingredient doubled. The card only
-            // changes once the list has told it so, a moment after the add itself, so the key is held a little longer.
-            if (!addingToList.add(row.key)) return@launch
-            val added =
-                try {
-                    c.putRecipeOnList(row.key)
-                } finally {
-                    viewModelScope.launch {
-                        kotlinx.coroutines.delay(ADD_GUARD_MS)
-                        addingToList.remove(row.key)
-                    }
-                } ?: return@launch messages.send(UiMessage("Couldn't add ${row.title} to the list"))
-            val now = android.os.SystemClock.uptimeMillis()
-            val joined = adds?.takeIf { it.message === lastShown && now - it.at < it.message.seconds * 1000L }
-            val uses = joined?.uses.orEmpty() + added.useId
-            val undo: suspend () -> Unit = { for (u in uses.asReversed()) c.planner.takeBack(u) }
-            val m =
-                if (uses.size == 1) {
-                    UiMessage("Added ${row.title} · ${added.toBuy} to buy", undo = undo)
-                } else {
-                    UiMessage("${uses.size} recipes added · ${added.toBuy} to buy", undo = undo)
+    fun addToList(row: LibraryRow) = addToList(row, suggest = true)
+
+    /** "Add to list" in the "Goes well with" panel, which stays as it is. */
+    fun addSuggested(row: LibraryRow) = addToList(row, suggest = false)
+
+    private fun addToList(
+        row: LibraryRow,
+        suggest: Boolean,
+    ) = viewModelScope.launch {
+        // Review 2026-11-23, G: a double tap added the recipe twice, every ingredient doubled. The card only
+        // changes once the list has told it so, a moment after the add itself, so the key is held a little longer.
+        if (!addingToList.add(row.key)) return@launch
+        val visit = visits
+        placed.update { if (row.key in it) it else it + (row.key to row.facts) }
+        val added =
+            try {
+                c.putRecipeOnList(row.key)
+            } finally {
+                viewModelScope.launch {
+                    kotlinx.coroutines.delay(ADD_GUARD_MS)
+                    addingToList.remove(row.key)
                 }
-            adds = AddBatch(uses, now, m)
-            messages.send(m)
+            } ?: return@launch messages.send(UiMessage("Couldn't add ${row.title} to the list"))
+        if (suggest && visit == visits) justAdded.value = row.key
+        val now = android.os.SystemClock.uptimeMillis()
+        val joined = adds?.takeIf { it.message === lastShown && now - it.at < it.message.seconds * 1000L }
+        val uses = joined?.uses.orEmpty() + added.useId
+        val undo: suspend () -> Unit = {
+            // Taken back: the next add's message is its own, not "2 recipes added".
+            adds = null
+            for (u in uses.asReversed()) c.planner.takeBack(u)
         }
+        val m =
+            if (uses.size == 1) {
+                UiMessage("Added ${row.title} · ${added.toBuy} to buy", undo = undo)
+            } else {
+                UiMessage("${uses.size} recipes added · ${added.toBuy} to buy", undo = undo)
+            }
+        adds = AddBatch(uses, now, m)
+        messages.send(m)
+    }
 
     /** The adds the latest add's message speaks for, and when it was sent. */
     private class AddBatch(
@@ -574,12 +702,13 @@ class RecipesViewModel(
         notes: String,
     ) = c.applicationScope.launch { c.repository.setCookingNotes(row.key, notes) }
 
-    /** A photo chosen from the phone's photos for the recipe. */
+    /** A photo chosen from the phone's photos for the recipe saved under [key]: the app may have been closed meanwhile. */
     fun choosePhoto(
-        row: LibraryRow,
+        key: String,
         uri: Uri,
     ) = c.applicationScope.launch {
-        if (!c.recipePhotos.pick(row.key, uri)) messages.send(UiMessage("Couldn't use that photo"))
+        c.awaitReady()
+        if (!c.recipePhotos.pick(key, uri)) messages.send(UiMessage("Couldn't use that photo"))
     }
 
     /** The recipe page's own photo, for a recipe saved before photos were kept (or after one was removed). */
@@ -755,3 +884,7 @@ private const val COOKED_WITHIN_MS = 14 * 24 * 60 * 60 * 1000L
 
 /** How long after an add its card may still show "Add to list": taps in that time are the same tap. */
 private const val ADD_GUARD_MS = 800L
+
+/** How many recipes "Goes well with" names on a page, and under a card, where they push the rest down. */
+private const val PAGE_SUGGESTIONS = 3
+private const val CARD_SUGGESTIONS = 2

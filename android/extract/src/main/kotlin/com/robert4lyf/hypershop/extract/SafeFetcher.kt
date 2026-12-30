@@ -118,7 +118,7 @@ class SafeFetcher(
         withContext(Dispatchers.IO) {
             fetchBlocking(url, PAGE_ACCEPT, PAGE_TYPES, MAX_BYTES) { finalUrl, ct, buf, body ->
                 val charset = body.contentType()?.charset() ?: sniffCharset(buf) ?: Charsets.UTF_8
-                FetchResult.Ok(finalUrl, ct, buf.readString(charset))
+                FetchResult.Ok(finalUrl, ct, buf.readString(asBrowsersDo(charset)))
             }
         }
 
@@ -237,7 +237,16 @@ class SafeFetcher(
         return runCatching { java.nio.charset.Charset.forName(name) }.getOrNull()
     }
 
+    /**
+     * "ISO-8859-1" on a web page means windows-1252, and browsers read it so: the dash in "1–2 tbsp" is one of the bytes
+     * the two differ in, and came out as a control character inside the ingredient's name.
+     */
+    private fun asBrowsersDo(c: java.nio.charset.Charset): java.nio.charset.Charset =
+        if (c == Charsets.ISO_8859_1 || c == Charsets.US_ASCII) WINDOWS_1252 else c
+
     companion object {
+        private val WINDOWS_1252 =
+            runCatching { java.nio.charset.Charset.forName("windows-1252") }.getOrDefault(Charsets.ISO_8859_1)
         private val META_CHARSET =
             Regex(
                 """<meta[^>]+charset\s*=\s*["']?([A-Za-z0-9_\-:.]+)|<meta[^>]+content\s*=\s*["'][^"']*charset=([A-Za-z0-9_\-:.]+)""",

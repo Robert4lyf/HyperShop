@@ -42,8 +42,10 @@ class LineScaler(
         if (was.noScale || raw.length > Tokeniser.MAX_LINE) return asWritten
         val line = Line(raw, toks, was, by)
         val edits = line.amounts() ?: return asWritten
+        if (overlap(edits)) return asWritten
         if (!line.oneOfASize && !agrees(was, parser.parse(write(raw, edits) { it.exact }), by)) return asWritten
-        return ScaledLine(write(raw, edits + line.plurals(edits)) { it.shown })
+        val all = edits + line.plurals(edits)
+        return if (overlap(all)) asWritten else ScaledLine(write(raw, all) { it.shown })
     }
 
     /** [now] is [was] times [by], and still the same thing. An alternative amount is a size that stayed, or grew too. */
@@ -58,6 +60,9 @@ class LineScaler(
             now.altUnit == was.altUnit &&
             (now.altQuantity == was.altQuantity || now.altQuantity == was.altQuantity?.times(by)) &&
             CatalogKey.of(now.name) == CatalogKey.of(was.name)
+
+    /** Two readings of the same words ("half a- 1 sprig"): a line this odd is left alone. */
+    private fun overlap(edits: List<Edit>): Boolean = edits.sortedBy { it.start }.zipWithNext().any { (a, b) -> b.start < a.end }
 
     private fun write(
         raw: String,
@@ -112,6 +117,7 @@ class LineScaler(
                     }
                     if (word in Lexicon.numberWords && word != "a" && word != "an" || atStart(i) && was.quantity != null && isArticle(i)) {
                         i = wordAmount(i) ?: return null
+                        size = isTimes(i) && kind(i + 1) == Kind.NUM // "two x 150g fillets"
                     } else {
                         i++
                     }
@@ -123,7 +129,9 @@ class LineScaler(
                 }
                 val n = number(i)
                 val role = if (size) Role.SIZE else role(i, n)
-                size = false
+                // "4 x 115g/4oz chicken breasts": the size of one, in ounces too.
+                val again = size && otherMeasure(n.next)
+                size = again
                 when (role) {
                     Role.SIZE -> Unit
                     Role.ONE_OF_A_SIZE -> {
@@ -156,7 +164,7 @@ class LineScaler(
             at: Int,
         ) {
             val unit = unitAt(n.next)?.first
-            val container = isPack(n.next) || unit in Lexicon.containers
+            val container = isCountedPack(n.next) || unit in Lexicon.containers
             for ((k, part) in n.parts.withIndex()) {
                 val last = k == n.parts.lastIndex
                 edits +=
@@ -186,11 +194,20 @@ class LineScaler(
             val before = word(i - 1)
             val sign = toks.getOrNull(next)?.text
             if (sign == "%" || sign == "°" || sign == "º" || after in TIMES || after == "spice" || toks[i].text == "00") return Role.SIZE
-            val length = after in Lexicon.lengths || sign == "\"" || sign == "”"
+            // "lukewarm water (about 40C)": nobody writes twenty cups as "20C".
+            if (after in DEGREES && n.parts.last().value >= Rational.of(20)) return Role.SIZE
+            // "a sheet of pastry (about 35 x 23cm)"
+            // (but "2 x 5cm pieces ginger" is two of them)
+            if (edits.isNotEmpty() && isTimes(next) && kind(next + 1) == Kind.NUM) {
+                val past = number(next + 1).next
+                if (isLength(past) && (isArticle(i - 1) || word(past + 1)?.removeSuffix("s") !in PIECES)) return Role.SIZE
+            }
+            val length = isLength(at)
             val unit = unitAt(at)
-            val measured = unit != null && unit.first.dimension != Dimension.COUNT
-            val past = if (length) at + 1 else at + (unit?.second ?: 0)
-            val pack = isPack(if (kind(past) == Kind.PERIOD) past + 1 else past)
+            val small = after in Lexicon.metricParts
+            val measured = small || unit != null && unit.first.dimension != Dimension.COUNT
+            val past = if (length || small) at + 1 else at + (unit?.second ?: 0)
+            val pack = isPack(if (kind(past) == Kind.PERIOD) past + 1 else past) || measured && packAfter(past)
             if (length || measured && pack) {
                 return when {
                     edits.isNotEmpty() -> Role.SIZE
@@ -200,6 +217,10 @@ class LineScaler(
                 }
             }
             if (before == "into" || before in NOT_AMOUNTS && !measured) return if (edits.isEmpty()) Role.UNKNOWN else Role.SIZE
+            // "300g spaghetti, 75g per person"
+            if (word(past) == "per") return if (edits.isEmpty()) Role.UNKNOWN else Role.SIZE
+            // "2 steaks, each about 200g": the size of one.
+            if (measured && edits.isNotEmpty() && word((i - 1 downTo 0).firstOrNull { !isAbout(it) } ?: -1) == "each") return Role.SIZE
             if (edits.isNotEmpty()) {
                 // "4 thighs (250g/8oz each)" is the size of one; "plus 1 tsp each salt and pepper" is not, nor "from a 2 lb chicken".
                 val clause = (past until toks.size).takeWhile { kind(it) !in CLAUSE_ENDS }
@@ -235,12 +256,46 @@ class LineScaler(
         /** Nothing before token [i] but a bullet or "about". */
         private fun atStart(i: Int): Boolean = (0 until i).all { kind(it) != Kind.NUM && (word(it) ?: return@all true) in ABOUT }
 
+        private fun isAbout(i: Int) = kind(i) == Kind.PERIOD || word(i) in ABOUT || word(i) in WEIGHING
+
+        /** "cm", "inch", a double quote, and "in" where it touches its number ("1in cubes", never "1 in the pan"). */
+        private fun isLength(at: Int): Boolean =
+            word(at) in Lexicon.lengths || toks.getOrNull(at)?.text in QUOTES ||
+                word(at) == "in" && kind(at - 1) == Kind.NUM && toks[at].start == toks[at - 1].end
+
+        /** "400g/14oz tin", "500g/1lb 2oz pack": a container after a size said in more than one measure; [from] is past the first. */
+        private fun packAfter(from: Int): Boolean {
+            var j = from
+            while (true) {
+                if (kind(j) == Kind.PERIOD) j++
+                if (j > from && isPack(j)) return true
+                if (kind(j) == Kind.SLASH) j++
+                if (kind(j) != Kind.NUM) return false
+                val next = number(j).next
+                val (unit, words) = unitAt(next) ?: return false
+                if (unit.dimension == Dimension.COUNT) return false
+                j = next + words
+            }
+        }
+
+        /** After a size's number, its unit and then the same size in another measure: "g/4oz", "lb 2oz". */
+        private fun otherMeasure(at: Int): Boolean {
+            var j = if (kind(at) == Kind.DASH) at + 1 else at
+            j += unitAt(j)?.second ?: return false
+            if (kind(j) == Kind.PERIOD) j++
+            if (kind(j) == Kind.SLASH) j++
+            return kind(j) == Kind.NUM && unitAt(number(j).next)?.first?.dimension.let { it != null && it != Dimension.COUNT }
+        }
+
         private fun openBracket(i: Int): Int {
             val open = (i - 1 downTo 0).firstOrNull { kind(it) == Kind.LPAREN || kind(it) == Kind.RPAREN } ?: return -1
             return if (kind(open) == Kind.LPAREN) open else -1
         }
 
         private fun isPack(at: Int): Boolean = unitAt(at)?.first in Lexicon.containers || word(at)?.removeSuffix("s") in PACKS
+
+        /** As [isPack], straight after a count: "6 sheets filo pastry (about 270g)" are six leaves of one pack. */
+        private fun isCountedPack(at: Int): Boolean = isPack(at) && word(at)?.removeSuffix("s") != "sheet"
 
         private fun isTimes(at: Int) = word(at) == "x" || toks.getOrNull(at)?.text == "×"
 
@@ -300,7 +355,7 @@ class LineScaler(
             edits +=
                 Edit(
                     toks[i].start, toks[next - 1].end, exact(now), shown(now, unitAt(next)?.first) + times, next, v, now,
-                    container = isPack(next),
+                    container = isCountedPack(next),
                 )
             return next
         }
@@ -333,7 +388,7 @@ class LineScaler(
                     if (w != "x" && w !in Lexicon.qualifiers && !(sized && measure)) break
                 } else if (kind(i) == Kind.NUM) {
                     sized = true
-                } else if (kind(i) != Kind.DASH && toks[i].text != "×") {
+                } else if (kind(i) != Kind.DASH && toks[i].text != "×" && !(sized && kind(i) == Kind.SLASH)) {
                     break
                 }
                 i++
@@ -415,6 +470,9 @@ class LineScaler(
         val NOT_AMOUNTS = setOf("in", "per", "serves", "for", "type", "no", "number", "at", "over")
         val BEFORE_AMOUNT = ABOUT + setOf("of", "or", "and", "plus", "extra", "another", "with", "from", "x", "juice", "zest")
         val NOTES = setOf("note", "notes")
+        val DEGREES = setOf("c", "f", "celsius", "fahrenheit", "centigrade")
+        val WEIGHING = setOf("weighing", "of")
+        val QUOTES = setOf("\"", "”")
         val SIGNS = setOf("+", "&", "/", "⁄")
         val PIECES = setOf("piece", "pieces", "knob", "thumb", "stick", "length", "chunk", "slice", "strip", "root")
 
@@ -422,7 +480,10 @@ class LineScaler(
         val ENDS = setOf("and", "or", "plus", "for", "with", "from", "to", "in", "into", "cut")
 
         /** What a size can be the size of, besides [Lexicon.containers]; without their "s". */
-        val PACKS = setOf("bag", "bottle", "loaf", "punnet", "carton", "tub", "pot", "block", "bar", "ball", "slab", "tray", "pouch", "box")
+        val PACKS =
+            setOf(
+                "bag", "bottle", "loaf", "punnet", "carton", "tub", "pot", "block", "bar", "ball", "slab", "tray", "sheet", "pouch", "box",
+            )
 
         val METRIC = setOf(QtyUnit.G, QtyUnit.ML, QtyUnit.KG, QtyUnit.L)
 

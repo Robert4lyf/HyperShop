@@ -9,6 +9,7 @@ object QuantityInput {
         if (text.length > 100) return null
         val p = RuleParser().parse(text.trim() + " hypershopquantity")
         if (p.name != "hypershopquantity" || p.check || p.quantityMax != null || p.note != null) return null
-        return p.base(UnitLocale.METRIC).takeUnless { it.isPresence }
+        // Typed here, a pint is a British one, as in "Add item".
+        return p.base(UnitLocale.UK).takeUnless { it.isPresence }
     }
 }

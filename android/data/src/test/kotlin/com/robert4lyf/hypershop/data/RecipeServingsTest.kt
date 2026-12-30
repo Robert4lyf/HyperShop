@@ -126,6 +126,20 @@ class RecipeServingsTest {
         }
 
     @Test
+    fun aRecipeThatNeverSaidAndIsRewrittenLeavesTheListsOldAmountsAlone() =
+        runBlocking {
+            val key = r.save("Dal", "4 onions", servings = null)
+            val use = add(key)
+            // Half of everything, and now said to be for two: the four onions on the list are not for two.
+            edit(key, 2, "2 onions")
+            assertNull(onList(use))
+            assertEquals(Rational.of(4), onions())
+            // Said again on the saved recipe it is still only the new amounts' number.
+            assertTrue(r.repo.setRecipeServings(key, 3))
+            assertNull(onList(use))
+        }
+
+    @Test
     fun aMealOffTheListSaysTheRightNumberAndAnImportSavedAgainChangesNothing() =
         runBlocking {
             val key = r.save("Dal", "2 onions", servings = 4)
@@ -139,6 +153,21 @@ class RecipeServingsTest {
             val again = add(key)
             r.save("Dal", "2 onions", url = key, servings = 2)
             assertEquals(6, onList(again))
+        }
+
+    @Test
+    fun moreServingsOnTheListBuyTheLemonsTheJuiceNeeds() =
+        runBlocking {
+            suspend fun lemons() = r.repo.snapshot().let { l -> l.total(l.itemByKey("cat:lemon")!!.id)[BaseKey.ITEMS] }
+            val use = add(r.save("Dal", "1 tbsp lemon juice", servings = 2))
+            assertEquals(Rational.ONE, lemons())
+            // 60 ml is two lemons, not one for every two people; however it is stepped there.
+            assertTrue(planner.setUseServings(use, 8))
+            assertEquals(Rational.of(2), lemons())
+            for (n in 7 downTo 2) planner.setUseServings(use, n)
+            assertEquals(Rational.ONE, lemons())
+            r.repo.rescaleUse(use, 8)
+            assertEquals(Rational.of(2), lemons())
         }
 
     @Test

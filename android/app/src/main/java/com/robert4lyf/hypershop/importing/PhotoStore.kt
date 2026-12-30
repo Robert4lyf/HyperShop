@@ -10,6 +10,7 @@ import com.robert4lyf.hypershop.claude.ClaudeRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
 import java.util.Base64
 import java.util.UUID
 import kotlin.math.max
@@ -40,16 +41,8 @@ object PhotoStore {
                 while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= ClaudeRequest.PHOTO_MAX_EDGE) sample *= 2
                 val opts = BitmapFactory.Options().apply { inSampleSize = sample }
                 val decoded = r.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return@runCatching null
-                val rotation =
-                    r.openInputStream(uri)?.use {
-                        when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                            else -> 0f
-                        }
-                    } ?: 0f
-                val upright = fit(decoded, rotation)
+                val rotation = r.openInputStream(uri)?.use(::rotationOf) ?: 0f
+                val upright = fit(decoded, rotation, ClaudeRequest.PHOTO_MAX_EDGE)
                 val out = File(dir(context).apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
                 out.outputStream().use { upright.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
                 prune(context)
@@ -57,12 +50,22 @@ object PhotoStore {
             }.getOrNull()
         }
 
-    /** Scales the long side down to [ClaudeRequest.PHOTO_MAX_EDGE] and applies the EXIF rotation. */
-    private fun fit(
+    /** How far a photo must be turned to be upright: a phone held upright often writes that beside a photo on its side. */
+    internal fun rotationOf(photo: InputStream): Float =
+        when (ExifInterface(photo).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+
+    /** Scales the long side down to [edge] and applies the EXIF rotation. */
+    internal fun fit(
         b: Bitmap,
         rotation: Float,
+        edge: Int,
     ): Bitmap {
-        val scale = minOf(1f, ClaudeRequest.PHOTO_MAX_EDGE.toFloat() / max(b.width, b.height))
+        val scale = minOf(1f, edge.toFloat() / max(b.width, b.height))
         if (scale == 1f && rotation == 0f) return b
         val m =
             Matrix().apply {

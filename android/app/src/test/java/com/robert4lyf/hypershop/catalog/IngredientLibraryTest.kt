@@ -68,6 +68,20 @@ class IngredientLibraryTest {
             val (lib, catalog) = library()
             lib.save(EntryEdit.of(catalog.byId.getValue("onion")).copy(group = "Salad"))
             assertEquals(base.byId.getValue("onion").gramsEach, catalog.byId.getValue("onion").gramsEach)
+            // Passata moved to another aisle before the catalogue knew what a cup of it weighs: the catalogue's is used.
+            val passata = EntryEdit.of(catalog.byId.getValue("passata"))
+            lib.replaceAll(listOf(passata.copy(group = "Mine", gramsPerCup = null)))
+            assertEquals(base.byId.getValue("passata").gramsPerCup, catalog.byId.getValue("passata").gramsPerCup)
+            lib.save(passata.copy(group = "Mine", gramsPerCup = 260.0))
+            assertEquals(260.0, catalog.byId.getValue("passata").gramsPerCup!!.toDouble(), 0.0)
+            // Cleared on the form, it stays cleared (bug hunt, December); given again, it is back.
+            lib.save(EntryEdit.of(catalog.byId.getValue("passata")).copy(gramsPerCup = null))
+            assertEquals(null, catalog.byId.getValue("passata").gramsPerCup)
+            lib.save(EntryEdit.of(catalog.byId.getValue("passata")).copy(aisle = "OTHER"))
+            assertEquals(null, catalog.byId.getValue("passata").gramsPerCup)
+            // Where one is the pack, it is the pack you say: a tofu of 450 g and 150 g more are two (bug hunt, December).
+            lib.save(EntryEdit.of(catalog.byId.getValue("tofu")).copy(packNote = "1 × 450 g pack"))
+            assertEquals(450.0, catalog.byId.getValue("tofu").gramsEach!!.toDouble(), 0.0)
         }
 
     @Test

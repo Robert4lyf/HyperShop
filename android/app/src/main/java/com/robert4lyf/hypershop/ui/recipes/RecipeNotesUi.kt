@@ -1,5 +1,8 @@
 package com.robert4lyf.hypershop.ui.recipes
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -27,9 +30,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -182,9 +188,17 @@ fun StarRating(
     }
 }
 
+private tailrec fun Context.isTurning(): Boolean =
+    when (this) {
+        is Activity -> isChangingConfigurations
+        is ContextWrapper -> baseContext.isTurning()
+        else -> false
+    }
+
 /**
- * Cooking notes: typed freely, kept when Save is tapped (it only shows when there is
- * something to save), so an accidental tap in the field never changes what was there.
+ * Cooking notes: typed freely, kept when Save is tapped (it only shows when there is something to save) and when the
+ * page is left without: swiped down or Add to list tapped, what was typed was gone without a word. Cancel puts back
+ * what was there.
  */
 @Composable
 fun CookingNotes(
@@ -193,6 +207,10 @@ fun CookingNotes(
     modifier: Modifier = Modifier,
 ) {
     var text by rememberSaveable(notes) { mutableStateOf(notes.orEmpty()) }
+    val leave by rememberUpdatedState { if (text.trim() != notes.orEmpty()) onSave(text) }
+    val context = LocalContext.current
+    // Turning the phone is not leaving: what is typed is still there after it, and so is Cancel.
+    DisposableEffect(Unit) { onDispose { if (!context.isTurning()) leave() } }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedTextField(
             value = text,

@@ -23,6 +23,9 @@ data class RekeyResult(
  * - its new rev is the higher of the two plus 1;
  * - `ItemAlias(old → new)` redirects watch ops that still use the old id.
  *
+ * An ingredient you added and have since deleted leaves its row with a key nothing answers to: the row goes back to its
+ * name's own key (or to whatever the catalogue now files that name under), so asking for it again finds the row.
+ *
  * An item with a name of its own (renamed on its sheet) is filed by that name when the catalogue has it: "chipotle
  * paste", once another word for chipotle in adobo, goes to its own entry whatever the recipe called it.
  *
@@ -38,21 +41,30 @@ object Rekey {
         val renamed = LinkedHashMap<String, String>()
         val merged = LinkedHashMap<Long, Long>()
         for (item in list.liveItems.sortedBy { it.id }) {
+            // Merged into another row by now.
+            val stored = l.items[item.id] ?: continue
             val filed = item.catalogId?.let { catalog.byId[it] }
+            val gone = item.mergeKey.startsWith("cat:") && catalog.byId[item.mergeKey.removePrefix("cat:")] == null
             val ownName = filed != null && !item.displayName.equals(filed.name, ignoreCase = true)
-            val entry = (if (ownName) catalog.lookup(item.displayName) else null) ?: normaliser.entry(item.normName) ?: continue
-            val newKey = entry.mergeKey
+            val said = if (gone) item.displayName else item.normName
+            val entry = (if (ownName) catalog.lookup(item.displayName) else null) ?: normaliser.entry(said)
+            if (entry == null && !gone) continue
+            val newKey = entry?.mergeKey ?: normaliser.mergeKey(said)
             // A catalogue item whose name the catalogue now files elsewhere ("stewing beef", once beef, now
             // braising steak) moves too, or the next recipe asking for it makes a second row. Its old key is
             // still another item's, so overrides and staples stay where they are (not in [renamed]).
-            val moved = item.mergeKey.startsWith("cat:") && item.mergeKey != newKey && entry.replaceWith == null
-            if (!item.mergeKey.startsWith("name:") && !moved) continue
+            val moved = !gone && item.mergeKey.startsWith("cat:") && item.mergeKey != newKey && entry?.replaceWith == null
+            if (!item.mergeKey.startsWith("name:") && !moved && !gone) continue
             // Shown by its old entry's name, a row that moves takes the new entry's; a name of its own stays.
-            val stored = l.items.getValue(item.id)
-            val current = if (moved && filed != null && !ownName) stored.copy(displayName = entry.name) else stored
+            val current =
+                when {
+                    moved && filed != null && !ownName && entry != null -> stored.copy(displayName = entry.name)
+                    gone -> stored.copy(normName = normaliser.normName(said))
+                    else -> stored
+                }
             val clash = l.liveItems.firstOrNull { it.mergeKey == newKey && it.id != item.id }
             if (clash == null) {
-                l = l.copy(items = l.items + (item.id to current.copy(mergeKey = newKey, catalogId = entry.id))).bumped(setOf(item.id))
+                l = l.copy(items = l.items + (item.id to current.copy(mergeKey = newKey, catalogId = entry?.id))).bumped(setOf(item.id))
                 if (!moved) renamed[item.mergeKey] = newKey
                 continue
             }
@@ -66,7 +78,7 @@ object Rekey {
                             (
                                 survivor.id to
                                     survivor.copy(
-                                        mergeKey = newKey, catalogId = entry.id, rev = rev - 1,
+                                        mergeKey = newKey, catalogId = entry?.id, rev = rev - 1,
                                         onHand = listOfNotNull(survivor.onHand, loser.onHand).reduceOrNull { a, b -> a + b },
                                     )
                             ),

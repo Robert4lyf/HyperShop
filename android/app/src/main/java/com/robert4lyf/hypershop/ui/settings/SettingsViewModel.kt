@@ -342,7 +342,13 @@ class SettingsViewModel(
                                 }
                             "Backed up ${plural(s.recipes, "recipe")}$photos and ${plural(s.itemsOnList, "item")}$missing"
                         },
-                        onFailure = { "Couldn't write the backup file" },
+                        onFailure = { e ->
+                            if (e is com.robert4lyf.hypershop.backup.UnsoundBackup) {
+                                "Not backed up: something in your data couldn't be restored (${e.problems.first()})"
+                            } else {
+                                "Couldn't write the backup file"
+                            }
+                        },
                     )
                 }
             _ui.update { it.copy(dataBusy = false) }

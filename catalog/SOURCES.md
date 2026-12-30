@@ -544,3 +544,32 @@ clients out of `/search/`; the pages were found by web search).
 | conchiglie | 1 × 500 g bag | [Tesco Conchiglie Pasta Shells 500g](https://www.trolley.co.uk/product/tesco-conchiglie-pasta-shell/RWY087), [Sainsbury's Conchiglie 500g](https://www.trolley.co.uk/product/sainsburys-conchiglie-shells/RKP768) | Own-brand 1 kg at Tesco too |
 | orzo | 1 × 500 g bag | [Tesco Finest Orzo 500g](https://www.trolley.co.uk/product/tesco-finest-orzo-pasta/XPS517), [Napolina Orzo 500g](https://www.trolley.co.uk/product/napolina-orzo-pasta/CTL903) |  |
 | gf_pasta | 1 × 500 g bag | [Tesco Free From Penne 500g](https://www.trolley.co.uk/product/tesco-free-from-penne-pasta/ZGI077), [Sainsbury's Free From Fusilli 500g](https://www.trolley.co.uk/product/sainsburys-deliciously-free-from-fusilli/HXZ147) | Lentil and pea pastas are often 250 g |
+
+## Cup weights for liquids and tins, and what one tin or pack weighs (December 2026)
+
+So "1 + 350g + 500ml passata" is counted in cartons. `gramsPerCup` is USDA FoodData Central's 1-cup portion, read from its
+own CSV downloads (SR Legacy 2018-04, `food_portion.csv`; FNDDS is the survey foods release of 2024-10-31):
+
+| id | g a cup | FDC id | note |
+|---|---|---|---|
+| passata | 250 | SR 170460 (tomato purée, canned) | |
+| milk | 244 | SR 171265 | |
+| double_cream | 238 | SR 170859 (heavy whipping) | the "cup, fluid" row, not "whipped" (120) |
+| single_cream | 240 | SR 170857 (light cream) | |
+| sour_cream | 230 | SR 171257 | |
+| creme_fraiche | 240 | none | not in USDA's files; [Chocolate & Zucchini](https://cnz.to/conversions/) gives 240 |
+| yogurt | 245 | SR 171284 | |
+| greek_yogurt | 245 | FNDDS 2705422 | |
+| buttermilk | 245 | SR 170874 | |
+| kefir | 243 | SR 170904 | |
+| orange_juice, apple_juice | 248 | SR 169098, SR 173933 | |
+| chicken_stock (and the other stocks) | 240 | SR 172884 | ready-to-serve broth is 249 |
+| coconut_water | 245 | SR 174831 | |
+| oat_milk, almond_milk | 244 | FNDDS 2705412, 2705409 | SR has almond milk at 240 and 262 |
+| soy_milk | 243 | SR 175215 | |
+| chopped_tomatoes | 242 | SR 170501 (crushed; ½ cup is 121) | |
+| coconut_milk | 240 | SR 170172 (raw), 169409 (frozen) | canned is given as 226, lighter than water; a "400g tin" is the 400 ml one |
+
+`gramsEach` for things a recipe or a shopper counts by the pack ("1 halloumi", "1 chickpeas" typed in): the pack note's own
+size, for halloumi, tofu, puff and shortcrust pastry, tinned beans, chickpeas, sweetcorn and tuna. Not for things counted
+singly inside their pack (lasagne sheets, anchovies, eggs), nor for tinned tomatoes ("8 whole peeled tomatoes").

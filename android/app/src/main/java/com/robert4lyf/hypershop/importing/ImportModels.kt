@@ -53,6 +53,10 @@ data class ImportResult(
     val inStockKeys: List<String> = emptyList(),
     /** [inStockKeys] was saved: an empty list then means nothing in stock, not "not decided yet". */
     val decisionsSaved: Boolean = false,
+    /** Every row the review had when [inStockKeys] was saved: one that isn't here has not been decided yet. */
+    val decidedKeys: List<String> = emptyList(),
+    /** The lines of the rows put "At home" by hand: they stay so when Claude's reading gives the row another key. */
+    val atHomeLines: List<LineOrigin> = emptyList(),
     /** "Just this time" aisle moves made on the review, by merge key. */
     val aisleMoves: Map<String, AisleCode> = emptyMap(),
     /** A cookbook recipe's book and page, as typed (photo or typed in; editable on review). */
@@ -66,6 +70,8 @@ data class ImportResult(
     val imageUrl: String? = null,
     /** How the recipe is made, as its page gave it (a step a line, headings as "Heading:"): kept with the library entry when saved. */
     val steps: List<String> = emptyList(),
+    /** How many recipes the page holds: this is the first of them, and the review says so. */
+    val recipesOnPage: Int = 1,
     /** An answer from Claude saved while [corrections] stood: the lines it was asked about, to lay them over it on opening. */
     val claudeBefore: ReviewLines? = null,
 ) {

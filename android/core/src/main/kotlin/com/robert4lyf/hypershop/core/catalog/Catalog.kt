@@ -169,6 +169,9 @@ class Catalog(
         /** Per aisle, its groups in the order they first appear. */
         val groups: Map<AisleCode, List<String>> =
             entries.filter { it.group != null }.groupBy { it.aisle }.mapValues { (_, es) -> es.mapNotNull { it.group }.distinct() }
+
+        /** Every group there is, by name: for one in an aisle that isn't its own (an item moved there keeps its group). */
+        val byName: List<String> = entries.mapNotNull { it.group }.distinct().sorted()
     }
 
     @Volatile private var s = Snapshot(version, entries)
@@ -182,16 +185,21 @@ class Catalog(
 
     /**
      * Where [group] sorts within [aisle] on the categorised list: the catalogue's
-     * order, then groups it doesn't know (yours) by name, then no group at all.
+     * order, then groups it doesn't know (yours, or those of items moved there) by name, then no group at all. No two
+     * share a rank: rows of two groups that did were sorted into each other, and the list's labels repeated.
      */
     fun groupRank(
         aisle: AisleCode,
         group: String?,
     ): Int {
         if (group == null) return Int.MAX_VALUE
-        val known = s.groups[aisle].orEmpty()
+        val snap = s
+        val known = snap.groups[aisle].orEmpty()
         val i = known.indexOf(group)
-        return if (i >= 0) i else known.size
+        if (i >= 0) return i
+        val at = snap.byName.binarySearch(group)
+        // A name in no catalogue goes between its neighbours.
+        return known.size + if (at >= 0) 2 * at + 1 else 2 * (-at - 1)
     }
 
     /** The entry whose name, plural or synonym has this name's key; "self raising flour" finds "self-raising flour" too. */

@@ -6,6 +6,7 @@ import kotlinx.serialization.json.buildJsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
@@ -28,6 +29,276 @@ class ExtractorTest {
         assertEquals(lines.size, lines.toSet().size)
         assertTrue(lines.size <= Extractor.MAX_LINES)
         assertEquals("thing 1", lines.first())
+    }
+
+    private fun lines(html: String) = Extractor.extract("<html><body>$html</body></html>").recipes.firstOrNull()?.lines
+
+    @Test
+    fun theMethodIsNeverTakenForTheIngredients() {
+        val typed = "<p><strong>Ingredients</strong></p><p>200 g flour<br>2 eggs</p>"
+        val steps = "<ol><li>Mix flour</li><li>Bake</li></ol>"
+        val headings =
+            listOf("<p><strong>Method</strong></p>", "<div><h2>Method</h2></div>", "<p>Directions:</p>", "<h4>How to make it</h4>")
+        for (h in headings) {
+            val e = Extractor.extract("<html><body>$typed$h$steps</body></html>")
+            assertEquals(Method.PAGE_TEXT, e.method, h)
+            assertTrue(e.pageText!!.contains("2 eggs"))
+        }
+    }
+
+    @Test
+    fun everyListUnderTheIngredientsIsRead() {
+        val cake = listOf("200 g flour", "2 eggs")
+        val icing = "<ul><li>100 g icing sugar</li></ul>"
+        val end = "<h2>Method</h2><ol><li>Mix 2 eggs</li></ol>"
+        val list = "<ul><li>200 g flour</li><li>2 eggs</li></ul>"
+        val both = cake + listOf("For the icing:", "100 g icing sugar")
+        assertEquals(both, lines("<h2>Ingredients</h2>$list<h3>For the icing</h3>$icing$end"))
+        assertEquals(both, lines("<h3>Ingredients</h3>$list<h3>For the icing</h3>$icing$end"))
+        assertEquals(
+            listOf("For the cake:") + both,
+            lines(
+                "<h2>Ingredients</h2><p>For the cake</p>$list<p><b>For the icing:</b></p>$icing<p><b>Method</b></p><ol><li>Mix</li></ol>",
+            ),
+        )
+        assertEquals(both, lines("<div><h2>Ingredients</h2></div><div><div>$list</div><h4>For the icing</h4>$icing</div>$end"))
+        val sauce = "<h3>Sauce</h3><ul><li>▢ 100 g butter</li></ul><h4>Garnish</h4><ul><li>parsley</li></ul>"
+        // A part may be named without "For", at the same level, or by a list with no amounts; its box to tick is no name.
+        assertEquals(
+            cake + listOf("Sauce:", "100 g butter", "Garnish:", "parsley"),
+            lines("<h3><span>Ingredients</span></h3>$list$sauce$end"),
+        )
+        assertEquals(cake, lines("<h2>Ingredients</h2>$list<p>Method: mix it all.</p><ul><li>2 trays</li><li>1 bowl</li></ul>"))
+        // What comes after them on the page is not theirs.
+        val more = "<h3>You may also like</h3><ul><li>Carrot cake</li><li>Scones</li></ul>"
+        assertEquals(cake, lines("<h2>Ingredients</h2>$list$more"))
+        assertEquals(cake, lines("<h2>Ingredients</h2>$list<h2>Comments</h2><ul><li>5 stars from Ann</li></ul>"))
+        assertEquals(cake, lines("<h2>Ingredients</h2>$list<h3>Notes</h3><ul><li>2 days in the fridge</li></ul>"))
+        assertNull(lines("<h2>Ingredients</h2><p>flour</p><h2>Shop</h2><ul><li>Aprons</li></ul>"))
+    }
+
+    @Test
+    fun aYieldOfSpacesIsNoTrap() {
+        // Review: a thousand spaces took three seconds, and a page may hold half a million.
+        val spaces = " ".repeat(200_000)
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5)) {
+            for (y in listOf("\"yield${spaces}z\"", "[\"yield${spaces}z\"]", "[\"serves$spaces\",\"${"4 x ".repeat(50_000)}\"]")) {
+                val e = ld("""{"@type":"Recipe","name":"Soup","recipeIngredient":["1 egg"],"recipeYield":$y}""")
+                assertNull(e.recipes.single().servings)
+            }
+        }
+    }
+
+    @Test
+    fun whatFollowsTheIngredientsIsNotMoreOfThem() {
+        val list = "<ul><li>500 g strong flour</li><li>7 g yeast</li></ul>"
+        val bread = listOf("500 g strong flour", "7 g yeast")
+        val steps = "<ol><li>Mix the flour and water</li><li>Rest it</li></ol>"
+        val numbered = "<ol><li>2 onions, fry</li><li>1 lemon, squeeze</li></ol>"
+        val long = "Mix the flour with the yeast and a little warm water, then knead it well for ten minutes."
+        val links = "<ul><li><a href=\"/a\">Garlic sauce</a></li><li><a href=\"/b\">Pesto</a></li></ul>"
+        for (after in listOf(
+            "<h2>Make the dough</h2>$steps", "<h3>Making the sauce</h3>$steps", "<h3>For the sauce</h3>$steps",
+            "<h3>Nutrition per serving</h3><ul><li>200 kcal</li><li>12g fat</li></ul>",
+            "<p><b>Nutrition (per serving):</b></p><ul><li>200 kcal</li><li>12g fat</li></ul>",
+            "<h3>More sauce recipes</h3>$links", "<h3>Which sauce goes best?</h3><ul><li>Pesto</li></ul>",
+            "<h3>Pizza dough tips</h3><ul><li>Use a hot oven</li></ul>", links,
+            "<p>$long</p><ul><li>Vegan</li><li>Freezable</li><li>1 of your five a day</li></ul>",
+            "<p>Method: $long</p><ul><li>2 trays</li><li>1 bowl</li></ul>",
+            "<ul class=\"share\"><li>Print</li><li>Save</li></ul>",
+            "<div class=\"tags\"><ul><li>Vegetarian</li><li>Nut-free</li></ul></div>",
+            "<p><b>Method</b> (serves 4)</p>$numbered",
+            "<b>Method</b> Fry it all.$numbered",
+            "<b>Method</b> <a href=\"/p\">Print</a>$numbered",
+            "<p><b>Notes</b> (for 4)</p>$numbered",
+            "<ul><li>10 mins prep</li><li>20 mins cook</li></ul>",
+            "<h4>You may also like</h4><ul><li><a href=\"/a\">5-minute mug cake</a></li><li><a href=\"/b\">3 cheese pizza</a></li></ul>",
+        )) {
+            assertEquals(bread, lines("<h2>Ingredients</h2>$list$after"), after)
+        }
+    }
+
+    @Test
+    fun aLineAboutTheRecipeDoesNotHideItsIngredients() {
+        val list = "<ul><li>500 g strong flour</li><li>7 g yeast</li></ul>"
+        val bread = listOf("500 g strong flour", "7 g yeast")
+        for (between in listOf(
+            "<p>Preparation: 10 mins</p>",
+            "<p>Notes</p>",
+            "<p>Instructions: scroll down</p>",
+            "<p><strong>Preparation:</strong> 10 mins</p>",
+            "<p>Jump to the <a href=\"#m\">method</a></p>",
+            "<p><a href=\"#m\">Method</a></p>",
+        )) {
+            assertEquals(bread, lines("<h2>Ingredients</h2>$between$list<h2>Method</h2>"), between)
+        }
+        // Sites that link every ingredient, and a part whose heading points to a note.
+        val linked = "<ul><li>2 <a href=\"/o\">onions</a></li><li>1 <a href=\"/l\">lemon</a></li></ul>"
+        assertEquals(
+            bread + listOf("For the sauce (see note 2):", "2 onions", "1 lemon"),
+            lines("<h2>Ingredients</h2>$list<h2>For the sauce (see note 2)</h2>$linked<h2>Method</h2>"),
+        )
+        val allLinks = "<ul><li><a href=\"/c\">200ml cream</a></li><li><a href=\"/l\">1 lemon</a></li></ul>"
+        for (heading in listOf("<h3>For the sauce</h3>", "<div><strong>For the sauce</strong>:</div>")) {
+            assertEquals(
+                bread + listOf("For the sauce:", "200ml cream", "1 lemon"),
+                lines("<h2>Ingredients</h2>$list$heading$allLinks<h2>Method</h2>"),
+                heading,
+            )
+        }
+        assertEquals(
+            bread + listOf("2 star anise", "salt"),
+            lines("<h2>Ingredients</h2>$list<ul class=\"b\"><li>2 star anise</li><li>salt</li></ul><h2>Method</h2>"),
+        )
+        // Boxes to tick are a form.
+        assertEquals(bread, lines("<h2>Ingredients</h2><form>$list</form><h2>Method</h2>"))
+        // Two columns are two lists, with nothing between them; amounts or none.
+        val second = "<ul><li>olive oil</li><li>salt</li><li>pepper</li></ul>"
+        val columns = "<div>$list</div><div>$second</div>"
+        assertEquals(bread + listOf("olive oil", "salt", "pepper"), lines("<h2>Ingredients</h2>$columns<h2>Method</h2>"))
+    }
+
+    @Test
+    fun aDeeplyNestedPageIsReadInGoodTime() {
+        val text = "word ".repeat(280_000)
+        for (tag in listOf("div", "span", "b")) {
+            val page = "<h2>Ingredients</h2>" + "<$tag>".repeat(490) + text + "</$tag>".repeat(490)
+            assertTimeoutPreemptively(java.time.Duration.ofSeconds(4)) { lines(page) }
+        }
+    }
+
+    @Test
+    fun aListInsideAListIsReadOnce() {
+        val nested = "<ul><li>For the cake<ul><li>200 g flour</li><li>2 eggs</li></ul></li><li><b>1</b> tin</li></ul>"
+        val read = listOf("For the cake:", "200 g flour", "2 eggs", "1 tin")
+        assertEquals(read, lines("<h2>Ingredients</h2>$nested"))
+        assertEquals(read, lines("<div class=\"tasty-recipes-ingredients\">$nested</div>"))
+        assertEquals(read, lines("<div class=\"tasty-recipes-ingredients\"><h3>Ingredients</h3>$nested</div>"))
+        // Its own words, however they are wrapped.
+        val wrapped = "<ul><li><div><span>2 </span>eggs, 1 tbsp each<ul><li>oil</li></ul></div></li></ul>"
+        assertEquals(listOf("2 eggs, 1 tbsp each", "oil"), lines("<h2>Ingredients</h2>$wrapped"))
+    }
+
+    @Test
+    fun stepsAreReadOnceEachInEveryShape() {
+        val base = """"@type":"Recipe","name":"Soup","recipeIngredient":["2 onions"]"""
+
+        fun steps(json: String) = ld("{$base,\"recipeInstructions\":$json}").steps
+
+        fun html(s: String) = steps("\"$s\"")
+        assertEquals(listOf("Chop.", "Fry."), html("<ol><li><p>Chop.</p></li><li><p>Fry.</p></li></ol>"))
+        assertEquals(listOf("Heat the oven.", "Mix the flour."), html("Heat the oven.<p>Mix the flour.</p>"))
+        assertEquals(listOf("Heat the oven.", "Mix.", "Bake."), html("Heat the oven.<br>Mix.<br/>Bake."))
+        assertEquals(listOf("Sauce:", "Chop well.", "Fry."), html("<h4>Sauce</h4><p>Chop <b>well</b>.</p>Fry."))
+        assertEquals(listOf("Cook until <5 min remain."), html("Cook until <5 min remain."))
+        val direction = """{"@type":"HowToDirection","text":"Chop."},{"@type":"HowToDirection","text":"Fry."}"""
+        assertEquals(
+            listOf("Sauce:", "Chop.", "Fry."),
+            steps("""[{"@type":"HowToSection","name":"Sauce","itemListElement":[{"@type":"HowToStep","itemListElement":[$direction]}]}]"""),
+        )
+        assertEquals(
+            listOf("Chop.", "Fry."),
+            steps(
+                """{"@type":"ItemList","itemListElement":[""" +
+                    """{"@type":"ListItem","position":1,"item":{"@type":"HowToStep","text":"Chop."}},""" +
+                    """{"@type":"ListItem","position":2,"item":{"@type":"HowToStep","text":"Fry."}}]}""",
+            ),
+        )
+        // A section with nothing in it is not a heading over the next one.
+        assertEquals(
+            listOf("Sauce:", "Chop."),
+            steps(
+                """[{"@type":"HowToSection","name":"Prep","itemListElement":[]},""" +
+                    """{"@type":"HowToSection","name":"Sauce","itemListElement":[{"@type":"HowToStep","text":"Chop."}]}]""",
+            ),
+        )
+        val micro =
+            """<div itemscope itemtype="https://schema.org/Recipe"><span itemprop="recipeIngredient">2 onions</span>""" +
+                """<div itemprop="recipeInstructions"><ol><li><p>Chop.</p></li><li><p>Fry.</p></li></ol></div></div>"""
+        assertEquals(listOf("Chop.", "Fry."), Extractor.extract("<html><body>$micro</body></html>").steps)
+    }
+
+    @Test
+    fun aSecondRecipesStepsAndServingsAreItsOwn() {
+        fun card(
+            name: String,
+            line: String,
+            step: String,
+        ) = """<div class="wprm-recipe-container"><h2 class="wprm-recipe-name">$name</h2>""" +
+            """<div class="wprm-recipe-ingredients-container"><ul>""" +
+            """<li class="wprm-recipe-ingredient"><span class="wprm-recipe-ingredient-name">$line</span></li></ul></div>""" +
+            """<div class="wprm-recipe-instruction-text">$step</div></div>"""
+        val salsa = """{"@type":"Recipe","name":"Salsa","recipeYield":"8 servings","recipeIngredient":["4 tomatoes"]}"""
+        val cards = card("Tacos", "8 tortillas", "Warm the tortillas.") + card("Salsa", "4 tomatoes", "Chop the tomatoes.")
+        val e = Extractor.extract("<html><body><script type=\"application/ld+json\">$salsa</script>$cards</body></html>")
+        assertEquals(listOf("Warm the tortillas."), e.steps)
+        assertEquals("Tacos", e.recipes.single().title)
+        assertNull(e.recipes.single().servings)
+        assertEquals(2, e.count)
+        // Its copy for printing is not another recipe.
+        val one = card("Tacos", "8 tortillas", "Warm the tortillas.")
+        assertEquals(1, Extractor.extract("<html><body>$one$one</body></html>").count)
+        // Nor is the page's data given twice, worded a little differently.
+        assertEquals(1, ld("[$salsa,${salsa.replace("4 tom", "4 ripe tom")}]").count)
+        assertEquals(2, ld("[$salsa,${salsa.replace("Salsa", "Tacos").replace("4 tom", "8 tom")}]").count)
+    }
+
+    @Test
+    fun onlyWhatSaysHowManyItServesIsServings() {
+        fun of(s: String) = Extractor.servings(JsonPrimitive(s))
+        val not =
+            listOf("1 loaf", "9x13 inch pan", "1 (9-inch) pie", "1.5 litres", "2 loaves", "One 9-inch cake", "1 x 20cm cake", "3 cups")
+        for (s in not) assertNull(of(s), s)
+        val said =
+            mapOf(
+                "4 servings" to 4, "Serves 4 to 6 as a main" to 4, "Serves: 4" to 4, "4-6 people" to 4, "about 4" to 4, "Yield: 8" to 8,
+                "4 generous portions" to 4, "24 cookies" to 24, "1 cake (12 slices)" to 12, "12 large muffins" to 12, "4 (8 tacos)" to 4,
+                "4 Personen" to 4, "6 personnes" to 6, "Für 4 Personen" to 4, "Feeds 5" to 5, "6 porciones" to 6, "1 serving" to 1,
+                "makes 1 loaf, serves 10" to 10, "makes 1 loaf serves 10" to 10, "4–6" to 4, "Makes 6" to 6,
+                // The number that is served, not the size of a serving.
+                "8 servings (1 cup each)" to 8, "4 servings (2 cups each)" to 4, "6 servings, 12 meatballs" to 6,
+                "6 people (3 each)" to 6, "8 6-ounce servings" to 8, "6 portions of 200 g" to 6, "8 (1 cup each)" to 8,
+                "1 (9-inch) pie, 8 servings" to 8, "18 5-inch cookies" to 18, "Makes 2 dozen cookies" to 24,
+                "Makes about 3 dozen cookies" to 36, "4.0" to 4, "4." to 4, "Serves a family of 4" to 4, "Servings: about 6" to 6,
+                "1 pie serving 8" to 8, "1 cake to serve 8" to 8, "1 pizza to feed 4" to 4, "Makes 2 pizzas serving 4" to 4,
+                "8 (1-cup) servings" to 8, "16 (2-inch) squares" to 16, "4 (6-ounce) burgers" to 4, "6 1 cup servings" to 6,
+                "4 main course servings" to 4, "Serves at least 6" to 6, "Servings: ca. 4" to 4, "Servings – 6" to 6,
+                "30 dumplings (6 appetizer servings)" to 6, "24 cookies, 12 generous servings" to 12,
+                "2-3 dozen cookies" to 24, "2 to 3 dozen cookies" to 24,
+            )
+        for ((s, n) in said) assertEquals(n, of(s), s)
+
+        fun either(vararg s: String) = Extractor.servings(kotlinx.serialization.json.JsonArray(s.map { JsonPrimitive(it) }))
+        // WP Recipe Maker writes the number and then what it counts.
+        assertNull(either("1", "1 loaf"))
+        assertEquals(24, either("24", "24 cookies"))
+        assertEquals(4, either("4", "1 casserole"))
+        assertEquals(8, either("8", "8 servings (1 cup each)"))
+        assertEquals(8, either("8", "8 (1-cup) servings"))
+        val loaf =
+            buildJsonObject {
+                put("value", JsonPrimitive(1))
+                put("unitText", JsonPrimitive("loaf"))
+            }
+        assertNull(Extractor.servings(loaf))
+    }
+
+    @Test
+    fun thePhotoIsTheRecipesOwn() {
+        fun image(
+            json: String,
+            head: String = "",
+        ) = Extractor.extract(
+            "<html><head>$head<script type=\"application/ld+json\">$json</script></head></html>",
+            "https://example.com/r",
+        ).image
+        val related = """{"@type":"Recipe","name":"Other","image":"https://example.com/other.jpg"}"""
+        val main = """{"@type":"Recipe","name":"Main","recipeIngredient":["1 egg"]"""
+        val og = "<meta property=\"og:image\" content=\"https://example.com/og.jpg\">"
+        assertEquals("https://example.com/main.jpg", image("""[$related,$main,"image":"https://example.com/main.jpg"}]"""))
+        assertEquals("https://example.com/og.jpg", image("[$related,$main}]", og))
+        // An old address on a page served over https: fetched as the page was, or it is refused.
+        assertEquals("https://example.com/main.jpg", image("""$main,"image":"http://example.com/main.jpg"}""", og))
     }
 
     @org.junit.jupiter.api.Test

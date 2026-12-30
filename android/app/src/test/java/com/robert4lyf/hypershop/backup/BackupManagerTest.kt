@@ -2,8 +2,11 @@ package com.robert4lyf.hypershop.backup
 
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.robert4lyf.hypershop.catalog.EntryEdit
+import com.robert4lyf.hypershop.catalog.SaveResult
 import com.robert4lyf.hypershop.testutil.TestContainer
 import com.robert4lyf.hypershop.ui.list.add
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -53,6 +56,52 @@ class BackupManagerTest {
             }
         assertTrue(inflated.joinToString().contains("hypershop-backup"))
         assertTrue(inflated.none { it.contains("sk-ant") })
+    }
+
+    @Test
+    fun whatIsWrittenCanAlwaysBeRestored() {
+        val c = TestContainer.create()
+        c.add("2 onions")
+        runBlocking {
+            c.settings.setClaudeAlways(true)
+            // The second store arranged, and walked, before its aisles were ever put in order.
+            c.repository.arrange(com.robert4lyf.hypershop.core.merge.ShelfOrder(mapOf("g:PRODUCE:Herbs" to 0)), storeId = 2)
+            c.settings.setActiveStore(2)
+            val long = "x".repeat(400)
+            val saved = c.library.save(EntryEdit("", long, long, listOf(), "PRODUCE", shoppingUnit = long, packNote = long, custom = true))
+            assertTrue(saved.toString(), saved is SaveResult.Saved)
+            assertEquals(emptyList<String>(), BackupFileValidator.validate(c.backups.snapshot()))
+        }
+        val m = c.backups
+        val read = m.inspectText(m.jsonOf(runBlocking { m.snapshot() }))
+        assertTrue(read.toString(), read is Inspection.Ok)
+        runBlocking {
+            c.settings.setClaudeAlways(false)
+            c.settings.setActiveStore(1)
+            assertTrue(m.restore((read as Inspection.Ok).file) is RestoreOutcome.Restored)
+            assertEquals(true, c.settings.claudeAlways.first())
+            assertEquals(2L, c.settings.activeStore.first())
+            // Arranged before it had a row of its own, as older versions let it be: it gets one, and keeps its order.
+            val old = read.file.data.copy(stores = read.file.data.stores.filter { it.id == 1L })
+            assertTrue(m.restore((m.inspectText(m.jsonOf(read.file.copy(data = old))) as Inspection.Ok).file) is RestoreOutcome.Restored)
+            assertEquals(listOf(1L, 2L), c.repository.storeProfiles().map { it.id })
+            assertEquals(listOf(2L), c.db.dao().shelfRanks().map { it.storeId }.distinct())
+            // A file with no second store: the phone does not go on walking one that isn't there.
+            val first = read.file.copy(data = old.copy(shelfRanks = emptyList(), storePacks = emptyList()))
+            assertTrue(m.restore((m.inspectText(m.jsonOf(first)) as Inspection.Ok).file) is RestoreOutcome.Restored)
+            assertEquals(1L, c.settings.activeStore.first())
+        }
+    }
+
+    @Test
+    fun dataThatCouldNotBeRestoredIsNotCalledBackedUp() {
+        val c = TestContainer.create()
+        c.add("2 onions")
+        c.db.openHelper.writableDatabase.execSQL("UPDATE Meta SET nextId = 0")
+        val file = File(c.context.cacheDir, "bad-${System.nanoTime()}.json")
+        val written = runBlocking { c.backups.writeTo(c.context, Uri.fromFile(file)) }
+        assertTrue(written.toString(), written.exceptionOrNull() is UnsoundBackup)
+        assertTrue(!file.exists() || file.length() == 0L)
     }
 
     @Test

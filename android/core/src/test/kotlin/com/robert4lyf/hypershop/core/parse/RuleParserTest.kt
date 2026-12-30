@@ -613,6 +613,76 @@ class RuleParserReleaseCTest {
     }
 
     @Test
+    fun aTinSaidInTwoMeasuresIsATin() {
+        for (l in listOf("400g/14oz tin chopped tomatoes", "400g/14oz can chopped tomatoes")) {
+            val t = p.parse(l)
+            assertEquals("chopped tomatoes", t.name, l)
+            assertEquals(Rational.ONE, t.quantity, l)
+            assertEquals(QtyUnit.TIN, t.unit, l)
+            assertEquals(Rational.of(400) to QtyUnit.G, t.altQuantity to t.altUnit, l)
+        }
+        for ((l, n) in listOf("1 x 400g/14oz tin chopped tomatoes" to 1L, "2 x 400g/14oz tins chopped tomatoes" to 2L)) {
+            val t = p.parse(l)
+            assertEquals("chopped tomatoes", t.name, l)
+            assertEquals(Rational.of(n) to QtyUnit.TIN, t.quantity to t.unit, l)
+            assertEquals(Rational.of(400) to QtyUnit.G, t.altQuantity to t.altUnit, l)
+            assertFalse(t.check, l)
+        }
+        val wine = p.parse("1 x 75cl bottle red wine")
+        assertEquals("red wine", wine.name)
+        assertEquals(Rational.of(750) to QtyUnit.ML, wine.altQuantity to wine.altUnit)
+        val beef = p.parse("2 x 500g/1lb 2oz packs beef mince")
+        assertEquals("beef mince", beef.name)
+        assertEquals(Rational.of(500) to QtyUnit.G, beef.altQuantity to beef.altUnit)
+        // Cut into eight: not several things.
+        assertFalse(p.parse("1 orange, cut into 8 wedges").check)
+        assertFalse(p.parse("1 orange, white pith removed").check)
+        for (several in listOf("1 red, 1 yellow and 1 green pepper", "1 red, yellow and green pepper", "1 orange, 1 lemon")) {
+            assertTrue(p.parse(several).check, several)
+        }
+        val mince = p.parse("500g/1lb 2oz pack beef mince")
+        assertEquals("beef mince", mince.name)
+        assertEquals(QtyUnit.PACKET, mince.unit)
+        assertEquals(Rational.of(500) to QtyUnit.G, mince.altQuantity to mince.altUnit)
+        // A shape is a note, and the amount stands.
+        val pot = p.parse("500g/1lb 2oz pot natural yogurt")
+        assertEquals("natural yogurt", pot.name)
+        assertEquals(Rational.of(500) to QtyUnit.G, pot.quantity to pot.unit)
+    }
+
+    @Test
+    fun britishMeasuresAreNotPartOfTheName() {
+        fun read(line: String) = p.parse(line).let { Triple(it.name, it.quantity, it.unit) }
+        assertEquals(Triple("red wine", Rational.of(750), QtyUnit.ML), read("75cl bottle red wine"))
+        assertEquals(Triple("olive oil", Rational.of(20), QtyUnit.ML), read("2 dessertspoons olive oil"))
+        assertEquals(Triple("olive oil", Rational.of(20), QtyUnit.ML), read("2 dsp olive oil"))
+        assertEquals(Triple("olive oil", Rational.ONE, QtyUnit.TBSP), read("1 tblsp olive oil"))
+        assertEquals(Triple("milk", Rational.of(4), QtyUnit.FL_OZ), read("4floz milk"))
+        assertEquals(Triple("puy lentils", Rational.of(250), QtyUnit.G), read("250g pouch puy lentils"))
+    }
+
+    @Test
+    fun aRangeInWords() {
+        val honey = p.parse("two to three tbsp honey")
+        assertEquals("honey", honey.name)
+        assertEquals(Rational.of(2) to Rational.of(3), honey.quantity to honey.quantityMax)
+        assertEquals(QtyUnit.TBSP, honey.unit)
+        assertEquals("eggs", p.parse("one or two eggs").name)
+    }
+
+    @Test
+    fun coloursOfOneThingAreFlagged() {
+        assertTrue(p.parse("1 red, 1 yellow and 1 green pepper").check)
+        assertFalse(p.parse("1 red pepper, cut into 2cm pieces").check)
+    }
+
+    @Test
+    fun gramsAfterTheNameGrowWithWhatIsAdded() {
+        val flour = p.parse("2 cups plain flour (240g), plus 1 cup")
+        assertEquals(Rational.of(360) to QtyUnit.G, flour.altQuantity to flour.altUnit)
+    }
+
+    @Test
     fun decilitresAreMillilitres() {
         val water = p.parse("8 dl water")
         assertEquals("water", water.name)

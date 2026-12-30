@@ -53,7 +53,16 @@ data class BackupSettings(
     val claudeModel: String? = null,
     val monthlyCapUsd: Double? = null,
     val dailyCalls: Int? = null,
+    /** "Read every recipe with Claude". Absent from files before December 2026. */
+    val claudeAlways: Boolean? = null,
+    /** The store being walked. Absent from files before December 2026: the first store, when the file has no second. */
+    val activeStore: Long? = null,
 )
+
+/** The data as it is now would be refused by a restore: [problems] says why. Said instead of "Backed up". */
+class UnsoundBackup(
+    val problems: List<String>,
+) : Exception(problems.joinToString("; "))
 
 /** What a backup holds, for the confirmation before a restore. */
 data class BackupSummary(
@@ -175,10 +184,16 @@ class BackupManager(
                     claudeModel = s.model.first().id,
                     monthlyCapUsd = s.monthlyCapUsd.first(),
                     dailyCalls = s.dailyCalls.first(),
+                    claudeAlways = s.claudeAlways.first(),
+                    activeStore = s.activeStore.first(),
                 ),
             libraryEdits = c.library.edits.value.values.sortedBy { it.id },
-        )
+        ).mended()
     }
+
+    /** What older versions could write that a restore would refuse, put right the one way it can be. */
+    private fun BackupFile.mended(): BackupFile =
+        copy(data = data.withKnownStores(), libraryEdits = IngredientLibrary.withoutSplitNames(libraryEdits))
 
     /** [f] in numbers; [available] is the photo files there will be (null: count every one named as there). */
     fun summary(
@@ -207,6 +222,7 @@ class BackupManager(
             runCatching {
                 c.recipePhotos.exclusive {
                     val file = snapshot()
+                    BackupFileValidator.validate(file).takeIf { it.isNotEmpty() }?.let { throw UnsoundBackup(it) }
                     val names = file.data.recipeNotes.mapNotNull { it.photo }.toSortedSet()
                     // Only whole photos: one damaged file here would make the reader refuse the entire backup.
                     // One that is not is counted as missing, and said.
@@ -322,8 +338,7 @@ class BackupManager(
         if (version > BackupFile.VERSION) return Inspection.Newer(version)
         val file =
             try {
-                json.decodeFromString(BackupFile.serializer(), text)
-                    .let { it.copy(libraryEdits = IngredientLibrary.withoutSplitNames(it.libraryEdits)) }
+                json.decodeFromString(BackupFile.serializer(), text).mended()
             } catch (e: SerializationException) {
                 return Inspection.Broken(listOf("a field is missing or of the wrong kind"))
             } catch (e: IllegalArgumentException) {
@@ -420,7 +435,7 @@ class BackupManager(
             // until this is over (the sweep runs after it, and never while a restore is still pending).
             c.recipePhotos.exclusive {
                 val p = journal.pending() ?: return@exclusive null
-                val target = p.target?.takeIf { BackupFileValidator.validate(it).isEmpty() }
+                val target = p.target?.mended()?.takeIf { BackupFileValidator.validate(it).isEmpty() }
                 val outcome =
                     when {
                         target != null && tryApply(target) -> Recovery.FINISHED
@@ -442,7 +457,8 @@ class BackupManager(
     /** Every stage replaces what it writes, so running it twice is the same as once. */
     private suspend fun apply(f: BackupFile): List<String> {
         beforeStage(Stage.DATABASE)
-        val problems = c.repository.restoreBackup(f.data, c.epochMarker)
+        // Not re-keyed yet: the ingredients in place are still this phone's, not the file's.
+        val problems = c.repository.restoreBackup(f.data, c.epochMarker, rekey = false)
         if (problems.isNotEmpty()) return problems
         c.pendingReviews.value = emptyList()
         beforeStage(Stage.SETTINGS)
@@ -454,7 +470,11 @@ class BackupManager(
             model = st.claudeModel?.let { ClaudeModel.fromId(it) },
             monthlyCapUsd = st.monthlyCapUsd,
             dailyCalls = st.dailyCalls,
+            claudeAlways = st.claudeAlways,
         )
+        // The store being walked must be one the restored list has.
+        val stores = c.repository.storeProfiles().map { it.id }
+        c.settings.setActiveStore((st.activeStore ?: c.settings.activeStore.first()).takeIf { it in stores } ?: 1L)
         beforeStage(Stage.LIBRARY)
         c.library.replaceAll(f.libraryEdits)
         beforeStage(Stage.REKEY)

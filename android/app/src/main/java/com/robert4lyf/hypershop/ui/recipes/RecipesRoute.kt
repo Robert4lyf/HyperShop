@@ -1,11 +1,13 @@
 package com.robert4lyf.hypershop.ui.recipes
 
+import android.app.Activity
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +24,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -61,8 +65,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,6 +76,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -115,6 +123,10 @@ fun RecipesRoute(
     LaunchedEffect(vm) { onMain { vm.openReview.collect(onReview) } }
     val chips by vm.searchChips.collectOnMain()
     val hasKey by container.apiKeyStore.hasKey.collectOnMain()
+    val goesWell by vm.goesWell.collectOnMain()
+    // Another tab, or a review: the cards settle and the suggestions go. A turn of the phone is not leaving.
+    val activity = LocalContext.current as? Activity
+    DisposableEffect(vm) { onDispose { if (activity?.isChangingConfigurations != true) vm.settle() } }
     val collections =
         CollectionActions(
             onChoose = vm::showCollection,
@@ -156,14 +168,17 @@ fun RecipesRoute(
             ),
         hasKey = hasKey,
         collections = collections,
+        goesWell = goesWell.added,
+        onGoesWell = GoesWellActions(onAdd = { vm.addSuggested(it) }, onOpen = vm::openDetail, onClose = vm::closeGoesWell),
     )
     val detail by vm.detail.collectOnMain()
     // The photo picker: the system's, so no permission; the recipe it is for is kept across the trip there.
     var photoFor by rememberSaveable { mutableStateOf<String?>(null) }
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            val row = ui.libraryRow(photoFor)
-            if (uri != null && row != null) vm.choosePhoto(row, uri)
+            // By its key: closed behind the picker, the app comes back before its recipes are read.
+            val key = photoFor
+            if (uri != null && key != null) vm.choosePhoto(key, uri)
             photoFor = null
         }
     detail?.let { snap ->
@@ -198,6 +213,8 @@ fun RecipesRoute(
             collections = ui.collections,
             onCollections = collections,
             today = container.today(),
+            goesWell = goesWell.page?.takeIf { it.key == d.row.key }?.rows.orEmpty(),
+            onOpenOther = vm::openDetail,
         )
     }
     val editor by vm.collectionEditor.collectOnMain()
@@ -230,6 +247,24 @@ fun RecipesRoute(
 /** The saved recipe a dialog is about, by its key; null for no dialog (or one whose row has gone). */
 private fun RecipesUi.libraryRow(key: String?): LibraryRow? = key?.let { k -> all.firstOrNull { it.key == k } }
 
+private fun LazyListScope.cards(
+    rows: List<LibraryRow>,
+    library: LibraryActions,
+    onRename: (LibraryRow) -> Unit,
+) = items(rows, key = { "lib-${it.key}" }) { row ->
+    LibraryCard(
+        row,
+        onAdd = { library.onAdd(row) },
+        onRemove = { library.onRemove(row) },
+        onOpen = { library.onOpen(row) },
+        onRename = { onRename(row) },
+        onEdit = { library.onEdit(row) },
+        onServings = { library.onServings(row, it) },
+        onSetServings = { library.onSetServings(row, it) },
+        onRemoveFromList = { library.onRemoveFromList(row) },
+    )
+}
+
 /** The Recipes tab, stateless. */
 @Composable
 fun RecipesScreen(
@@ -240,7 +275,19 @@ fun RecipesScreen(
     /** A Claude key is saved: the photo option needs one. */
     hasKey: Boolean = true,
     collections: CollectionActions = CollectionActions(),
+    /** What goes well with the recipe just put on the list, under its card; null for nothing. */
+    goesWell: GoesWellWith? = null,
+    onGoesWell: GoesWellActions = GoesWellActions(),
 ) {
+    val scroll = rememberLazyListState()
+    // The card just tapped low on the screen: up enough that what goes well with it is seen.
+    LaunchedEffect(goesWell?.key) {
+        val key = goesWell?.key ?: return@LaunchedEffect
+        val view = scroll.layoutInfo
+        val card = view.visibleItemsInfo.firstOrNull { it.key == "lib-$key" } ?: return@LaunchedEffect
+        val over = card.offset + card.size - view.viewportEndOffset * ROOM_FOR_CARD
+        if (over > 0) scroll.animateScrollBy(over)
+    }
     // Which saved recipe a dialog is about, by key, so it survives a rotation.
     var renamingSaved by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -248,6 +295,7 @@ fun RecipesScreen(
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 Modifier.fillMaxSize().testTag("recipes"),
+                state = scroll,
                 // Room under the last card's buttons for the + button.
                 contentPadding = PaddingValues(bottom = 112.dp),
                 // Step AD.5: compact cards, closer together, so four recipes are in view on a small phone.
@@ -341,19 +389,11 @@ fun RecipesScreen(
                             }
                         }
                     }
-                    items(ui.library, key = { "lib-${it.key}" }) { row ->
-                        LibraryCard(
-                            row,
-                            onAdd = { library.onAdd(row) },
-                            onRemove = { library.onRemove(row) },
-                            onOpen = { library.onOpen(row) },
-                            onRename = { renamingSaved = row.key },
-                            onEdit = { library.onEdit(row) },
-                            onServings = { library.onServings(row, it) },
-                            onSetServings = { library.onSetServings(row, it) },
-                            onRemoveFromList = { library.onRemoveFromList(row) },
-                        )
-                    }
+                    // Up to the recipe just added, what goes well with it, then the rest.
+                    val upTo = goesWell?.let { g -> ui.library.indexOfFirst { it.key == g.key } + 1 } ?: 0
+                    cards(ui.library.subList(0, upTo), library) { renamingSaved = it.key }
+                    if (goesWell != null && upTo > 0) item(key = "goes-well") { GoesWellPanel(goesWell, onGoesWell) }
+                    cards(ui.library.subList(upTo, ui.library.size), library) { renamingSaved = it.key }
                 }
             }
             FloatingActionButton(
@@ -643,9 +683,26 @@ private fun RecipeDetailSheet(
     collections: List<CollectionRow> = emptyList(),
     onCollections: CollectionActions = CollectionActions(),
     today: LocalDate = LocalDate.now(),
+    goesWell: List<GoesWellRow> = emptyList(),
+    onOpenOther: (LibraryRow) -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        RecipeDetailContent(detail, onAdd, onRemove, notes, onServings, onSetServings, collections, onCollections, today)
+        // Another recipe from "Goes well with" starts at its own top.
+        key(detail.row.key) {
+            RecipeDetailContent(
+                detail,
+                onAdd,
+                onRemove,
+                notes,
+                onServings,
+                onSetServings,
+                collections,
+                onCollections,
+                today,
+                goesWell,
+                onOpenOther,
+            )
+        }
     }
 }
 
@@ -663,6 +720,8 @@ fun RecipeDetailContent(
     collections: List<CollectionRow> = emptyList(),
     onCollections: CollectionActions = CollectionActions(),
     today: LocalDate = LocalDate.now(),
+    goesWell: List<GoesWellRow> = emptyList(),
+    onOpenOther: (LibraryRow) -> Unit = {},
 ) {
     var cooking by rememberSaveable(detail.row.key) { mutableStateOf(false) }
     var freezing by rememberSaveable(detail.row.key) { mutableStateOf(false) }
@@ -724,6 +783,7 @@ fun RecipeDetailContent(
                 InTheFreezer(detail.row, today)
             }
         }
+        if (goesWell.isNotEmpty()) item(key = "goes-well") { GoesWellSection(goesWell, onOpenOther) }
         // The method, kept from the page when it was imported: there even if the page has gone.
         methodSteps(row.method)
         item(key = "yours") {
@@ -732,7 +792,7 @@ fun RecipeDetailContent(
                 Text("Your rating", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
                 StarRating(row.rating, onRate = { notes.onRate(row, it) })
                 RecipeCollections(row, collections, onCollections)
-                CookingNotes(row.notes, onSave = { notes.onNotes(row, it) }, modifier = Modifier.padding(top = 4.dp))
+                key(row.key) { CookingNotes(row.notes, onSave = { notes.onNotes(row, it) }, modifier = Modifier.padding(top = 4.dp)) }
                 row.photo?.let { path ->
                     RecipePhoto(
                         path,
@@ -767,16 +827,17 @@ fun RecipeDetailContent(
  * On it more than once (added again from a share), "On your list twice".
  */
 @Composable
-private fun OnYourList(
+internal fun OnYourList(
     count: Int = 1,
     modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
 ) {
     Row(
         modifier.semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        Icon(Icons.Rounded.Check, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
         Text(
             when {
                 count <= 1 -> "On your list"
@@ -784,7 +845,7 @@ private fun OnYourList(
                 else -> "On your list $count times"
             },
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -953,6 +1014,9 @@ fun UseDetailContent(
         }
     }
 }
+
+/** How far down the screen the card just added may end, for what goes well with it to be in view under it. */
+private const val ROOM_FOR_CARD = 0.55f
 
 /** Saved recipes from which "Pick for me" shows: with one, there is nothing to pick between. */
 internal const val DICE_FROM = 2

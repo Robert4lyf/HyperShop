@@ -224,6 +224,23 @@ class RecipesViewModelTest {
         }
 
     @Test
+    fun anAddAfterAnUndoneOneSpeaksForItselfOnly() {
+        val c = TestContainer.create()
+        val keys = listOf(c.saved("Soup", "2 onions"), c.saved("Stew", "3 carrots"))
+        val vm = RecipesViewModel(c).shown()
+        val got = java.util.concurrent.CopyOnWriteArrayList<UiMessage>()
+        val watching = CoroutineScope(Dispatchers.Main).launch { vm.events.collect { got += it } }
+        val rows = await(vm.ui) { it.library.size == 2 }.library.associateBy { it.key }
+        vm.addToList(rows.getValue(keys[0]))
+        com.robert4lyf.hypershop.testutil.awaitTrue { got.size == 1 }
+        runBlocking { got[0].undo!!.invoke() }
+        vm.addToList(rows.getValue(keys[1]))
+        com.robert4lyf.hypershop.testutil.awaitTrue { got.size == 2 }
+        assertEquals("Added Stew · 1 to buy", got[1].text)
+        watching.cancel()
+    }
+
+    @Test
     fun addsWhileTheMessageIsUpMakeOneMessageWhoseUndoTakesThemAllBack() {
         // Step AA.7: three quick adds, one "3 recipes added" message; its Undo takes back all three (only the unbought).
         val c = TestContainer.create()
@@ -526,6 +543,86 @@ class RecipesViewModelTest {
         // The list is as it was, and nothing waits to be reviewed.
         assertEquals(items, runBlocking { c.repository.snapshot() }.liveItems.size)
         assertTrue(runBlocking { c.importJobs.ready.first() }.isEmpty())
+    }
+
+    @Test
+    fun aRecipePutOnTheListNamesWhatGoesWellWithItUntilItIsClosedOrTheTabLeft() {
+        val c = TestContainer.create()
+        val curry = c.saved("Curry", "200ml coconut milk", "Fresh coriander, to serve", "2 onions")
+        val soup = c.saved("Soup", "200ml coconut milk", "2 onions")
+        val tacos = c.saved("Tacos", "Fresh coriander, to serve", "300g beef mince")
+        c.saved("Pasta", "300g penne", "2 onions")
+        val vm = RecipesViewModel(c).shown()
+        CoroutineScope(Dispatchers.Main).launch { vm.goesWell.collect {} }
+        val before = await(vm.ui) { it.library.size == 4 }.library
+        assertEquals(null, vm.goesWell.value.added)
+        vm.addToList(before.first { it.key == curry })
+        val added = await(vm.goesWell) { it.added != null }.added!!
+        assertEquals(curry to "Curry", added.key to added.title)
+        assertEquals(
+            listOf(soup to "1 tin of coconut milk does both", tacos to "Shares coriander"),
+            added.rows.map { it.row.key to it.why },
+        )
+        // Most used, and the card stays where it was tapped until the tab is left.
+        assertEquals(before.map { it.key }, await(vm.ui) { u -> u.library.any { it.onList } }.library.map { it.key })
+        // One of them added: it says so in its place, and the other stays in its own (bug hunt, December: the second
+        // tap of a double tap added whatever moved up under the finger).
+        vm.addSuggested(before.first { it.key == soup })
+        val then = await(vm.goesWell) { g -> g.added?.rows?.any { it.row.onList } == true }.added!!
+        assertEquals(listOf(soup to true, tacos to false), then.rows.map { it.row.key to it.row.onList })
+        vm.settle()
+        await(vm.goesWell) { it.added == null }
+        await(vm.ui) { u -> u.library.take(2).map { it.key }.toSet() == setOf(curry, soup) }
+    }
+
+    @Test
+    fun whatGoesWellWithARecipeIsOnItsPageThoseOnTheListFirst() {
+        val c = TestContainer.create()
+        val curry = c.saved("Curry", "200ml coconut milk", "Fresh coriander, to serve")
+        val soup = c.saved("Soup", "200ml coconut milk")
+        val tacos = c.saved("Tacos", "Fresh coriander, to serve")
+        val vm = RecipesViewModel(c).shown()
+        CoroutineScope(Dispatchers.Main).launch { vm.goesWell.collect {} }
+        val rows = await(vm.ui) { it.library.size == 3 }.library.associateBy { it.key }
+        vm.openDetail(rows.getValue(curry))
+        val page = await(vm.goesWell) { it.page != null }.page!!
+        assertEquals(listOf(soup, tacos), page.rows.map { it.row.key })
+        // On the list for twice as many, the soup takes the tin whole; and what is on the list comes first.
+        vm.addToList(rows.getValue(tacos))
+        vm.addToList(rows.getValue(soup))
+        await(vm.ui) { u -> u.library.count { it.onList } == 2 }
+        vm.setServings(rows.getValue(soup), 8)
+        val then = await(vm.goesWell) { it.page?.rows?.size == 1 }.page!!
+        assertEquals(tacos to true, then.rows.single().row.let { it.key to it.onList })
+        // And so it is when it is on the list twice for as many as it is written for (bug hunt, December).
+        vm.setServings(rows.getValue(soup), 4)
+        await(vm.goesWell) { it.page?.rows?.size == 2 }
+        runBlocking { c.putRecipeOnList(soup) }
+        await(vm.goesWell) { it.page?.rows?.size == 1 }
+        vm.closeDetail()
+        await(vm.goesWell) { it.page == null }
+    }
+
+    @Test
+    fun aRecipeTakenBackOffTheListTakesItsSuggestionsWithIt() {
+        val c = TestContainer.create()
+        val curry = c.saved("Curry", "200ml coconut milk")
+        val soup = c.saved("Soup", "200ml coconut milk")
+        val vm = RecipesViewModel(c).shown()
+        CoroutineScope(Dispatchers.Main).launch { vm.goesWell.collect {} }
+        val rows = await(vm.ui) { it.library.size == 2 }.library.associateBy { it.key }
+        val got = java.util.concurrent.CopyOnWriteArrayList<UiMessage>()
+        CoroutineScope(Dispatchers.Main).launch { vm.events.collect { got += it } }
+        vm.addToList(rows.getValue(curry))
+        await(vm.goesWell) { it.added != null }
+        com.robert4lyf.hypershop.testutil.awaitTrue { got.isNotEmpty() }
+        runBlocking { got.last().undo!!.invoke() }
+        await(vm.goesWell) { it.added == null }
+        // And closed by hand.
+        vm.addToList(rows.getValue(soup))
+        assertEquals(curry, await(vm.goesWell) { it.added?.key == soup }.added!!.rows.single().row.key)
+        vm.closeGoesWell()
+        await(vm.goesWell) { it.added == null }
     }
 
     @Test

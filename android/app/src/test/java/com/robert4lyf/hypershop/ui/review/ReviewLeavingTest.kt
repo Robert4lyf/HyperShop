@@ -1,0 +1,300 @@
+package com.robert4lyf.hypershop.ui.review
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.robert4lyf.hypershop.core.model.UnitLocale
+import com.robert4lyf.hypershop.data.ImportJobEntity
+import com.robert4lyf.hypershop.di.AppContainer
+import com.robert4lyf.hypershop.importing.ImportError
+import com.robert4lyf.hypershop.importing.ImportResult
+import com.robert4lyf.hypershop.importing.JobState
+import com.robert4lyf.hypershop.testutil.TestContainer
+import com.robert4lyf.hypershop.testutil.await
+import com.robert4lyf.hypershop.testutil.awaitTrue
+import com.robert4lyf.hypershop.testutil.readyJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
+
+/** Claude's rows laid over the review, and lines pasted in a page's place: what December 2026's review found lost. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class ReviewLeavingTest {
+    private lateinit var claude: MockWebServer
+
+    @Before
+    fun up() {
+        claude = MockWebServer().apply { start() }
+    }
+
+    @After
+    fun down() = claude.shutdown()
+
+    private fun keyed() = TestContainer.create(claude = claude, key = "sk-ant-test").also { it.reviewGate.acquire() }
+
+    /** Claude's answer: each source line and the ingredient read from it. */
+    private fun answer(vararg lines: Pair<String, String>): MockResponse {
+        val read =
+            buildJsonObject {
+                put("status", "ok")
+                put("title", JsonNull)
+                put("servings", JsonNull)
+                putJsonArray("ingredients") {
+                    for ((raw, name) in lines) {
+                        addJsonObject {
+                            put("raw", raw)
+                            put("name", name)
+                            for (k in listOf(
+                                "quantity",
+                                "quantity_max",
+                                "quantity_text",
+                                "unit",
+                                "alt_quantity",
+                                "alt_unit",
+                                "note",
+                                "section",
+                            )) {
+                                put(k, JsonNull)
+                            }
+                            put("optional", false)
+                            put("estimated", false)
+                            put("aisle_suggestion", "SPICES_CONDIMENTS")
+                        }
+                    }
+                }
+                putJsonArray("source_urls") {}
+            }
+        val body =
+            buildJsonObject {
+                put("model", "claude-haiku-5-5")
+                put("stop_reason", "end_turn")
+                putJsonObject("usage") {
+                    put("input_tokens", 900)
+                    put("output_tokens", 300)
+                }
+                putJsonArray("content") {
+                    addJsonObject {
+                        put("type", "text")
+                        put("text", JsonPrimitive(Json.encodeToString(JsonObject.serializer(), read)))
+                    }
+                }
+            }
+        return MockResponse().setBody(body.toString())
+    }
+
+    private fun ready(vm: ReviewViewModel) = (await(vm.state) { it is ReviewState.Ready && !it.ui.busy } as ReviewState.Ready).ui
+
+    private fun byClaude(vm: ReviewViewModel) =
+        (await(vm.state) { it is ReviewState.Ready && it.ui.badge == Badge.CLAUDE && !it.ui.busy } as ReviewState.Ready).ui
+
+    private fun ReviewUi.atHome() = aisles.flatMap { it.second }.filter { it.inStock }.map { it.key }.toSet()
+
+    /** A shared link whose page could not be had. */
+    private fun AppContainer.failedJob(): Long =
+        runBlocking {
+            val url = "https://example.com/x"
+            val id = db.dao().insertJob(ImportJobEntity(0, "RUNNING", """{"url":"$url"}""", null, null, clock()))
+            importJobs.finish(id, ImportResult(url, null, null, UnitLocale.METRIC, "", error = ImportError.OFFLINE))
+            id
+        }
+
+    @Test
+    fun saltAndPepperStayAtHomeWhenClaudeReadsThemAsTwo() {
+        claude.enqueue(answer("2 onions" to "onion", "Salt and pepper" to "salt", "Salt and pepper" to "black pepper"))
+        val c = keyed()
+        val vm = ReviewViewModel(c, runBlocking { c.readyJob("2 onions", "Salt and pepper", claudePending = true) })
+        val ui = byClaude(vm)
+        assertEquals(setOf("cat:salt", "cat:black_pepper"), ui.atHome())
+        assertEquals(1, ui.addCount)
+    }
+
+    @Test
+    fun aRowPutAtHomeByHandStaysThereUnderClaudesNameForIt() {
+        claude.enqueue(answer("2 onions" to "onion", "herby zorblax" to "zorblax").setHeadersDelay(1, TimeUnit.SECONDS))
+        val c = keyed()
+        val job = runBlocking { c.readyJob("2 onions", "herby zorblax", claudePending = true) }
+        val vm = ReviewViewModel(c, job)
+        val before = (await(vm.state) { it is ReviewState.Ready } as ReviewState.Ready).ui
+        val row = before.aisles.flatMap { it.second }.first { "zorblax" in it.key }
+        assertEquals("name:herby zorblax", row.key)
+        vm.setInStock(row.key, true)
+        assertEquals(setOf("name:zorblax"), byClaude(vm).atHome())
+        // Opened again it is as it was left.
+        assertEquals(setOf("name:zorblax"), byClaude(ReviewViewModel(c, job)).atHome())
+    }
+
+    @Test
+    fun anAnswerThatLandsAfterLeavingStartsItsNewRowsAsAnImportWould() {
+        claude.enqueue(
+            answer("herby zorblax" to "zorblax", "Salt and pepper" to "salt", "Salt and pepper" to "black pepper")
+                .setHeadersDelay(1, TimeUnit.SECONDS),
+        )
+        val c = keyed()
+        val job = runBlocking { c.readyJob("herby zorblax", "Salt and pepper", claudePending = true) }
+        val vm = ReviewViewModel(c, job)
+        await(vm.state) { it is ReviewState.Ready }
+        vm.setInStock("name:herby zorblax", true)
+        await(vm.state) { it is ReviewState.Ready && "name:herby zorblax" in it.ui.atHome() }
+        // Back: the call goes on, and its answer is kept on the job.
+        vm.stopRetry()
+        awaitTrue { runBlocking { c.importJobs.get(job) }?.result?.lines?.size == 3 }
+        val again = ReviewViewModel(c, job)
+        assertEquals(setOf("name:zorblax", "cat:salt", "cat:black_pepper"), byClaude(again).atHome())
+    }
+
+    @Test
+    fun linesPastedForAPageThatCouldNotBeHadWaitOnTheReadyCard() {
+        val c = TestContainer.create()
+        val job = c.failedJob()
+        assertEquals(JobState.FAILED, runBlocking { c.importJobs.get(job) }?.state)
+        val vm = ReviewViewModel(c, job)
+        await(vm.state) { it is ReviewState.Failed }
+        vm.useLines(listOf("225g self-raising flour", "75g butter"))
+        assertEquals(2, ready(vm).addCount)
+        // "Review later", or Back.
+        assertEquals(listOf(job), runBlocking { c.importJobs.ready.first() }.map { it.id })
+        val again = ready(ReviewViewModel(c, job))
+        assertEquals(2, again.addCount)
+        assertEquals("https://example.com/x", again.url)
+    }
+
+    @Test
+    fun leavingWhilePastedLinesAreReadKeepsTheAnswerAndPaysOnce() {
+        claude.enqueue(answer("2 zorblaxes" to "zorblax").setHeadersDelay(1, TimeUnit.SECONDS))
+        val c = keyed()
+        val job = c.failedJob()
+        val vm = ReviewViewModel(c, job)
+        await(vm.state) { it is ReviewState.Failed }
+        vm.useLines(listOf("2 zorblaxes"))
+        awaitTrue { claude.requestCount == 1 }
+        // Opened again while it is still being read: this waits for the same answer.
+        val again = ReviewViewModel(c, job)
+        assertEquals(listOf("name:zorblax"), byClaude(again).aisles.flatMap { it.second }.map { it.key })
+        assertEquals(1, claude.requestCount)
+    }
+
+    @Test
+    fun otherLinesPastedMeanwhileAreReadForThemselves() {
+        claude.enqueue(answer("2 zorblaxes" to "zorblax").setHeadersDelay(1, TimeUnit.SECONDS))
+        claude.enqueue(answer("1 frobnitz" to "frobnitz"))
+        val c = keyed()
+        val job = c.failedJob()
+        val first = ReviewViewModel(c, job)
+        await(first.state) { it is ReviewState.Failed }
+        val second = ReviewViewModel(c, job)
+        await(second.state) { it is ReviewState.Failed }
+        first.useLines(listOf("2 zorblaxes"))
+        awaitTrue { claude.requestCount == 1 }
+        second.useLines(listOf("1 frobnitz"))
+        assertEquals(listOf("name:frobnitz"), byClaude(second).aisles.flatMap { it.second }.map { it.key })
+        // The first answer lands late, and leaves the job to the lines that took it over.
+        byClaude(first)
+        val kept = runBlocking { c.importJobs.get(job) }?.result?.lines.orEmpty().map { it.name }
+        assertTrue("$kept", kept.isNotEmpty())
+    }
+
+    @Test
+    fun cancelClosesAtOnceWhileClaudeReadsPastedLines() {
+        claude.enqueue(answer("2 onions" to "onion").setHeadersDelay(4, TimeUnit.SECONDS))
+        val c = keyed()
+        val job = c.failedJob()
+        val vm = ReviewViewModel(c, job)
+        await(vm.state) { it is ReviewState.Failed }
+        vm.useLines(listOf("2 onions"))
+        awaitTrue { claude.requestCount == 1 }
+        val from = System.nanoTime()
+        vm.cancel()
+        await(vm.state) { it == ReviewState.Cancelled }
+        val ms = (System.nanoTime() - from) / 1_000_000
+        assertTrue("$ms ms", ms < 2_000)
+        // The answer that lands later doesn't bring it back.
+        assertEquals(JobState.DISCARDING, runBlocking { c.importJobs.get(job) }?.state)
+    }
+
+    @Test
+    fun aPageWithTwoRecipesSaysThisIsTheFirst() {
+        fun recipe(
+            name: String,
+            line: String,
+        ) = """{"@type":"Recipe","name":"$name","recipeIngredient":["$line"]}"""
+        val ld = "[${recipe("Tacos", "8 tortillas")},${recipe("Salsa", "4 tomatoes")}]"
+        val pages = MockWebServer().apply { start() }
+        try {
+            val html = "<html><head><script type=\"application/ld+json\">$ld</script></head></html>"
+            pages.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody(html))
+            val c = TestContainer.create(pages = pages)
+            val url = pages.url("/tacos").toString()
+            val read = runBlocking { c.importer.fromUrl(url, null, { false }, c.settings.model.first()) }
+            assertEquals(2, read.recipesOnPage)
+            val id =
+                runBlocking {
+                    val id = c.db.dao().insertJob(ImportJobEntity(0, "RUNNING", """{"url":"$url"}""", null, null, c.clock()))
+                    c.importJobs.finish(id, read)
+                    id
+                }
+            val vm = ReviewViewModel(c, id)
+            assertEquals("This page has 2 recipes. This is the first one.", ready(vm).notice)
+            // Still there after a change, and not on a page with one.
+            vm.setInStock(ready(vm).aisles.first().second.first().key, true)
+            await(vm.state) { it is ReviewState.Ready && it.ui.atHome().isNotEmpty() }
+            assertEquals("This page has 2 recipes. This is the first one.", ready(vm).notice)
+            assertEquals(null, ready(ReviewViewModel(c, runBlocking { c.readyJob("2 onions") })).notice)
+        } finally {
+            pages.shutdown()
+        }
+    }
+
+    @Test
+    fun aStapleTypedOnTheReviewIsStillToAddWhenItIsOpenedAgain() {
+        val c = TestContainer.create()
+        val job = runBlocking { c.readyJob("2 onions") }
+        val vm = ReviewViewModel(c, job)
+        ready(vm)
+        vm.addLine("salt")
+        await(vm.state) { it is ReviewState.Ready && it.ui.addCount == 2 }
+        val again = ready(ReviewViewModel(c, job))
+        assertEquals(2, again.addCount)
+        assertEquals(emptySet<String>(), again.atHome())
+    }
+
+    @Test
+    fun aStapleTypedBeforeClaudesAnswerLandsIsStillToAdd() {
+        claude.enqueue(answer("2 onions" to "onion", "herby zorblax" to "zorblax").setHeadersDelay(1, TimeUnit.SECONDS))
+        val c = keyed()
+        val vm = ReviewViewModel(c, runBlocking { c.readyJob("2 onions", "herby zorblax", claudePending = true) })
+        await(vm.state) { it is ReviewState.Ready }
+        vm.addLine("salt")
+        await(vm.state) { it is ReviewState.Ready && it.ui.addCount == 3 }
+        val ui = byClaude(vm)
+        assertEquals(emptySet<String>(), ui.atHome())
+        assertEquals(3, ui.addCount)
+    }
+
+    @Test
+    fun anAmountTypedForAZestSettlesItsWarning() {
+        val c = TestContainer.create()
+        val vm = ReviewViewModel(c, runBlocking { c.readyJob("zest of 2 lemons") })
+        val row = ready(vm).aisles.flatMap { it.second }.single()
+        assertTrue(row.checkReason.orEmpty(), row.check)
+        assertTrue(vm.setAmount(vm.sheet(row.key)!!.lines.single().id, "3"))
+        val after = await(vm.state) { it is ReviewState.Ready && it.ui.aisles.flatMap { a -> a.second }.single().quantity == "3" }
+        assertEquals(false, (after as ReviewState.Ready).ui.aisles.flatMap { it.second }.single().check)
+    }
+}

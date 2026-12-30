@@ -39,9 +39,12 @@ data class ParsedIngredient(
     val garnish: Boolean
         get() = GARNISH.any { note.orEmpty().lowercase().contains(it) || raw.lowercase().contains(it) }
 
-    /** R1 derived flag: no quantity, or "to taste"-style lines are never scaled. */
+    /**
+     * R1 derived flag: no quantity, or "to taste"-style lines are never scaled. "300g flour, plus extra for dusting" is
+     * 600g for twice as many: only its extra isn't measured.
+     */
     val noScale: Boolean
-        get() = quantity == null || NO_SCALE.any { raw.lowercase().contains(it) }
+        get() = quantity == null || raw.lowercase().replace(EXTRA, "").let { said -> NO_SCALE.any { it in said } }
 
     /**
      * The metric amount the recipe gives alongside a cup or ounce amount (the
@@ -58,8 +61,10 @@ data class ParsedIngredient(
             // The rule parser moves a trailing "(500ml)" into the note as "500ml" (R4.3). Only a note that
             // *is* an amount counts: "from a 250g block" or "plus 50g for dusting" describe something else.
             val m = note.orEmpty().split(", ").firstNotNullOfOrNull { METRIC_IN_NOTE.matchEntire(it.trim()) } ?: return null
-            val v = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
             val mu = QtyUnit.entries.firstOrNull { it.serial == m.groupValues[2].lowercase() }?.takeIf { it in accepts } ?: return null
+            // "1,000ml" is a litre; "1,250 kg" is not a tonne.
+            val thousands = (mu == QtyUnit.G || mu == QtyUnit.ML) && THOUSANDS.matches(m.groupValues[1])
+            val v = m.groupValues[1].replace(",", if (thousands) "" else ".").toDoubleOrNull() ?: return null
             return Rational.fromDouble(v) to mu
         }
 
@@ -81,6 +86,16 @@ data class ParsedIngredient(
     companion object {
         private val GARNISH = listOf("garnish", "to serve", "for serving", "to decorate")
         private val NO_SCALE = listOf("to taste", "for frying", "for greasing", "for dusting", "as needed")
+
+        private const val FOR = "for (?:frying|greasing|dusting)"
+
+        /** "plus extra for dusting", "plus a little more to taste", "and 1 tbsp for greasing". */
+        private val EXTRA =
+            Regex(
+                """\b(?:plus|and|with|or)\s+(?:a\s+(?:little|bit|touch)\s+)?(?:(?:extra|more)\b[^,;()]{0,40}?\b""" +
+                    """(?:to taste|as needed|$FOR)|\d[^,;()]{0,40}?\b$FOR)""",
+            )
+        private val THOUSANDS = Regex("""[1-9]\d{0,2}(?:,\d{3})+""")
         private val METRIC = setOf(QtyUnit.G, QtyUnit.KG, QtyUnit.ML, QtyUnit.L)
         private val GRAMS = setOf(QtyUnit.G, QtyUnit.KG)
 

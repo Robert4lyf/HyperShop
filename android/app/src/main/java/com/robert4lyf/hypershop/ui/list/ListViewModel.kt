@@ -866,18 +866,20 @@ class ListViewModel(
                 val entry = targetId?.let { c.catalog.byId[it] }
                 val pending =
                     if (ch.groupChanged || ch.soldIn != null) {
+                        // An id of its own: the row's is reused when the row is renamed to something else.
+                        val key = java.util.UUID.randomUUID().toString()
                         val edit =
                             entry?.let { e ->
                                 EntryEdit.of(ch.soldIn?.let(e::soldIn) ?: e).let { if (ch.groupChanged) it.copy(group = ch.group) else it }
                             } ?: EntryEdit(
-                                "user_item_$id", ch.name ?: before.displayName, ch.name ?: before.displayName,
+                                "user_item_${key.replace("-", "")}", ch.name ?: before.displayName, ch.name ?: before.displayName,
                                 aisle = (ch.aisle ?: before.aisle).name, custom = true, group = ch.group.takeIf { ch.groupChanged },
                                 shoppingUnit = ch.soldIn.orEmpty(),
                                 // One jar of it, however little the recipe uses.
                                 displayPolicy = (if (ch.soldIn != null) DisplayPolicy.PRESENCE else DisplayPolicy.COUNT).name,
                             )
                         com.robert4lyf.hypershop.data.PendingLibraryEditEntity(
-                            java.util.UUID.randomUUID().toString(),
+                            key,
                             kotlinx.serialization.json.Json.encodeToString(EntryEdit.serializer(), edit),
                         )
                     } else {
@@ -1056,22 +1058,22 @@ class ListViewModel(
 
     /**
      * A typed line read as a recipe's would be on its way to the list: "lime juice" is limes (V.2), whoever
-     * typed it, unless it says it comes in a bottle.
+     * typed it, unless it says it comes in a bottle. Typed here, a pint is a British one (568 ml).
      */
-    private fun typed(line: String) = c.repository.merger.juiceAsFruit(c.ruleParser.parse(line), UnitLocale.METRIC)
+    private fun typed(line: String) = c.repository.merger.juiceAsFruit(c.ruleParser.parse(line), UnitLocale.UK)
 
     private suspend fun addLine(line: String): HandAdded? {
         val p = typed(line)
         if (p.name.isBlank()) return null
-        return c.repository.addByHand(p.name, p.shopBase(UnitLocale.METRIC), p.shopUnit)
+        return c.repository.addByHand(p.name, p.shopBase(UnitLocale.UK), p.shopUnit)
     }
 
     /** "Add 1 more" tapped: the typed amount (or one more) goes on as a manual contribution. */
     private suspend fun addMore(line: String) {
         val parsed = typed(line)
         // As a typed add would: grams over spoons, the top of a range; one more when no amount was typed.
-        val amount = parsed.shopBase(UnitLocale.METRIC)
-        val q = if (parsed.quantity == null || amount.isPresence) QtyBase.of(Rational.ONE, null, UnitLocale.METRIC) else amount
+        val amount = parsed.shopBase(UnitLocale.UK)
+        val q = if (parsed.quantity == null || amount.isPresence) QtyBase.of(Rational.ONE, null, UnitLocale.UK) else amount
         val added = c.repository.addByHand(parsed.name, q, parsed.shopUnit.takeIf { parsed.quantity != null })
         flash(setOf(added.itemId))
         // Step AB: what happened, in words: "Milk: now 2 pints on your list".

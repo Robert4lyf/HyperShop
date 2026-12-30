@@ -1,15 +1,20 @@
 package com.robert4lyf.hypershop.core.merge
 
 import com.robert4lyf.hypershop.core.catalog.Catalog
+import com.robert4lyf.hypershop.core.catalog.CatalogEntry
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.model.BaseKey
+import com.robert4lyf.hypershop.core.model.Dimension
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
+import com.robert4lyf.hypershop.core.parse.CountedLine
 import com.robert4lyf.hypershop.core.parse.Normaliser
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.ln
 
 /** PARTIAL is no longer written (it was "I have some"); kept so stored decisions still read. */
 enum class LineStatus { ADDED, IN_STOCK, PARTIAL, EXCLUDED }
@@ -18,6 +23,8 @@ data class IncomingLine(
     val recipeLineId: Long,
     val parsed: ParsedIngredient,
     val target: NewItem,
+    /** As the recipe's line has it: "a squeeze of lemon" bought as one lemon is still one for twice as many. */
+    val noScale: Boolean = parsed.noScale,
 )
 
 data class Incoming(
@@ -103,24 +110,26 @@ class Merger(
         locale: UnitLocale,
         lines: List<Pair<Long, ParsedIngredient>>,
         overrides: Map<String, com.robert4lyf.hypershop.core.model.AisleCode> = emptyMap(),
-    ): Incoming =
-        Incoming(
-            recipeId,
-            servingsOriginal,
-            servings,
-            locale,
-            lines.map { (id, p) ->
-                juiceAsFruit(oneCountUnit(p), locale).let { f -> IncomingLine(id, f, target(f.name, f.aisleSuggestion, overrides, f.raw)) }
-            },
+    ): Incoming {
+        val incoming = Incoming(recipeId, servingsOriginal, servings, locale, emptyList())
+        return incoming.copy(
+            lines =
+                lines.map { (id, p) ->
+                    val f = juiceAsFruit(oneCountUnit(p), locale, if (p.noScale) Rational.ONE else incoming.scale)
+                    IncomingLine(id, f, target(f.name, f.aisleSuggestion, overrides, f.raw), p.noScale)
+                },
         )
+    }
 
     /**
      * V.6: a stalk of celery and a stick of celery are the same thing, but two count units, so "2 stalks" and
      * "2 sticks" from two recipes stood side by side on one row. Celery and rhubarb count in sticks, the
-     * word a British shopper uses. A stick of butter or cinnamon is something else and is left alone.
+     * word a British shopper uses: "2 celery sticks" are two of those, not two whole ones. A stick of butter or
+     * cinnamon is something else and is left alone.
      */
     fun oneCountUnit(p: ParsedIngredient): ParsedIngredient {
-        if (p.unit != QtyUnit.STALK || catalogEntry(p.name)?.id !in STICKS) return p
+        val sticks = p.unit == QtyUnit.STALK || p.unit == null && p.quantity != null && NAMED_STICKS.containsMatchIn(p.name)
+        if (!sticks || catalogEntry(p.name)?.id !in STICKS) return p
         return p.copy(unit = QtyUnit.STICK, quantityText = null)
     }
 
@@ -128,11 +137,13 @@ class Merger(
      * V.2: lemon or lime juice in a recipe is bought as the fruit, unless the recipe says it comes bottled. A lemon
      * gives about 3 tbsp (45 ml) of juice and a lime about 2 tbsp (30 ml); each line rounds up to whole fruit, so
      * "2 tbsp lime juice" is 1 lime. The recipe's own line is unchanged: only what goes on the list is the fruit.
-     * A lemon written by the spoon ("2 tbsp lemon") is the same thing.
+     * A lemon written by the spoon ("2 tbsp lemon") is the same thing. The rounding is of what [scale] times the recipe
+     * needs: 1 tbsp for two people is 4 tbsp for eight, two lemons and not four.
      */
     fun juiceAsFruit(
         p: ParsedIngredient,
         locale: UnitLocale,
+        scale: Rational = Rational.ONE,
     ): ParsedIngredient {
         val (fruit, yieldMl) = JUICE[catalogEntry(p.name)?.id] ?: return p
         val said = (p.raw + " " + p.note.orEmpty()).lowercase()
@@ -142,10 +153,11 @@ class Merger(
         val whole = q[BaseKey.ITEMS]
         val n =
             when {
-                !liquid.isZero -> Rational.of(ceil(liquid.toDouble() / yieldMl - SLACK).toLong().coerceAtLeast(1))
+                !liquid.isZero -> Rational.of(ceil((liquid * scale).toDouble() / yieldMl - SLACK).toLong().coerceAtLeast(1)) / scale
                 !whole.isZero -> return p // already counted as fruit: "juice of 2 lemons"
                 q.isPresence && !p.name.endsWith("juice") -> return p // "lemon wedges, to serve"
-                else -> Rational.ONE
+                // "1 squeeze of lemon juice", "lemon juice": one, for however many.
+                else -> Rational.ONE / scale
             }
         val part = if (p.name.endsWith("juice")) "juice" else p.name.substringAfter(' ', "").ifEmpty { "it" }
         val amount = p.quantity?.let { q -> listOfNotNull(p.quantityMax?.let { "$q-$it" } ?: "$q", p.unit?.serial).joinToString(" ") }
@@ -161,6 +173,13 @@ class Merger(
             note = listOfNotNull(juice, p.note).joinToString(", "),
         )
     }
+
+    /** How many whole fruit [p]'s juice is at [scale] times the recipe ([juiceAsFruit]); null when it isn't juice bought as fruit. */
+    fun fruitFor(
+        p: ParsedIngredient,
+        locale: UnitLocale,
+        scale: Rational,
+    ): Rational? = if (p.noScale) null else juiceAsFruit(p, locale, scale).takeIf { it !== p }?.quantity?.times(scale)
 
     fun target(
         name: String,
@@ -188,9 +207,123 @@ class Merger(
      * The catalogue entry [target] would file [name] under (after "Always use instead"),
      * without its key and aisle: the recipe search needs only this, for every line it indexes.
      */
-    fun catalogEntry(name: String): com.robert4lyf.hypershop.core.catalog.CatalogEntry? {
+    fun catalogEntry(name: String): CatalogEntry? {
         val found = normaliser.entry(name)
         return found?.replaceWith?.let { catalog.byId[it] } ?: found
+    }
+
+    /**
+     * What [p] asks to buy of [entry], so that packs can be counted ([Display.buy]):
+     * - a container of another size than the catalogue's pack is what it holds: "1 x 800g tin" is 800 g (two 400 g tins),
+     *   and a "700g bottle" of passata is not the 500 g carton, so counting it as one would buy too little;
+     * - one in the catalogue's own container, said with a word that is no unit of the app's ("1 carton passata"), is a
+     *   bare 1. Any other such word ("1 splash") stays apart, and is never a pack.
+     */
+    fun bought(
+        p: ParsedIngredient,
+        entry: CatalogEntry?,
+        locale: UnitLocale,
+    ): QtyBase {
+        val q = p.shopBase(locale)
+        val n = p.quantityMax ?: p.quantity
+        if (entry == null || n == null || n <= Rational.ZERO || p.unit !in HOLDERS) return q
+        val line = CountedLine.of(p.raw)
+        val held = held(p, n, entry, line, locale)
+        if (held != null && held.first !in NEARLY) return held.second.times(n)
+        if (p.unit != QtyUnit.OTHER) return q
+        val own = entry.shoppingUnit.trim().lowercase()
+        val isPack = held != null || own in Display.CONTAINERS && line.counts(own)
+        val key =
+            when {
+                !isPack -> null
+                Display.oneIsAPack(entry) -> BaseKey.ITEMS
+                else -> HOLDERS.firstOrNull { it != QtyUnit.OTHER && it?.serial == own }?.let { BaseKey(Dimension.COUNT, it) }
+            }
+        return if (key == null) q else QtyBase(mapOf(key.encode() to n))
+    }
+
+    /** What one of the containers [p] counts holds, when it says so: how many of [entry]'s packs that is, and the amount. */
+    private fun held(
+        p: ParsedIngredient,
+        n: Rational,
+        entry: CatalogEntry,
+        line: CountedLine,
+        locale: UnitLocale,
+    ): Pair<Rational, QtyBase>? {
+        val (pack, key) = entry.packNote?.let(Display::packSize) ?: return null
+        // A word that is no unit of the app's may be no container either: "8 rashers (200g) bacon" is 200 g of it, not 8 times.
+        val ofEach = line.sized != null || line.sizes.any { it.each }
+        if (p.unit == QtyUnit.OTHER && !ofEach && !line.countsContainers) return null
+        val size = sizeOf(p, line, locale) ?: return null
+        val a = QtyBase.of(size.amount, size.unit, locale)
+        val (from, amount) = a.parts.entries.singleOrNull()?.let { BaseKey.decode(it.key) to it.value } ?: return null
+        val inPack =
+            when {
+                from == key -> amount
+                entry.gramsPerCup == null -> return null
+                key == BaseKey.MASS -> amount * entry.gramsPerCup / Rational.of(240)
+                else -> amount * Rational.of(240) / entry.gramsPerCup
+            } / pack
+        val ofTheContainer = size === line.sized || size.container || size.of != null
+        val perOne = n == Rational.ONE || size === line.sized || size.container || size.each
+        // Where the line leaves it open, whichever is nearer the pack.
+        val can =
+            when {
+                // "1 pack chicken breasts (2 x 150g)" is all of it; "2 tins (2 x 400g)" says the two again.
+                size.of != null -> listOfNotNull(inPack.takeIf { size.of == n }, inPack * size.of, inPack * size.of / n)
+                // "2 x 400g tins" says what each holds; "2 tins (800g)" and "½ pack (100g)" may be what all of it does.
+                else -> listOfNotNull(inPack, (inPack / n).takeUnless { perOne })
+            }
+        val one = can.minBy { abs(ln(it.toDouble())) }
+        val tins = p.unit == QtyUnit.TIN && Display.containerIn(entry.packNote) == "tin"
+        // "3 tins (720g)", "3 tins, drained (240g each)": what is in them, not what a tin holds. Two tins would hold it, but
+        // three is what the recipe says.
+        if (one < NEARLY.start && !ofTheContainer && (tins || line.saysDrained)) return null
+        return one to a.times(one / inPack)
+    }
+
+    /** The size to count [p]'s containers by: the one the parser took for the amount beside, or the line's first. */
+    private fun sizeOf(
+        p: ParsedIngredient,
+        line: CountedLine,
+        locale: UnitLocale,
+    ): CountedLine.Size? {
+        fun qty(s: CountedLine.Size) = QtyBase.of(s.amount, s.unit, locale)
+        val each = line.sizes.any { it.each }
+        val unit = p.altUnit?.takeIf { it in CountedLine.UNITS }
+        val amount = p.altQuantity
+        val alt =
+            if (unit == null || amount == null) {
+                null
+            } else {
+                CountedLine.Size(
+                    amount,
+                    unit,
+                    each,
+                    container = false,
+                    of = null,
+                    drained = false,
+                )
+            }
+        val said = line.sizes.filterNot { qty(it).isPresence }
+        val same = alt?.let { a -> said.firstOrNull { qty(it) == qty(a) } }
+        // "3 tins (240g drained)" is less than a tin says it holds, so nothing to count tins by.
+        return listOfNotNull(same ?: alt?.takeUnless { qty(it).isPresence }).plus(said).firstOrNull { !it.drained }
+    }
+
+    /** What a recipe's lines take of each of the catalogue's ingredients, as they would be bought: for [GoesWell]. */
+    fun uses(
+        lines: List<ParsedIngredient>,
+        locale: UnitLocale,
+    ): Map<String, GoesWell.Use> {
+        val out = LinkedHashMap<String, GoesWell.Use>()
+        for (p in lines) {
+            val line = juiceAsFruit(oneCountUnit(p), locale)
+            val entry = catalogEntry(line.name) ?: continue
+            val qty = bought(line, entry, locale)
+            out[entry.id] = GoesWell.Use(entry, out[entry.id]?.let { it.qty + qty } ?: qty)
+        }
+        return out
     }
 
     /**
@@ -225,8 +358,9 @@ class Merger(
                     status[l.recipeLineId] = LineStatus.IN_STOCK
                     continue
                 }
-                val noScale = l.parsed.noScale
-                val q = l.parsed.shopBase(incoming.locale).let { if (noScale) it else it.times(scale) }
+                val noScale = l.noScale
+                val entry = l.target.catalogId?.let { catalog.byId[it] }
+                val q = bought(l.parsed, entry, incoming.locale).let { if (noScale) it else it.times(scale) }
                 status[l.recipeLineId] = LineStatus.ADDED
                 contributions += PreviewContribution(l.recipeLineId, key, q, noScale || q.isPresence, l.parsed.shopUnit)
                 adding += q
@@ -269,6 +403,12 @@ class Merger(
     }
 
     private companion object {
+        /** Units that are a container of something, or may be ("a bottle"). */
+        val HOLDERS = setOf(QtyUnit.TIN, QtyUnit.JAR, QtyUnit.PACKET, QtyUnit.OTHER)
+
+        /** A pack about the size of the catalogue's is that pack: a 390 g carton, a 14 oz can, 375 g of pastry for the 320. */
+        val NEARLY = Rational.of(9, 10)..Rational.of(12, 10)
+
         /** Catalogue id → the fruit bought for it, and the juice one gives (ml). */
         val JUICE =
             mapOf(
@@ -283,6 +423,7 @@ class Merger(
 
         /** Produce counted in sticks, whichever of "stalk" or "stick" the recipe says. */
         val STICKS = setOf("celery", "rhubarb")
+        val NAMED_STICKS = Regex("""\b(?:stick|stalk|rib)s?$""")
 
         /** Words saying the juice is bought as juice. */
         val BOTTLED = listOf("bottle", "concentrate", "squeezy", "jif", "carton", "shop-bought", "store-bought")

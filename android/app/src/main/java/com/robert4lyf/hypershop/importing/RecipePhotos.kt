@@ -212,13 +212,9 @@ class RecipePhotos(
                 val decoded =
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
                         ?: return@runCatching null
-                val long = max(decoded.width, decoded.height)
-                val scaled =
-                    if (long > MAX_EDGE) {
-                        Bitmap.createScaledBitmap(decoded, decoded.width * MAX_EDGE / long, decoded.height * MAX_EDGE / long, true)
-                    } else {
-                        decoded
-                    }
+                // Upright: the JPEG written here says nothing about which way up it is.
+                val rotation = runCatching { PhotoStore.rotationOf(bytes.inputStream()) }.getOrDefault(0f)
+                val scaled = PhotoStore.fit(decoded, rotation, MAX_EDGE)
                 val out = java.io.ByteArrayOutputStream()
                 scaled.compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
                 val jpeg = out.toByteArray()

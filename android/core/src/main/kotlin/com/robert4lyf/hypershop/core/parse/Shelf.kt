@@ -43,6 +43,8 @@ class Shelf(
         // "tinned salmon", "canned peaches": a tin of something the catalogue only knows fresh stays a tin,
         // its own item, rather than becoming the fresh one.
         if (tinWord != null && e.aisle != AisleCode.TINS_JARS) return "$tinWord $name"
+        // So does "400g tin cherry tomatoes", which says it with the amount.
+        if (unit == QtyUnit.TIN && (e.aisle == AisleCode.PRODUCE || e.aisle == AisleCode.MEAT_FISH)) return "tinned $name"
         return name
     }
 

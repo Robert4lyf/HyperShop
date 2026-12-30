@@ -226,7 +226,7 @@ class Planner(
             dao.setMealServings(id, servings)
             val old = repo.load()
             val use = m.useId?.takeIf { it in old.uses }
-            if (use != null) repo.persist(old, old.rescaleUse(use, servings))
+            if (use != null) repo.persist(old, repo.rescaled(old, use, servings))
             true
         }
 
@@ -246,7 +246,7 @@ class Planner(
             val l = repo.load()
             val use = l.uses[useId] ?: return@withTransaction false
             if (use.recipeId?.let { dao.recipe(it) }?.servingsOriginal == null) return@withTransaction false
-            repo.persist(l, l.rescaleUse(useId, servings))
+            repo.persist(l, repo.rescaled(l, useId, servings))
             true
         }
 }

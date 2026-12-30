@@ -172,8 +172,8 @@ internal fun CollectionDialog(
     onDelete: () -> Unit,
     onClose: () -> Unit,
 ) {
-    var changed by remember { mutableStateOf(false) }
-    var leaving by remember { mutableStateOf(false) }
+    var changed by rememberSaveable { mutableStateOf(false) }
+    var leaving by rememberSaveable { mutableStateOf(false) }
     val leave = { if (changed) leaving = true else onClose() }
     Dialog(onDismissRequest = leave, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         CollectionForm(editor, onSave, onDelete, onCancel = leave, onChanged = { changed = it })

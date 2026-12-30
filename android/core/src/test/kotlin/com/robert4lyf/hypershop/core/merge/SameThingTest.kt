@@ -11,10 +11,10 @@ import org.junit.jupiter.api.Test
 class SameThingTest {
     @Test
     fun celeryStalksAndSticksAreOneCount() {
-        val (l, _) = add(ShoppingList(), listOf("2 celery stalks", "2 sticks celery"))
+        val (l, _) = add(ShoppingList(), listOf("2 celery stalks", "2 sticks celery", "2 celery sticks, chopped"))
         val item = l.itemByKey("cat:celery")!!
         val total = l.total(item.id)
-        assertEquals(Rational.of(4), total[BaseKey(com.robert4lyf.hypershop.core.model.Dimension.COUNT, QtyUnit.STICK)])
+        assertEquals(Rational.of(6), total[BaseKey(com.robert4lyf.hypershop.core.model.Dimension.COUNT, QtyUnit.STICK)])
         assertEquals(1, total.parts.size)
         // A stick of butter is not a stalk of anything.
         assertEquals(QtyUnit.STICK, recipe(listOf("1 stick butter")).lines.single().parsed.unit)

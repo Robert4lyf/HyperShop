@@ -1098,3 +1098,117 @@ written by Claude, and guesses at what freezes well or when to use it by.)
   - Run here: ktlint, every unit test of every module (1,094; the 3 live Claude checks skipped), the debug and release builds
     and manifests, and the catalogue, parity, golden, sync-model and Monkey C limit checks. Not run here: the emulator
     scenarios (CI), and anything on a phone.
+
+## Mixed amounts, and what goes well together (`claude/dreamy-fermat-li4g2o`, from 6fa1bba)
+
+- [x] [amounts] "1 + 350g + 500ml passata" was left to be added up in the shop. It is "3 cartons passata" now, over
+  "1 carton + 880g needed".
+  - The catalogue had no cup weight for any liquid. 21 have one, with tinned coconut milk and tomatoes, from USDA's own files
+    (`catalog/SOURCES.md`, December 2026). 500 ml of passata (521 g) is still one 500 g carton: a cup weight is not exact
+    to the gram, so up to a twentieth of a pack over is let go. An amount in the pack's own unit is counted strictly.
+  - A count of a thing's own packs beside a measure ("1 tin" and "300g") is counted in packs, and so is a bare count of a
+    liquid, or of halloumi, tofu, pastry and tinned beans. "1 jar" of what is sold in cartons, or "6" lasagne sheets, stay
+    as written: nothing says how much that is.
+  - An edit made in the ingredient library before an entry had a cup weight takes the catalogue's.
+  - Not done: things shown by weight keep a bare count beside it ("1 + 200g spinach"), as the count may be leaves.
+  - Check: `DisplayBuyTest`, `IngredientLibraryTest.anEditKeepsWhatOneWeighs`
+- [x] [goes-well] "Goes well with": saved recipes worth cooking from the same shop, for batch cooking.
+  - Under the card of a recipe just put on the list from Recipes, up to two others with why ("1 tin of coconut milk does
+    both · shares coriander") and Add to list; on any recipe's page, up to three, those on the list first.
+  - A pack that does both is counted as the list counts packs, at the servings each is on the list for. What isn't known is
+    only "shares". Everyday and long-keeping things, staples, and meat alone are no reason.
+  - A card stays where it is when it is put on the list: "Most used" moved it away as it was tapped, taking its servings
+    with it. The order settles when the tab is left or another sort is picked.
+  - Nothing is stored; no schema change. Not after adding from the review: that goes to the list, not to Recipes.
+  - Check: `GoesWellTest` (`:core`), `RecipesViewModelTest.aRecipePutOnTheListNames…`, `…whatGoesWellWithARecipe…`,
+    `…aRecipeTakenBackOff…`, `RecipesScreenTest.whatGoesWellWith…`, `…aRecipesPageNames…` (`:app`)
+
+## Bug hunt with adversarial review (`claude/dreamy-fermat-li4g2o`)
+
+Five reviewers, each given one part to break: `:core`, `:data`, the app's screens, everything that touches the outside
+(pages, backups' files, the watch, photos), and the two steps above. 56 findings; each traced or run before it was fixed.
+
+- [x] [hunt-1] The two steps above.
+  - A tin or bottle of another size than the catalogue's pack counted as one of it: "1 x 800g tin" was one 400 g tin. It is
+    what it holds now (`Merger.bought`), and what is on the list already is counted again with the new catalogue.
+  - "1 splash" beside "500ml", or a pinch beside a sachet, never made a pack more. "1 carton passata" now adds up too.
+  - A pack over was let go for more than the converted part: 510 g of passata read as one 500 g carton once anything was
+    added to it.
+  - "Goes well with" said two whole heads of broccoli went further together. It rearranged itself as a recipe was added from
+    it; the rows stay put now and the added one says "On your list".
+  - A cup weight cleared by hand in the ingredient library came back; an edited pack note kept the old weight of one.
+  - Check: `DisplayBuyTest`, `GoesWellTest`, `BasketEvalTest` (`:core`), `WatchAndRekeyTest.aNewCatalogueCounts…` (`:data`),
+    `RecipesViewModelTest`, `IngredientLibraryTest` (`:app`)
+- [x] [hunt-2] Reading and scaling lines (`:core`). Of 824 lines in the test data, only the seven with "plus more to taste"
+  or "plus extra for frying" now read or scale differently.
+  - The cooking view, for twice as many: "water (about 40C)" became 80C, "steaks, each about 200g" 400g, "2.5cm/1in cubes"
+    2in, "two x 150g fillets" 300g, and "75g per person" 150g. All of these stay now. "one x 1 tin" crashed the page.
+  - "400g/14oz tin chopped tomatoes" is one tin, not 400 g of "tin chopped tomatoes"; twice that is "2 x 400g/14oz tins".
+  - "300g flour, plus extra for dusting" was never scaled, on the list or in the cooking view.
+  - "(1,000ml)" after a name was 1 ml. "cl", "dessertspoon", "tblsp", "floz" and "pouch" were read as part of the name.
+  - Lemon juice is scaled before it is rounded up to whole lemons; a squeeze stays one lemon.
+  - "2 celery sticks" were two whole celeries. "400g tin cherry tomatoes" was filed with the fresh ones.
+  - A pint typed by hand is a British pint. "two to three tbsp" is a range. "1 red, 1 yellow and 1 green pepper" is flagged.
+  - Searching "cookie" finds Chocolate Chip Cookies.
+  - Check: `LineScalerTest`, `RuleParserTest`, `ShopAmountTest`, `JuiceAsFruitTest`, `SameThingTest`, `ShelfAndSlashTest`,
+    `RecipeSearchTest` (`:core`)
+- [x] [hunt-3] Data, backup and start-up.
+  - Start-up could stick at "Couldn't open your list" for good: an ingredient's category edit whose name had since become
+    another ingredient's was replayed and refused at every start. It is dropped and said. A re-key of a row already merged
+    into another crashed the same way.
+  - A backup said "Backed up" and could never be restored: a second store arranged before its aisles were ordered, an
+    ingredient of yours the catalogue has since gained, or a name over about 95 letters. Each now writes and reads; a backup
+    that still wouldn't restore is refused with the reason. "Read every recipe with Claude" and the store being walked are in it.
+  - A review left open across a restore could delete one of the restored recipes; it closes. A restored recipe with no link
+    could hand its number, and so its stars and portions, to the next one saved.
+  - A recipe that never said what it serves, rewritten for fewer, relabelled the old amounts on the list.
+  - A deleted ingredient's row goes back to its name; "Always at home" and Buy again follow a name the catalogue learns; the
+    watch's number for a row merged twice still finds it.
+  - Check: `BugHuntDataTest`, `RecipeServingsTest` (`:data`), `RekeyTest` (`:core`), `LibraryOutboxTest`, `BackupManagerTest`,
+    `BackupFileValidatorTest`, `ReviewViewModelTest` (`:app`)
+- [x] [hunt-4] The app's screens.
+  - The list closed the app at every open: items moved to an aisle that isn't their category's (chickpeas, tomatoes and
+    beans put under Pasta) were sorted into each other, and a category label came twice. Categories keep together there too.
+  - "Salt and pepper" was bought once Claude had read it as two; a row put "At home" by hand came back under Claude's name.
+  - Ingredients pasted for a page that couldn't be had were lost on "Review later"; now they wait on the ready card, and an
+    answer that lands after leaving is kept. Cancel closes at once while Claude reads them.
+  - Moving an item to another aisle took its category away for good. It keeps it.
+  - A row swiped away and put back could stay hidden. "All bought" with everything set aside is "Nothing left to buy".
+  - A photo taken holding the phone upright is kept upright; one chosen while Android had closed the app is kept too.
+  - Cooking notes typed and left without Save are kept. The next add after an Undo speaks for itself only.
+  - Check: `ListLabelsTest`, `ReviewLeavingTest`, `RecipePhotosTest`, `RecipesViewModelTest`, `RecipesScreenTest` (`:app`)
+- [x] [hunt-5] Reading recipe pages, and the watch's Undo.
+  - A page with no recipe data could give the method's steps as its ingredients, and only its first list ("For the icing"
+    was lost). Every list under "Ingredients" is read, up to the method; with none, the page's text is read instead.
+  - Steps and ingredients in nested lists came twice, and steps written as loose text, `<br>` lines or nested directions
+    were lost.
+  - "1 loaf" and "9x13 inch pan" are not servings; the review asks. "12 muffins" and "1 cake (12 slices)" still are.
+  - A recipe gets its own photo, not a related recipe's, and an old http address is fetched over https.
+  - With two recipe cards on a page, the first keeps its own name, servings and steps, and the review says there are more.
+  - Pages labelled ISO-8859-1 keep their dashes ("1–2 tbsp"), as in a browser.
+  - Changing the servings on the list rounds lemon juice to whole lemons afresh: 1 tbsp for 2 is two lemons for 8, not four.
+  - Watch: "Undo <item>" shows and works only while the item is still ticked. It could mark an unticked item as bought.
+  - Check: `ExtractorTest`, `SafeFetcherTest` (`:extract`), `JuiceAsFruitTest` (`:core`), `RecipeServingsTest` (`:data`),
+    `ReviewLeavingTest` (`:app`)
+- [x] [hunt-6] What a second review found in the fixes themselves.
+  - "8 servings (1 cup each)" was read as serving 1, and "1 cake to serve 8" must not be; a yield full of spaces could keep an
+    import busy for good.
+  - A "Usually sold as" of "1,000 g" was read as nothing, divided by, and locked the app at start-up. It is a kilo; and a
+    line that can't be counted again is left as it was.
+  - "8 rashers (200g) bacon" as Claude reads it was 1.6 kg, and "3 tins (240g drained)" two tins. What a line counts and the
+    sizes it says are now read together (`CountedLine`): a size is of each only when it stands before what is counted, says
+    "each", or what is counted is a container. Two tins of drained beans stay two, whatever the bracket weighs. "(800g each)"
+    and "(2 x 150g)" after the name are read, and a pack up to a fifth bigger than the usual one is still one. Compared with
+    the build before over 6,000 made-up lines: the differences read through were all for the better.
+  - An ingredient typed on the review that is always at home went "At home" when the review was opened again.
+  - Under "Ingredients", steps ("Make the dough"), nutrition, tags, buttons and links are not more of them; a second column, a
+    list in a form and one after "Preparation: 10 mins" are. Tried on the saved pages with their recipe data taken out: every
+    line of the five that have the heading. A Tasty card's own title is not a section called "Ingredients".
+  - "1 x 400g/14oz tin" and "1 x 75cl bottle" are read; "1 orange, cut into 8 wedges" is not flagged; "6 sheets filo (about
+    270g)" doubles both, and "4 x 115g/4oz chicken breasts" only the four; "a dash of lime juice" is one lime for however many; a pint typed on the item sheet is 568 ml.
+  - A backup of a second store without a row of its own keeps its order. An amount corrected by hand is not counted afresh.
+    Turning the phone doesn't save half-typed cooking notes.
+  - Tests: WorkManager's executor goes through the test database's gate too (KNOWN_ISSUES 49), which had failed a full run.
+  - Check: `ExtractorTest` (`:extract`), `DisplayBuyTest`, `JuiceAsFruitTest`, `RuleParserTest`, `LineScalerTest`,
+    `QuantityInputTest` (`:core`), `WatchAndRekeyTest` (`:data`), `ReviewLeavingTest`, `CookingNotesTurnTest`,
+    `BackupManagerTest` (`:app`)

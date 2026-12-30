@@ -98,6 +98,7 @@ class Importer(
                 pageText = e.pageText,
                 imageUrl = e.image,
                 steps = e.steps,
+                recipesOnPage = e.count.coerceAtLeast(1),
             )
         return parse(base, allowClaude(), model)
     }

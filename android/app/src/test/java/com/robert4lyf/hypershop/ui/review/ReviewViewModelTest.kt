@@ -55,6 +55,24 @@ class ReviewViewModelTest {
     }
 
     @Test
+    fun aReviewLeftOpenAcrossARestoreClosesAndTouchesNothing() {
+        val c = TestContainer.create()
+        val job = runBlocking { c.readyJob("2 onions", "1 carrot", url = "https://example.com/soup", title = "Soup") }
+        val saved = ReviewViewModel(c, job)
+        ready(saved)
+        saved.saveForLater()
+        await(saved.state) { it is ReviewState.Added }
+        val file = runBlocking { c.backups.snapshot() }
+        val vm = ReviewViewModel(c, runBlocking { c.readyJob("1 onion") })
+        ready(vm)
+        runBlocking { c.backups.restore(file) }
+        vm.confirm()
+        await(vm.state) { it == ReviewState.Gone }
+        assertEquals(listOf("Soup"), runBlocking { c.repository.observeLibrary().first() }.map { it.title })
+        assertTrue(runBlocking { c.repository.snapshot() }.liveItems.isEmpty())
+    }
+
+    @Test
     fun saveForLaterKeepsTheRecipeWithoutPlanningOrAddingIt() {
         val c = TestContainer.create()
         val job = runBlocking { c.readyJob("2 onions", "1 carrot", url = "https://example.com/soup", title = "Soup") }

@@ -107,6 +107,7 @@ class Settings(
         model: ClaudeModel?,
         monthlyCapUsd: Double?,
         dailyCalls: Int?,
+        claudeAlways: Boolean? = null,
     ) = store.edit { p ->
         units?.let { p[UNITS] = it.name }
         theme?.let { p[THEME] = it.name }
@@ -114,6 +115,7 @@ class Settings(
         model?.let { p[MODEL] = it.id }
         monthlyCapUsd?.takeIf { it.isFinite() }?.let { p[MONTHLY_CAP] = it.coerceIn(0.0, 100.0) }
         dailyCalls?.let { p[DAILY_CALLS] = it.coerceIn(0, 1000) }
+        claudeAlways?.let { p[CLAUDE_ALWAYS] = it }
     }
 
     suspend fun guard(): SpendGuard = SpendGuard(monthlyCapUsd.first(), dailyCalls.first())

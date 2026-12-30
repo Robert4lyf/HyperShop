@@ -34,6 +34,26 @@ class ShopAmountTest {
     }
 
     @Test
+    fun aThousandsCommaIsNotADecimalPoint() {
+        assertEquals(ml(1000), rp.parse("4 cups chicken stock (1,000ml)").shopBase(UnitLocale.US))
+        assertEquals(ml(1500), rp.parse("6 cups chicken stock (1,5 l)").shopBase(UnitLocale.US))
+    }
+
+    @Test
+    fun onlyTheExtraIsNotScaled() {
+        for (l in listOf(
+            "300g plain flour, plus extra for dusting",
+            "25g butter, plus 1 tbsp for greasing",
+            "1 tsp salt, plus more to taste",
+        )) {
+            assertEquals(false, rp.parse(l).noScale, l)
+        }
+        for (l in listOf("2 tbsp oil, for frying", "1 tsp salt and pepper to taste", "flour, plus extra for dusting")) {
+            assertEquals(true, rp.parse(l).noScale, l)
+        }
+    }
+
+    @Test
     fun rangesScaleTheAlternative() {
         val p =
             ParsedIngredient(

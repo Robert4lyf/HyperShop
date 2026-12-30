@@ -5,6 +5,7 @@ import com.robert4lyf.hypershop.core.catalog.Catalog
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.merge.ApplyResult
 import com.robert4lyf.hypershop.core.merge.Display
+import com.robert4lyf.hypershop.core.merge.GoesWell
 import com.robert4lyf.hypershop.core.merge.LineStatus
 import com.robert4lyf.hypershop.core.merge.ListItem
 import com.robert4lyf.hypershop.core.merge.Merger
@@ -256,10 +257,18 @@ class ListRepository(
         order: List<AisleCode>,
         storeId: Long = 1,
     ) = db.withTransaction {
-        if (storeId != 1L && dao.stores().none { it.id == storeId }) dao.insertStores(listOf(StoreProfileEntity(storeId, "Second store")))
+        ensureStore(storeId)
         dao.putAisleOrder(order.mapIndexed { i, a -> AisleOrderEntity(storeId, a.name, i) })
         secondStoreCache = null
         touchListRev()
+    }
+
+    /**
+     * The second store gets its row with whatever is first kept for it: a walking order, or an arrangement within an
+     * aisle. A backup of an arrangement with no store was refused as damaged when it was restored. Inside a transaction.
+     */
+    private suspend fun ensureStore(storeId: Long) {
+        if (storeId != 1L && dao.stores().none { it.id == storeId }) dao.insertStores(listOf(StoreProfileEntity(storeId, "Second store")))
     }
 
     /** Something the list is drawn from changed outside it (the store to walk): the list and the watch re-read. */
@@ -317,6 +326,7 @@ class ListRepository(
         try {
             db.withTransaction {
                 val next = move(shelfOrder(storeId)) ?: return@withTransaction false
+                ensureStore(storeId)
                 dao.putShelfRanks(next.ranks.map { (k, r) -> ShelfRankEntity(k, r, storeId) })
                 shelfCache = shelfCache.orEmpty() + (storeId to next)
                 val meta = dao.meta()!!
@@ -356,6 +366,7 @@ class ListRepository(
     ) {
         try {
             db.withTransaction {
+                ensureStore(storeId)
                 dao.putShelfRanks(order.ranks.map { (k, r) -> ShelfRankEntity(k, r, storeId) })
                 shelfCache = shelfCache.orEmpty() + (storeId to order)
                 val meta = dao.meta()!!
@@ -423,7 +434,10 @@ class ListRepository(
         // Items gone from the list go first (their ticks and contributions cascade): an
         // edit can drop an item and create another with the same key, and keys are
         // unique among live items.
+        val forwarded = ArrayList<ItemAliasEntity>()
         (old.items.keys - new.items.keys).toList().takeIf { it.isNotEmpty() }?.let { gone ->
+            // A watch still holding a row merged into one that has now itself been merged is led on to the last of them.
+            for (id in old.aliases.filterValues { it in gone }.keys) new.resolve(id)?.let { forwarded += ItemAliasEntity(id, it.id) }
             dao.deleteItems(gone)
             // Nothing may point at a row that is gone for good: its soft-delete stamp and the aliases
             // that led to or from it go with it, or the backup validator refuses the export (review A.2).
@@ -442,7 +456,7 @@ class ListRepository(
         dao.upsertTicks(new.ticks.filter { oldTicks[it.id] != it }.map(Mapping::tick))
         val oldCs = old.contributions.associateBy { it.id }
         dao.upsertContributions(new.contributions.filter { oldCs[it.id] != it }.map(Mapping::contribution))
-        dao.upsertAliases(new.aliases.filter { old.aliases[it.key] != it.value }.map { ItemAliasEntity(it.key, it.value) })
+        dao.upsertAliases(new.aliases.filter { old.aliases[it.key] != it.value }.map { ItemAliasEntity(it.key, it.value) } + forwarded)
 
         val newCs = new.contributions.map { it.id }.toSet()
         old.contributions.map { it.id }.filter { it !in newCs }.takeIf { it.isNotEmpty() }?.let { dao.deleteContributions(it) }
@@ -506,10 +520,13 @@ class ListRepository(
             StoredRecipe(r.copy(id = id), rows.zip(ids).zip(lines) { (row, lid), p -> row.copy(id = lid) to p })
         }
 
-    /** Drops a stored recipe that was never confirmed (Cancel, or a re-parse). */
+    /**
+     * Drops a stored recipe that was never confirmed (Cancel, or a re-parse). Never a saved one: a review left open
+     * across a restore holds an id that is now another recipe's.
+     */
     suspend fun discardRecipe(id: Long) =
         db.withTransaction {
-            if (dao.uses().none { it.recipeId == id }) dao.deleteRecipe(id)
+            if (dao.recipe(id)?.lastAddedAt == null && dao.uses().none { it.recipeId == id }) dao.deleteRecipe(id)
         }
 
     /** "Already on your list — add again?": a use of this page that [usesOnList] would show. */
@@ -906,9 +923,10 @@ class ListRepository(
         val key = r.libraryKey ?: r.url ?: "r:${r.id}"
         val previous = savedCopy(key, except = recipeId)
         dao.markAdded(recipeId, (previous?.lastAddedAt ?: clock()) + 1)
-        r.servingsOriginal?.takeIf { edit }?.let { serves ->
-            // Corrected, not rewritten: only with the same amounts is a new number true of the copies already on the list.
-            relabel(key, previous?.takeIf { amounts(it.id) == amounts(recipeId) }?.servingsOriginal, serves)
+        val serves = r.servingsOriginal
+        // Corrected, not rewritten: only with the same amounts is a new number true of the copies already on the list.
+        if (edit && serves != null && previous != null && amounts(previous.id) == amounts(recipeId)) {
+            relabel(key, previous.servingsOriginal, serves, like = previous.id)
         }
         addedToLibrary(recipeId, keepTime = true)
         jobId?.let { dao.setJobState(it, "DONE") }
@@ -940,7 +958,7 @@ class ListRepository(
         db.withTransaction {
             if (servings !in 1..MAX_SERVINGS) return@withTransaction false
             val latest = savedCopy(key) ?: return@withTransaction false
-            relabel(key, latest.servingsOriginal, servings)
+            relabel(key, latest.servingsOriginal, servings, like = latest.id)
             val meta = dao.meta()!!
             dao.putMeta(meta.copy(listRev = meta.listRev + 1))
             true
@@ -956,7 +974,8 @@ class ListRepository(
     }
 
     /**
-     * The recipe serves [to] as written: news about each of its copies that says nothing, or that says [from]. What
+     * The recipe serves [to] as written: news about each of its copies with the amounts of [like] that says nothing, or
+     * that says [from]. What
      * those put on the list keeps its amounts and is for that many now, so the next "− Serves N +" scales from the truth.
      * Where that is no whole number (3 of a 4 that is really 6) it rounds down (never below 1), so the amounts are enough for
      * the number shown.
@@ -965,12 +984,16 @@ class ListRepository(
         key: String,
         from: Int?,
         to: Int,
+        like: Long,
     ) {
         fun now(
             servings: Int,
             said: Int?,
         ) = if (said == null || said <= 0) to else (servings * to / said).coerceIn(1, MAX_SERVINGS)
-        val copies = dao.recipesByKey(key).filter { it.servingsOriginal == null || it.servingsOriginal == from }.associateBy { it.id }
+        val written = amounts(like)
+        val copies =
+            dao.recipesByKey(key).filter { it.servingsOriginal == null || it.servingsOriginal == from }
+                .filter { it.id == like || amounts(it.id) == written }.associateBy { it.id }
         for (id in copies.keys) dao.setServingsOriginal(id, to)
         val old = load()
         val uses = old.uses.values.mapNotNull { u -> copies[u.recipeId]?.let { u.id to now(u.servings, it.servingsOriginal) } }.toMap()
@@ -1034,6 +1057,13 @@ class ListRepository(
         ids.distinct().chunked(MAX_ARGS).flatMap { dao.linesFor(it) }.groupBy({ it.recipeId }) {
             json.decodeFromString(ParsedIngredient.serializer(), it.parsedJson)
         }
+
+    /** What each recipe takes of the catalogue's ingredients, as it is written: what "Goes well with" compares. */
+    suspend fun usesOf(ids: List<Long>): Map<Long, Map<String, GoesWell.Use>> {
+        val lines = ingredientsOf(ids)
+        val recipes = ids.distinct().chunked(MAX_ARGS).flatMap { dao.recipes(it) }
+        return recipes.associate { it.id to merger.uses(lines[it.id].orEmpty(), UnitLocale.valueOf(it.unitLocale)) }
+    }
 
     /** "Add to list" from the library: the recipe and its lines, as stored. */
     suspend fun librarySource(recipeId: Long): Pair<RecipeEntity, List<ParsedIngredient>>? =
@@ -1350,7 +1380,22 @@ class ListRepository(
     suspend fun rescaleUse(
         useId: Long,
         servings: Int,
-    ): Boolean = write { l -> if (useId in l.uses) l.rescaleUse(useId, servings) to true else null } ?: false
+    ): Boolean = write { l -> if (useId in l.uses) rescaled(l, useId, servings) to true else null } ?: false
+
+    /** [ShoppingList.rescaleUse] with the recipe's own lines, for what it buys as whole fruit. In the caller's transaction. */
+    internal suspend fun rescaled(
+        l: ShoppingList,
+        useId: Long,
+        servings: Int,
+    ): ShoppingList {
+        val recipe = l.uses[useId]?.recipeId?.let { dao.recipe(it) }
+        val serves = recipe?.servingsOriginal?.takeIf { it > 0 } ?: return l.rescaleUse(useId, servings)
+        val locale = UnitLocale.valueOf(recipe.unitLocale)
+        val lines = dao.lines(recipe.id).associate { it.id to json.decodeFromString(ParsedIngredient.serializer(), it.parsedJson) }
+        return l.rescaleUse(useId, servings) { line, n ->
+            lines[line]?.let { merger.fruitFor(it, locale, Rational.of(n.toLong(), serves.toLong())) }
+        }
+    }
 
     suspend fun lineStatuses(useId: Long): Map<Long, LineStatus> =
         dao.decisions(useId).associate {
@@ -1721,7 +1766,7 @@ class ListRepository(
             val r = Rekey.rekey(old, Normaliser(snap), snap)
             // Every live item: a row's text can change with the catalogue (pack sizes,
             // densities) even when its key doesn't.
-            persist(old, r.list.catalogueChanged())
+            persist(old, recounted(r.list, snap).catalogueChanged())
             val overrides = dao.overrides().associateBy { it.key }
             for ((from, to) in r.renamed) {
                 val o = overrides[from] ?: continue
@@ -1729,17 +1774,77 @@ class ListRepository(
                 if (existing == null || (existing.source != "USER" && o.source == "USER")) dao.putOverride(o.copy(key = to))
                 dao.deleteOverride(from)
             }
+            val named = r.renamed + namedSince(snap) - r.renamed.values
             val staples = dao.staples().associateBy { it.key }
-            for ((from, to) in r.renamed) {
+            for ((from, to) in named) {
                 val st = staples[from] ?: continue
                 val existing = staples[to]
                 if (existing == null || (existing.source != "USER" && st.source == "USER")) dao.putStaple(st.copy(key = to))
                 dao.deleteStaple(from)
             }
+            for ((from, to) in named) {
+                dao.renameRegular(from, to)
+                dao.deleteRegular(from)
+                dao.renameTripItems(from, to)
+                dao.deleteTripItems(from)
+            }
             for ((from, to) in r.renamed) renameShelfRanks(from, to)
             dao.putMeta(dao.meta()!!.copy(catalogVersion = snap.version))
             true
         }
+
+    /**
+     * What is always at home, or in Buy again, under a name the catalogue had no ingredient for and now does (or under an
+     * ingredient of yours since deleted): old key → new. The list's own rows are [Rekey]'s; these need not be on it.
+     */
+    private suspend fun namedSince(snap: Catalog): Map<String, String> {
+        val normaliser = Normaliser(snap)
+        val kept = dao.regulars().map { it.mergeKey to it.displayName } + dao.tripKeys().map { it.mergeKey to it.displayName }
+        val gone =
+            kept.filter { (k, _) -> k.startsWith("cat:") && snap.byId[k.removePrefix("cat:")] == null }
+                .associate { (k, name) -> k to normaliser.mergeKey(name) }
+        val since =
+            (dao.staples().map { it.key } + kept.map { it.first }).distinct()
+                .filter { it.startsWith("name:") }
+                .mapNotNull { k -> normaliser.entry(k.removePrefix("name:"))?.let { k to it.mergeKey } }
+        return gone + since
+    }
+
+    /**
+     * What is still to buy, counted as an import would count it now ([Merger.bought]): "1 carton passata" already on the
+     * list adds up with the rest of it, as one added today does. Only lines whose amount is still the recipe's own, and
+     * nothing bought, partly at home or corrected by hand (a share of its own in the same measure). A line that can't be
+     * counted stays as it was: this runs at start-up, where a throw locks the app.
+     */
+    private suspend fun recounted(
+        l: ShoppingList,
+        snap: Catalog,
+    ): ShoppingList {
+        val open = l.contributions.filter { it.coveredBy == null && it.recipeLineId != null && l.items[it.itemId]?.onHand == null }
+        val lines = open.mapNotNull { it.recipeLineId }.distinct().chunked(MAX_ARGS).flatMap { dao.linesById(it) }.associateBy { it.id }
+        val recipes = lines.values.map { it.recipeId }.distinct().chunked(MAX_ARGS).flatMap { dao.recipes(it) }.associateBy { it.id }
+        val counting = Merger(snap)
+        val now =
+            open.mapNotNull { c ->
+                val line = lines[c.recipeLineId] ?: return@mapNotNull null
+                val recipe = recipes[line.recipeId] ?: return@mapNotNull null
+                val qty =
+                    runCatching {
+                        val locale = UnitLocale.valueOf(recipe.unitLocale)
+                        val parsed = json.decodeFromString(ParsedIngredient.serializer(), line.parsedJson)
+                        val was = parsed.shopBase(locale)
+                        val bought = counting.bought(parsed, l.items[c.itemId]?.catalogId?.let { snap.byId[it] }, locale)
+                        val (key, amount) = was.parts.entries.singleOrNull() ?: return@mapNotNull null
+                        val has = c.qty.parts.entries.singleOrNull()?.takeIf { it.key == key }?.value ?: return@mapNotNull null
+                        val serves = recipe.servingsOriginal?.takeIf { it > 0 && !c.noScale }
+                        val scale = serves?.let { Rational.of(l.uses.getValue(c.useId).servings.toLong(), it.toLong()) } ?: Rational.ONE
+                        val byHand = l.contributionsOf(c.itemId).any { it.recipeLineId == null && key in it.qty.parts }
+                        if (bought == was || byHand || has != amount * scale) null else bought.times(scale)
+                    }.getOrNull()
+                qty?.let { c.id to c.copy(qty = it) }
+            }.toMap()
+        return if (now.isEmpty()) l else l.copy(contributions = l.contributions.map { now[it.id] ?: it })
+    }
 
     // ---- watch ops (5.2d) ---------------------------------------------------------------
 
@@ -1924,7 +2029,7 @@ class ListRepository(
                 collectionRecipes = dao.collectionRecipes(),
                 freezer = dao.freezer(),
                 arrangementVersion = 1,
-            )
+            ).withKnownStores()
         }
 
     /**
@@ -1933,12 +2038,17 @@ class ListRepository(
      * written otherwise). The list gets a new epoch and marker, and every watch
      * install is forgotten: the watch sees a replaced list, as after a system
      * restore. Import jobs go too (they belong to the old data). The catalogue
-     * re-key runs afterwards, so items keyed by an older catalogue still merge.
+     * re-key runs afterwards, so items keyed by an older catalogue still merge;
+     * [rekey] false leaves it to the caller, who has the backup's own
+     * ingredients still to put in place: re-keyed with this phone's, a row of
+     * an ingredient only one of the two has would change for good.
      */
     suspend fun restoreBackup(
-        b: BackupData,
+        from: BackupData,
         marker: EpochMarker,
+        rekey: Boolean = true,
     ): List<String> {
+        val b = from.withKnownStores()
         val problems = BackupValidator.validate(b)
         if (problems.isNotEmpty()) return problems
         val fresh = EpochMarker.newMarker()
@@ -2011,6 +2121,7 @@ class ListRepository(
                 }
             dao.putShelfRanks(ranks)
             dao.putStorePacks(b.storePacks)
+            skipRecipeIds(b)
             // A file from before the plan: its recipes on the list become planned meals, as the 4→5 migration did.
             if (b.planVersion == 0) PlanSeed.fromUses(db.openHelper.writableDatabase)
             val meta = dao.meta()!!
@@ -2030,8 +2141,27 @@ class ListRepository(
         // The database holds the new marker already; a file that can't be written now means one more
         // new epoch at the next start-up (checkEpoch), never a restore reported as failed.
         runCatching { marker.write(fresh) }
-        rekeyIfCatalogChanged()
+        if (rekey) rekeyIfCatalogChanged()
         return emptyList()
+    }
+
+    /**
+     * A recipe with no link is known by its row ("r:12"), and its stars, notes, portions and collections outlive the row.
+     * A fresh database would hand that number out again, to another recipe: the next id is past every one still named.
+     */
+    private fun skipRecipeIds(b: BackupData) {
+        val keys =
+            b.recipeNotes.map { it.libraryKey } + b.plannedMeals.map { it.libraryKey } + b.collectionRecipes.map { it.libraryKey } +
+                b.freezer.mapNotNull { it.libraryKey } + b.recipes.mapNotNull { it.libraryKey }
+        val rows = keys.filter { it.startsWith("r:") }.mapNotNull { it.drop(2).toLongOrNull() }
+        val last = rows.filter { it in 1..Int.MAX_VALUE }.maxOrNull() ?: return
+        val sql = db.openHelper.writableDatabase
+        // No row until the first recipe is inserted.
+        sql.execSQL(
+            "INSERT INTO sqlite_sequence(name, seq) SELECT 'Recipe', 0 " +
+                "WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'Recipe')",
+        )
+        sql.execSQL("UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'Recipe'", arrayOf(last))
     }
 
     companion object {

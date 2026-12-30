@@ -60,7 +60,30 @@ data class BackupData(
     /** What is in the freezer. Absent from older files. */
     val freezer: List<FreezerEntryEntity> = emptyList(),
     val arrangementVersion: Int = 0,
-)
+) {
+    /**
+     * With a row for the second store when only its arrangement is there: until December 2026 one could be arranged before
+     * it had a row of its own, and a backup of that was refused as damaged. What names any other store goes.
+     */
+    fun withKnownStores(): BackupData {
+        if (stores.isEmpty()) return this
+        val named = (shelfRanks.map { it.storeId } + storePacks.map { it.storeId }).toSet()
+        val has = stores.map { it.id }.toSet()
+        if (has.containsAll(named)) return this
+        val second = listOf(StoreProfileEntity(SECOND_STORE, "Second store")).filter { it.id in named - has }
+        val known = has + second.map { it.id }
+        return copy(
+            stores = stores + second,
+            shelfRanks =
+                shelfRanks.filter {
+                    it.storeId in known
+                },
+            storePacks = storePacks.filter { it.storeId in known },
+        )
+    }
+}
+
+private const val SECOND_STORE = 2L
 
 /**
  * Everything a restore checks before a single row is written: the file is a

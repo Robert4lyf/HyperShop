@@ -218,6 +218,71 @@ class RecipesScreenTest {
     }
 
     @Test
+    fun whatGoesWellWithTheRecipeJustAddedIsUnderItsCard() {
+        val got = mutableListOf<String>()
+        val soup = LibraryRow(20, "r:20", "Thai sweet potato soup", null, 9, 1L, onList = false, writtenFor = 4)
+        val dal = USES.library.first()
+        val with =
+            GoesWellWith(
+                "r:1",
+                "Weeknight chilli",
+                listOf(
+                    GoesWellRow(soup, "1 tin of coconut milk does both · shares coriander and spring onions"),
+                    GoesWellRow(dal, "Shares coriander"),
+                ),
+            )
+        var showing by mutableStateOf<GoesWellWith?>(with)
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) {
+                RecipesScreen(
+                    USES.copy(library = USES.library.reversed() + soup),
+                    goesWell = showing,
+                    onGoesWell =
+                        GoesWellActions(
+                            onAdd = { got += "add ${it.key}" },
+                            onOpen = { got += "open ${it.key}" },
+                            onClose = { showing = null },
+                        ),
+                )
+            }
+        }
+
+        fun top(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().top
+        // Between the card it is about and the next.
+        assertTrue(top("lib-r:1") < top("goes-well") && top("goes-well") < top("lib-r:9"))
+        TestPhotos.settle(compose)
+        compose.onRoot().captureRoboImage(Shots.path("recipes-goes-well-light.png"))
+        compose.onNodeWithTag("goes-well-add-r:20").performClick()
+        compose.onNodeWithTag("goes-well-r:9").performClick()
+        assertEquals(listOf("add r:20", "open r:9"), got)
+        compose.onNodeWithTag("goes-well-close").performClick()
+        compose.onNodeWithTag("goes-well").assertDoesNotExist()
+    }
+
+    @Test
+    fun aRecipesPageNamesWhatGoesWellWithIt() {
+        val opened = mutableListOf<String>()
+        val rows =
+            listOf(
+                GoesWellRow(USES.library.last(), "1 pot of double cream does both"),
+                GoesWellRow(LibraryRow(20, "r:20", "Thai sweet potato soup", null, 9, 1L, onList = false), "Shares coriander"),
+            )
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) {
+                RecipeDetailContent(DETAIL, onAdd = {}, goesWell = rows, onOpenOther = { opened += it.key })
+            }
+        }
+        compose.onNodeWithTag("recipe-detail").performScrollToNode(hasTestTag("goes-well-page"))
+        compose.onNodeWithText("Goes well with").assertExists()
+        // On the list already: said, not offered.
+        compose.onNode(hasText("On your list") and hasAnyAncestor(hasTestTag("goes-well-r:1"))).assertExists()
+        compose.onNodeWithTag("goes-well-r:20").performClick()
+        assertEquals(listOf("r:20"), opened)
+        TestPhotos.settle(compose)
+        compose.onRoot().captureRoboImage(Shots.path("recipe-goes-well-light.png"))
+    }
+
+    @Test
     fun anEmptyListWithSavedRecipesSaysSo() {
         compose.setContent {
             HyperShopTheme(dynamicColor = false) { RecipesScreen(USES.copy(uses = emptyList())) }
@@ -504,6 +569,26 @@ class RecipesScreenTest {
     }
 
     @Test
+    fun notesTypedAndLeftWithoutSaveAreKeptButNotAfterCancel() {
+        var open by mutableStateOf(true)
+        val got = mutableListOf<String>()
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) { if (open) CookingNotes("Simmer", onSave = { got += it }) }
+        }
+        compose.onNodeWithTag("cooking-notes").performTextReplacement("Simmer, then rest it")
+        compose.onNodeWithText("Cancel").performClick()
+        open = false
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), got)
+        open = true
+        compose.onNodeWithTag("cooking-notes").performTextReplacement("Simmer, then rest it")
+        // Swiped down, or Add to list tapped.
+        open = false
+        compose.waitForIdle()
+        assertEquals(listOf("Simmer, then rest it"), got)
+    }
+
+    @Test
     fun theRecipeSheetTakesStarsNotesAndAPhoto() {
         val photo =
             java.io.File.createTempFile("dal", ".jpg").apply {
@@ -529,7 +614,7 @@ class RecipesScreenTest {
         // The rating is one choice of five, read as such.
         compose.onNodeWithTag("rating").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4 of 5 stars"))
         compose.onNodeWithTag("rate-2").performClick()
-        // Notes are saved on Save only: typing alone changes nothing.
+        // Notes are saved on Save (or on leaving the page).
         compose.onNodeWithText("Simmer 10 min longer").assertExists()
         compose.onNodeWithTag("cooking-notes-save").assertDoesNotExist()
         compose.onNodeWithTag("cooking-notes").performTextReplacement("Simmer 10 min longer. Half the chilli.")

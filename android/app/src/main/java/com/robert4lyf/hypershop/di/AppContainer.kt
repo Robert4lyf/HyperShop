@@ -37,6 +37,7 @@ import com.robert4lyf.hypershop.watch.WatchLink
 import com.robert4lyf.hypershop.watch.WatchSyncCoordinator
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -103,18 +104,28 @@ class AppContainer(
 
     private val libraryWrites = kotlinx.coroutines.sync.Mutex()
 
-    /** Idempotent outbox replay. A failed file write stays queued, including across process death. */
+    /**
+     * Idempotent outbox replay. A failed file write stays queued, including across process death. An edit that is refused
+     * (its name is another ingredient's now) always will be: it is dropped and said, never kept to fail at every start.
+     */
     suspend fun flushLibraryEdits() {
         libraryWrites.lock()
         try {
             for (pending in repository.pendingLibraryEdits()) {
                 val edit =
-                    kotlinx.serialization.json.Json.decodeFromString(
-                        com.robert4lyf.hypershop.catalog.EntryEdit.serializer(),
-                        pending.payload,
-                    )
-                val result = library.save(edit)
-                check(result is com.robert4lyf.hypershop.catalog.SaveResult.Saved) { "Ingredient preferences could not be saved: $result" }
+                    try {
+                        kotlinx.serialization.json.Json.decodeFromString(
+                            com.robert4lyf.hypershop.catalog.EntryEdit.serializer(),
+                            pending.payload,
+                        )
+                    } catch (e: kotlinx.serialization.SerializationException) {
+                        Timber.e(e, "An ingredient edit could not be read")
+                        null
+                    }
+                val result = edit?.let { library.save(it, typed = false) }
+                if (result is com.robert4lyf.hypershop.catalog.SaveResult.Taken) {
+                    notice.value = "${result.name} is already ${result.by} in your ingredients, so its category wasn't changed"
+                }
                 repository.rekeyIfCatalogChanged()
                 repository.completeLibraryEdit(pending.id)
             }
@@ -236,23 +247,42 @@ class AppContainer(
     }
 
     /** Claude parses in flight, by job: a review reopened mid-call joins it rather than paying for a second. */
-    private val parsesInFlight = HashMap<Long, Deferred<ImportResult>>()
+    private val parsesInFlight = HashMap<Long, Parse>()
+
+    /** A call under way, and what it was asked to read when that is not the job's own recipe (lines pasted in its place). */
+    private class Parse(
+        val of: Any?,
+        val answer: Deferred<ImportResult>,
+    )
 
     /**
      * Runs [parse] in [applicationScope] (leaving the screen mid-call still records
-     * the usage and keeps the answer), unless one is already running for [jobId],
-     * which is returned instead. Cancelling a waiter never cancels the call.
+     * the usage and keeps the answer), unless one is already running for [jobId] and the
+     * same [of], which is returned instead: other lines pasted meanwhile are read for
+     * themselves, and take the job over. [parse] is told whether it still has the job,
+     * to ask before it saves. Cancelling a waiter never cancels the call.
      */
     fun claudeParse(
         jobId: Long,
-        parse: suspend () -> ImportResult,
+        of: Any? = null,
+        parse: suspend (current: () -> Boolean) -> ImportResult,
     ): Deferred<ImportResult> =
         synchronized(parsesInFlight) {
-            parsesInFlight[jobId]?.takeIf { it.isActive } ?: applicationScope.async { parse() }.also { d ->
-                parsesInFlight[jobId] = d
-                d.invokeOnCompletion { synchronized(parsesInFlight) { if (parsesInFlight[jobId] === d) parsesInFlight.remove(jobId) } }
+            parsesInFlight[jobId]?.takeIf { it.answer.isActive && it.of == of }?.answer ?: run {
+                val mine = java.util.concurrent.atomic.AtomicReference<Parse>()
+                val d = applicationScope.async(start = CoroutineStart.LAZY) { parse { parseInFlight(jobId) === mine.get()?.answer } }
+                mine.set(Parse(of, d))
+                parsesInFlight[jobId] = mine.get()
+                d.invokeOnCompletion {
+                    synchronized(parsesInFlight) { if (parsesInFlight[jobId]?.answer === d) parsesInFlight.remove(jobId) }
+                }
+                d.start()
+                d
             }
         }
+
+    /** The call reading [jobId]'s recipe now, if there is one. */
+    fun parseInFlight(jobId: Long): Deferred<ImportResult>? = synchronized(parsesInFlight) { parsesInFlight[jobId]?.answer }
 
     /**
      * A share or a paste: queue the import, or say there was no link. Text with no
@@ -342,7 +372,12 @@ class AppContainer(
                 }
                 null -> Unit
             }
-            flushLibraryEdits()
+            // Still queued if the file can't be written now: no reason to keep the list from its owner.
+            try {
+                flushLibraryEdits()
+            } catch (e: java.io.IOException) {
+                Timber.e(e, "Ingredient edits wait for the next start")
+            }
             repository.checkEpoch(marker)
             repository.rekeyIfCatalogChanged()
             // Only now: an interrupted restore is resolved, so the photos it brought are named by the database

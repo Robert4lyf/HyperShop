@@ -41,7 +41,7 @@ class PreviewPropertyTest {
                 for (l in inc.lines) {
                     val (d2, itemId) = direct.ensureItem(l.target)
                     val q = QtyBase.of(l.parsed.quantityMax ?: l.parsed.quantity, l.parsed.unit, UnitLocale.METRIC)
-                    val noScale = l.parsed.noScale || q.isPresence
+                    val noScale = l.noScale || q.isPresence
                     val c = Contribution(d2.nextId, useId, l.recipeLineId, itemId, q, noScale, base.listRev + 1, unitHint = l.parsed.unit)
                     direct = d2.copy(contributions = d2.contributions + c, nextId = d2.nextId + 1)
                 }

@@ -126,7 +126,8 @@ class Screens {
                 rows += 1;
             }
         }
-        if (_lastTicked >= 0) {
+        // Only while it is still ticked: unticked here or on the phone, "Undo" would tick it again, as bought.
+        if (_lastTicked >= 0 && view.get(_lastTicked) == true) {
             menu.addItem(new TextRow(:undo, Lang.format(text(Rez.Strings.UndoItem), [nameOf(_lastTicked)]), null));
             rows += 1;
         }
@@ -261,11 +262,17 @@ class Screens {
             link.refresh();
         } else if (id == :undo && _lastTicked >= 0) {
             var undone = _lastTicked;
-            if (link.toggle(undone)) {
-                _lastTicked = -1;
-                buzz();
-                showList(undone);
+            var ticked = link.sync.view().get(undone) == true;
+            if (ticked && !link.toggle(undone)) {
+                return;
             }
+            _lastTicked = -1;
+            // A bounced second press lands on the row this puts back, and would tick it again.
+            _lastPress = System.getTimer();
+            if (ticked) {
+                buzz();
+            }
+            showList(undone);
         } else if (id == :settings) {
             showSettings();
         }
@@ -292,6 +299,9 @@ class Screens {
         }
         buzz();
         if (wasDone) {
+            if (id == _lastTicked) {
+                _lastTicked = -1;
+            }
             // Unticked: it goes back to its aisle, and the focus goes with it.
             showList(id);
             return;

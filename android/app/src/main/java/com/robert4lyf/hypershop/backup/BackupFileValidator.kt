@@ -20,11 +20,13 @@ import com.robert4lyf.hypershop.settings.ThemeMode
  */
 object BackupFileValidator {
     const val MAX_EDITS = 5_000
-    private const val MAX_ID = 100
-    private const val MAX_NAME = 200
-    private const val MAX_SYNONYMS = 50
-    private const val MAX_UNIT = 40
-    private const val MAX_NOTE = 300
+
+    /** An id is made from the name (IngredientLibrary.newId), which until December 2026 was not cut. */
+    private const val MAX_ID = 260
+    const val MAX_NAME = 200
+    const val MAX_SYNONYMS = 50
+    const val MAX_UNIT = 40
+    const val MAX_NOTE = 300
     private val idShape = Regex("[a-z0-9_]+")
 
     fun validate(
@@ -106,7 +108,8 @@ object BackupFileValidator {
             while (at != null && seen.add(at)) at = byId[at]?.replaceWith ?: base.byId[at]?.replaceWith
             check(at == null, "ingredient ${e.id.take(40)}: replacements go round in a circle")
         }
-        // A name answers to one ingredient: between two edits, or an edit and a bundled entry it doesn't replace.
+        // A name answers to one ingredient: between two edits, or an edit's other word and a bundled entry it doesn't
+        // replace. An ingredient you named before the catalogue had one of that name is found first (Catalog), as here.
         val owner = HashMap<String, String>()
         for (e in edits) {
             for (n in listOf(e.name, e.plural) + e.synonyms) {
@@ -117,7 +120,7 @@ object BackupFileValidator {
                     other == null || other == e.id,
                     "ingredients: \"${n.take(40)}\" belongs to both ${other?.take(40)} and ${e.id.take(40)}",
                 )
-                val bundled = base.lookup(n)
+                val bundled = if (n in e.synonyms) base.lookup(n) else null
                 check(
                     bundled == null || bundled.id == e.id || bundled.id in byId,
                     "ingredients: \"${n.take(40)}\" is already ${bundled?.name?.take(40)}",

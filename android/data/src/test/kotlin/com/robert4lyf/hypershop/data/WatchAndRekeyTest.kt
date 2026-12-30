@@ -2,6 +2,7 @@ package com.robert4lyf.hypershop.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.robert4lyf.hypershop.core.model.QtyBase
+import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.sync.OpResult
@@ -81,6 +82,49 @@ class WatchAndRekeyTest {
             assertFalse(r.repo.snapshot().isDone(id.toLong()))
             val rejected = ops(WatchOp(2, 999, true, seen(), 0))
             assertTrue(rejected.ackExceptions.contains(2 to OpResult.REJECTED))
+        }
+
+    @Test
+    fun aNewCatalogueCountsWhatIsAlreadyOnTheListAsAnImportWould() =
+        runBlocking {
+            r.import("1 carton passata")
+            r.import("350g passata", url = "https://example.com/2")
+            val key = "cat:passata"
+            val dao = r.db.dao()
+            // As the list held it before: the carton in a unit of its own, beside the weight.
+            val carton = dao.contributions().first { it.qtyBase.contains("count") }
+            dao.upsertContributions(listOf(carton.copy(qtyBase = carton.qtyBase.replace("\"count\"", "\"count:other\""))))
+            dao.putMeta(dao.meta()!!.copy(catalogVersion = "older"))
+            val before = r.repo.snapshot()
+            assertTrue(before.total(before.itemByKey(key)!!.id).parts.containsKey("count:other"))
+            assertTrue(r.repo.rekeyIfCatalogChanged())
+            val after = r.repo.snapshot()
+            assertEquals(setOf("count", "mass"), after.total(after.itemByKey(key)!!.id).parts.keys)
+            assertTrue(after.itemByKey(key)!!.rev > before.itemByKey(key)!!.rev)
+        }
+
+    @Test
+    fun aLineCorrectedByHandIsNotCountedAfresh() =
+        runBlocking {
+            // "1 x 800g tin" was one tin, and the user made it two: two tins are what they want, not three.
+            r.import("1 x 800g tin chopped tomatoes")
+            val dao = r.db.dao()
+            val c = dao.contributions().single()
+
+            fun tins(n: Long) = QtyBase.of(Rational.of(n), QtyUnit.TIN, UnitLocale.METRIC)
+            val json = kotlinx.serialization.json.Json
+            dao.upsertContributions(listOf(c.copy(qtyBase = json.encodeToString(QtyBase.serializer(), tins(1)))))
+
+            suspend fun recounted(): QtyBase {
+                dao.putMeta(dao.meta()!!.copy(catalogVersion = "older"))
+                assertTrue(r.repo.rekeyIfCatalogChanged())
+                return r.repo.snapshot().total(c.itemId)
+            }
+            r.repo.editQuantity(c.itemId, tins(2))
+            assertEquals(tins(2), recounted())
+            // Back to the recipe's own one tin: that is what it holds.
+            r.repo.editQuantity(c.itemId, tins(1))
+            assertEquals(QtyBase.of(Rational.of(800), QtyUnit.G, UnitLocale.METRIC), recounted())
         }
 
     @Test

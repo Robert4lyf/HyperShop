@@ -36,7 +36,9 @@ class RecipeSearchTest {
         assertEquals(listOf(3L), RecipeSearch.search(all, listOf("Chickpea")).map { it.id })
         assertEquals(listOf(3L), RecipeSearch.search(all, listOf("onions")).map { it.id })
         assertEquals("tomato", RecipeSearch.stem("tomatoes"))
-        assertEquals("berry", RecipeSearch.stem("berries"))
+        assertEquals(RecipeSearch.stem("berry"), RecipeSearch.stem("berries"))
+        assertEquals(RecipeSearch.stem("cookie"), RecipeSearch.stem("cookies"))
+        assertEquals("chilli", RecipeSearch.stem("chillies"))
         assertEquals("hummus", RecipeSearch.stem("hummus"))
     }
 
@@ -67,5 +69,23 @@ class RecipeSearchTest {
         assertEquals(emptyList<Long>(), RecipeSearch.search(all, listOf("mush")).map { it.id })
         assertEquals(listOf(3L), RecipeSearch.search(all, listOf("chickpea", "spin"), typing = true).map { it.id })
         assertEquals(emptyList<Long>(), RecipeSearch.search(all, listOf("pea", "zzz"), typing = true).map { it.id })
+    }
+
+    @Test
+    fun aDishStaysFoundToTheLastLetterTyped() {
+        val baking =
+            listOf("Chocolate Chip Cookies", "Fudgy Brownies", "Cherry Pie", "Blackberry Curry").mapIndexed {
+                    i,
+                    t,
+                ->
+                RecipeSearch.Recipe(i + 1L, t, emptyList())
+            }
+        for ((word, id) in listOf("cookies" to 1L, "brownies" to 2L, "pie" to 3L, "curries" to 4L, "blackberries" to 4L, "cherry" to 3L)) {
+            for (n in 2..word.length) {
+                val typed = word.take(n)
+                assertTrue(RecipeSearch.search(baking, listOf(typed), typing = true).any { it.id == id }, typed)
+            }
+        }
+        for (w in listOf("cookie", "cookies")) assertEquals(listOf(1L), RecipeSearch.search(baking, listOf(w)).map { it.id })
     }
 }

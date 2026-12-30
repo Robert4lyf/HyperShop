@@ -1,11 +1,14 @@
 package com.robert4lyf.hypershop.catalog
 
+import com.robert4lyf.hypershop.backup.BackupFileValidator
 import com.robert4lyf.hypershop.core.catalog.Catalog
 import com.robert4lyf.hypershop.core.catalog.CatalogEntry
 import com.robert4lyf.hypershop.core.catalog.CatalogKey
 import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.catalog.DisplayPolicy
+import com.robert4lyf.hypershop.core.merge.Display
 import com.robert4lyf.hypershop.core.model.AisleCode
+import com.robert4lyf.hypershop.core.model.BaseKey
 import com.robert4lyf.hypershop.core.model.Rational
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +46,8 @@ data class EntryEdit(
     val replaceWith: String? = null,
     /** Its group within the aisle ("Herbs"), or none. */
     val group: String? = null,
+    /** "Grams per cup" was cleared: the bundled weight is not wanted (an edit from before there was one says nothing). */
+    val noCupWeight: Boolean = false,
 ) {
     fun toEntry(): CatalogEntry =
         CatalogEntry(
@@ -126,10 +131,17 @@ class IngredientLibrary(
     /** The bundled version of an ingredient, for "Reset". */
     fun original(id: String): CatalogEntry? = base.byId[id]
 
-    /** Saves [edit] (a new ingredient when its id is blank). */
-    suspend fun save(edit: EntryEdit): SaveResult =
+    /**
+     * Saves [edit] (a new ingredient when its id is blank). [typed] false: made from an entry to change one thing about
+     * it (its category, how it is sold), so another word of it that has since become an ingredient of yours is left to
+     * that one, not a reason to refuse.
+     */
+    suspend fun save(
+        edit: EntryEdit,
+        typed: Boolean = true,
+    ): SaveResult =
         lock.withLock {
-            val name = edit.name.trim()
+            val name = edit.name.trim().take(BackupFileValidator.MAX_NAME).trim()
             if (name.isEmpty()) return@withLock SaveResult.NoName
             val id = edit.id.ifBlank { newId(name) }
             val custom = !isBundled(id)
@@ -137,11 +149,15 @@ class IngredientLibrary(
                 edit.copy(
                     id = id,
                     name = name,
-                    plural = edit.plural.trim().ifEmpty { name },
-                    synonyms = edit.synonyms.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { CatalogKey.of(it) },
-                    shoppingUnit = edit.shoppingUnit.trim(),
-                    packNote = edit.packNote?.trim()?.takeIf { it.isNotEmpty() },
+                    plural = edit.plural.trim().take(BackupFileValidator.MAX_NAME).ifEmpty { name },
+                    synonyms =
+                        edit.synonyms.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { CatalogKey.of(it) }
+                            .filter { n -> typed || catalog.lookup(n).let { it == null || it.id == id } },
+                    shoppingUnit = edit.shoppingUnit.trim().take(BackupFileValidator.MAX_UNIT),
+                    packNote = edit.packNote?.trim()?.take(BackupFileValidator.MAX_NOTE)?.takeIf { it.isNotEmpty() },
                     custom = custom,
+                    // The form shows the weight in use, so none there means none is wanted.
+                    noCupWeight = edit.gramsPerCup == null && base.byId[id]?.gramsPerCup != null,
                 )
             for (n in listOf(clean.name, clean.plural) + clean.synonyms) {
                 val other = catalog.lookup(n)
@@ -236,11 +252,28 @@ class IngredientLibrary(
     }
 
     private fun apply(edits: Map<String, EntryEdit>) {
-        // What one weighs is not on the form, so an edit doesn't hold it: the bundled weight still counts 450 g of onions.
         val entries =
-            base.entries.map { edits[it.id]?.toEntry()?.copy(gramsEach = it.gramsEach) ?: it } +
+            base.entries.map { b -> edits[b.id]?.let { edited(b, it) } ?: b } +
                 edits.values.filter { !isBundled(it.id) }.map { it.toEntry() }
         catalog.replace(versionFor(edits), entries)
+    }
+
+    /**
+     * The bundled entry [b] as [edit] has it. What one weighs is not on the form, so an edit doesn't hold it: the bundled
+     * weight still counts 450 g of onions, and where one is the pack (a halloumi) it is the pack the edit says. Nor does
+     * an edit made before the bundled entry had a cup weight: that one is used until it has its own, or is cleared.
+     */
+    private fun edited(
+        b: CatalogEntry,
+        edit: EntryEdit,
+    ): CatalogEntry {
+        val e = edit.toEntry()
+        val bundledPack = b.packNote?.let(Display::packSize)
+        val onePack = b.gramsEach != null && bundledPack == b.gramsEach to BaseKey.MASS
+        return e.copy(
+            gramsEach = if (onePack) e.packNote?.let(Display::packSize)?.takeIf { it.second == BaseKey.MASS }?.first else b.gramsEach,
+            gramsPerCup = e.gramsPerCup ?: b.gramsPerCup.takeIf { !edit.noCupWeight },
+        )
     }
 
     private fun versionFor(edits: Map<String, EntryEdit>): String {
@@ -251,7 +284,7 @@ class IngredientLibrary(
     }
 
     private fun newId(name: String): String {
-        val slug = CatalogKey.of(name).replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "item" }
+        val slug = CatalogKey.of(name).replace(Regex("[^a-z0-9]+"), "_").take(MAX_SLUG).trim('_').ifEmpty { "item" }
         var id = "user_$slug"
         var n = 2
         while (catalog.byId.containsKey(id) || id in _edits.value) id = "user_${slug}_${n++}"
@@ -259,6 +292,8 @@ class IngredientLibrary(
     }
 
     companion object {
+        private const val MAX_SLUG = 60
+
         /**
          * An edit holds every other word its ingredient had when it was made. One the catalogue has since given an
          * entry of its own ("chipotle paste", once chipotle in adobo's) is dropped from the edit: a word belongs to one
