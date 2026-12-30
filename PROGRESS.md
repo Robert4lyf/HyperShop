@@ -1437,3 +1437,11 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - Left as it is: KNOWN_ISSUES 61.
   - Check: `ReadyToCookTest`, `ReviewLeavingTest`, `ReviewScreenTest`, `LibraryScreenTest`, `ListScreenTest`, `RecipesViewModelTest`,
     `ItemEditTest`, `RationalTest`.
+- [x] [hunt-22] A last look at [hunt-20] and [hunt-21]: "Ready to cook" marked too much.
+  - After this update, the first Finish or swipe would have marked every recipe of the last week, eaten or not. It looks only at
+    what that shop, or what was just taken off, is about.
+  - "Clear all" with one of four things ticked called the recipe ready. In the shop it is Finish that says so.
+  - A recipe made without the carrots, and cooked, came back when the carrots were bought the week after.
+  - "10 minute noodles" and "5 ingredients" in a caption were taken for the recipe's lines, and Claude was not asked.
+  - Left as it is: KNOWN_ISSUES 62.
+  - Check: `ReadyToCookTest`, `ReviewLeavingTest`, `RationalTest`.

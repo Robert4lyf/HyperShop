@@ -388,7 +388,7 @@ private fun ListBody(
             val count = if (boughtOpen) bought.size + 1 else 1
             item(key = "bought", contentType = "aisle") {
                 BoughtTitle(
-                    bought.count { it.state == TickState.DONE },
+                    bought.size,
                     boughtOpen,
                     onToggle = { boughtOpen = !boughtOpen },
                     modifier = sliding().padding(top = 16.dp).sectionItem(sectionPosition(0, count), card),

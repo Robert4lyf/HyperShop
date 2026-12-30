@@ -498,10 +498,16 @@ class ReviewViewModel(
      */
     private suspend fun readFirst(r: ImportResult): ImportResult {
         // The recipe came with the link, and the page has none that shows: the lines are offered, not the page paid for.
-        if (shared.count { c.ruleParser.parse(it).quantity != null } >= 2) return r.copy(claudePending = false)
+        if (shared.count(::isIngredient) >= 2) return r.copy(claudePending = false)
         _state.value = ReviewState.Loading(STAGE_CLAUDE)
         c.reviewGate.visible.first { it }
         return parseWithClaude(r.copy(askClaude = true))
+    }
+
+    /** "500g beef mince", "1 onion"; not "10 minute garlic noodles" or "5 ingredients, one pan". */
+    private fun isIngredient(line: String): Boolean {
+        val p = c.ruleParser.parse(line)
+        return p.quantity != null && (p.unit != null || c.repository.merger.catalogEntry(p.name) != null)
     }
 
     /** "Add again" on [ReviewState.AlreadyOnList]. */

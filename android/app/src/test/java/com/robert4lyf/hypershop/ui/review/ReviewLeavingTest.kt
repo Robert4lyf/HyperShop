@@ -345,6 +345,26 @@ class ReviewLeavingTest {
         assertEquals(listOf("Stew" to 2), runBlocking { c.repository.observeLibrary().first() }.map { it.title to it.lines })
     }
 
+    /** Numbers in a caption are no recipe: the page, which only Claude can read, is still read. */
+    @Test
+    fun aCaptionWithNumbersIsNotTakenForTheRecipe() {
+        val c = keyed()
+        claude.enqueue(answer("200 g noodles" to "noodles"))
+        val input = SharedText.parse("10 minute garlic noodles\n5 ingredients, one pan\nhttps://example.com/p/1")!!
+        val page =
+            ImportResult(
+                input.url,
+                "Garlic noodles",
+                null,
+                UnitLocale.UK,
+                "text",
+                pageText = "You need 200 g noodles",
+                claudePending = true,
+            )
+        await(ReviewViewModel(c, runBlocking { c.importJobs.enqueueReady(input, page) }).state) { it is ReviewState.Ready }
+        assertEquals(1, claude.requestCount)
+    }
+
     /** The link opens on a form to log in: the recipe is in the message, so Claude isn't paid to read the form. */
     @Test
     fun aLogInPageIsNotReadInsteadOfTheRecipeThatCameWithIt() {

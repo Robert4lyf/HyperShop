@@ -828,23 +828,23 @@ class ListRepository(
     ) = changeNote(key) { it.copy(readySince = before.readySince, lastCookedAt = before.lastCookedAt) }
 
     /**
-     * Ready to cook from [stamp]: the saved recipes something was bought for, with nothing left to buy on [l], whichever
-     * shop each thing came from. One cooked since the last of it was bought is not (cooked before the shop was finished).
-     * [between] shops, not one still being bought for: finishing says so. How many became ready.
+     * Ready to cook from [stamp]: the saved recipes of [useIds] something was bought for, with nothing left to buy on
+     * [l], whichever shop each thing came from. One cooked since any of it was bought is not: that was the cooking of it.
+     * Only what this shop, or this taking off, is about ([useIds]): what else is bought was cooked, or not, before there
+     * was a mark to say so. How many became ready.
      */
     private suspend fun markReady(
         l: ShoppingList,
+        useIds: Set<Long>,
         stamp: Long,
-        between: Boolean = false,
     ): Int {
         val ticked = l.ticks.associate { it.id to it.at }
         val bought = HashMap<Long, Long>()
-        for (u in l.uses.values) {
+        for (u in useIds.mapNotNull { l.uses[it] }) {
             val recipe = u.recipeId.takeIf { u.kind == UseKind.RECIPE && u.archivedAt == null } ?: continue
             val shares = l.contributionsOfUse(u.id).filter { it.coveredBy != null }
             if (shares.isEmpty() || l.progress(u.id).toBuy > 0) continue
-            if (between && shares.any { l.items[it.itemId]?.deletedAt == null }) continue
-            bought.merge(recipe, shares.maxOf { ticked[it.coveredBy] ?: u.addedAt }, ::maxOf)
+            bought.merge(recipe, shares.minOf { ticked[it.coveredBy] ?: u.addedAt }, ::maxOf)
         }
         val recipes = recipesById(bought.keys)
         val last = HashMap<String, Long>()
@@ -858,6 +858,12 @@ class ListRepository(
             n++
         }
         return n
+    }
+
+    /** The uses with something still to buy, and nothing ticked that waits for Finish: that is what says they are ready. */
+    private fun waiting(l: ShoppingList): Set<Long> {
+        val ticked = l.liveItems.filter { l.isDone(it.id) }.map { it.id }.toSet()
+        return l.uses.keys.filter { id -> l.progress(id).toBuy > 0 && l.contributionsOfUse(id).none { it.itemId in ticked } }.toSet()
     }
 
     private suspend fun changeNote(
@@ -1795,10 +1801,11 @@ class ListRepository(
     suspend fun removeUnbought(itemId: Long): Withdrawn? =
         db.withTransaction {
             val stamp = clock()
+            val waiting = waiting(load())
             write { l ->
                 val ids = l.contributionsOf(itemId).filter { it.coveredBy == null }.map { it.id }.toSet()
                 l.withdrawKeeping(ids)
-            }?.copy(at = stamp)?.also { markReady(load(), stamp, between = true) }
+            }?.copy(at = stamp)?.also { markReady(load(), waiting, stamp) }
         }
 
     /**
@@ -1808,8 +1815,9 @@ class ListRepository(
      */
     suspend fun takeOffLeft(finished: Finished): Pair<Withdrawn?, Int> =
         db.withTransaction {
+            val waiting = waiting(load())
             val gone = write { l -> l.withdrawKeeping(finished.leftShares) }
-            gone to finished.ready + markReady(load(), finished.stamp)
+            gone to finished.ready + markReady(load(), waiting, finished.stamp)
         }
 
     /** Undo of [removeUnbought] and [takeOffLeft]: the shares back, unbought. False when nothing could come back. */
@@ -1826,8 +1834,9 @@ class ListRepository(
     private suspend fun takeOff(f: (ShoppingList, Long) -> ShoppingList): Long =
         db.withTransaction {
             val stamp = clock()
+            val waiting = waiting(load())
             write { f(it, stamp) to Unit }
-            markReady(load(), stamp, between = true)
+            markReady(load(), waiting, stamp)
             stamp
         }
 
@@ -1849,8 +1858,10 @@ class ListRepository(
             persist(old, next)
             recordTrip(old, done, stamp)
             val shares = next.liveItems.flatMap { next.contributionsOf(it.id) }.filter { it.coveredBy == null }.map { it.id }.toSet()
-            // Nothing ticked is no shop: a tap on Finish that finds nothing changes nothing.
-            val ready = if (done.isEmpty()) 0 else markReady(old, stamp)
+            // Bought for in this shop, on a row that goes or on one that stays for somebody else's share of it. Nothing
+            // ticked is no shop: a tap on Finish that finds nothing changes nothing.
+            val boughtFor = old.liveItems.flatMap { old.contributionsOf(it.id) }.filter { it.coveredBy != null }.map { it.useId }.toSet()
+            val ready = if (done.isEmpty()) 0 else markReady(old, boughtFor, stamp)
             Finished(stamp, done.size, setAside, next.liveItems.size, shares, ready)
         }
     }

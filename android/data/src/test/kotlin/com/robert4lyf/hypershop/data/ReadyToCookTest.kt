@@ -146,6 +146,51 @@ class ReadyToCookTest {
             }
         }
 
+    /** Bought before the app had the mark, and long eaten: buying or taking off something else doesn't bring them up. */
+    @Test
+    fun whatWasBoughtBeforeThereWasAMarkIsLeftAlone() =
+        runBlocking {
+            onList("Stew", "2 onions", "3 carrots")
+            buy("onion", "carrot")
+            r.repo.finish()
+            r.db.openHelper.writableDatabase.execSQL("DELETE FROM RecipeNote")
+            r.now += 1000
+            val milk = r.repo.manualAdd("milk", QtyBase.PRESENCE, null)
+            r.repo.removeUnbought(milk)
+            assertEquals(emptySet<String>(), ready())
+            r.repo.manualAdd("milk", QtyBase.PRESENCE, null)
+            buy("milk")
+            assertEquals(0, r.repo.finish().ready)
+            assertEquals(emptySet<String>(), ready())
+        }
+
+    /** Ticked and not finished, then the list cleared to start again, or the row deleted: nothing was bought for it yet. */
+    @Test
+    fun clearingTheListInTheShopIsNotFinishingIt() =
+        runBlocking {
+            onList("Stew", "2 onions", "3 carrots")
+            buy("onion")
+            r.repo.undoDelete(r.repo.clearAll().also { assertEquals(emptySet<String>(), ready()) })
+            r.repo.softDelete(r.repo.snapshot().itemByKey("cat:onion")!!.id)
+            assertEquals(emptySet<String>(), ready())
+        }
+
+    /** Made without the carrots that weren't to be had: buying them next week isn't that stew again. */
+    @Test
+    fun cookedWithoutTheLastThingStaysCooked() =
+        runBlocking {
+            val stew = onList("Stew", "2 onions", "3 carrots")
+            buy("onion")
+            r.repo.finish()
+            r.repo.markReady(stew)
+            r.now += 1000
+            r.repo.markCooked(stew)
+            r.now += 1000
+            buy("carrot")
+            assertEquals(0, r.repo.finish().ready)
+            assertEquals(emptySet<String>(), ready())
+        }
+
     /** Mid-shop it is finishing that says so. */
     @Test
     fun theRestTakenOffInTheShopWaitsForFinish() =

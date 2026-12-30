@@ -34,7 +34,7 @@ class RationalTest {
         assertEquals(Rational.of(1, d), Rational.of(3, d) - Rational.of(2, d))
         assertEquals(Rational.ONE, Rational.of(d, 7) * Rational.of(7, d))
         assertEquals(Rational.of(7), Rational.of(7, d) / Rational.of(1, d))
-        assertTrue(Rational.of(d + 1, d) > Rational.of(d - 1, d))
+        assertTrue(Rational.of(4_000_000_001, d / 2) > Rational.of(2_999_999_999, d / 2))
     }
 
     @Test
