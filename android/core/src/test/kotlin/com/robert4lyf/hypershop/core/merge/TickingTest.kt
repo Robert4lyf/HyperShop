@@ -1,6 +1,8 @@
 package com.robert4lyf.hypershop.core.merge
 
 import com.robert4lyf.hypershop.core.model.AisleCode
+import com.robert4lyf.hypershop.core.model.BaseKey
+import com.robert4lyf.hypershop.core.model.Rational
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -43,6 +45,39 @@ class TickingTest {
         assertTrue(after.isDone(row))
         assertEquals(after.contributions.mapNotNull { it.coveredBy }.toSet(), after.ticks.map { it.id }.toSet())
         assertFalse(after.untick(row)!!.isDone(row))
+    }
+
+    /** Bought for four, then the recipe is for two: not bought after all, two are needed, and four again for four. */
+    @Test
+    fun notBoughtAfterAllIsWhatTheRecipeAsksForNow() {
+        val (l, use) = add(ShoppingList(), listOf("4 onions", "800g beef mince"))
+        val id = l.itemByKey("cat:onion")!!.id
+        val phone = l.tick(id, 5)!!.rescaleUse(use, 2)
+        assertEquals(Rational.of(4), phone.covered(id)[BaseKey.ITEMS])
+        val watch = l.watchTick(id, l.listRev, 5, 1, 1).first!!.rescaleUse(use, 2)
+        for (after in listOf(phone.untick(id)!!, watch.watchUntick(id, 1).first!!)) {
+            assertFalse(after.isDone(id))
+            assertEquals(Rational.of(2), after.total(id)[BaseKey.ITEMS])
+            assertEquals(Rational.of(4), after.rescaleUse(use, 4).uncovered(id)[BaseKey.ITEMS])
+            assertTrue(after.items.getValue(id).rev > phone.items.getValue(id).rev)
+        }
+    }
+
+    /** Of two recipes one was taken off with its onions bought: put back on the shelf, only the other's are needed. */
+    @Test
+    fun notBoughtAfterAllLeavesOutARecipeTakenOff() {
+        val (a, chilli) = add(ShoppingList(), listOf("4 onions"))
+        val (l, _) = add(a, listOf("1 onion"))
+        val id = l.itemByKey("cat:onion")!!.id
+
+        fun ShoppingList.without(use: Long) = copy(uses = uses + (use to uses.getValue(use).copy(archivedAt = 9)))
+        val both = l.tick(id, 5)!!
+        assertEquals(Rational.of(5), both.untick(id)!!.uncovered(id)[BaseKey.ITEMS])
+        assertEquals(Rational.of(1), both.without(chilli).untick(id)!!.total(id)[BaseKey.ITEMS])
+        // Alone on its row it stays, so the tap can be taken back.
+        val alone = a.tick(id, 5)!!.without(chilli).untick(id)!!
+        assertEquals(Rational.of(4), alone.uncovered(id)[BaseKey.ITEMS])
+        assertTrue(alone.tick(id, 6)!!.isDone(id))
     }
 
     /** One left over from an older version, covering nothing, is not what a tap takes back. */

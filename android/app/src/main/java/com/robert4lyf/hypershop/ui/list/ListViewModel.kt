@@ -968,7 +968,7 @@ class ListViewModel(
                     messages.send(
                         UiMessage(
                             "Moved to ${to.displayName}. HyperShop will remember.",
-                            undo = { c.repository.undoRememberedMove(id, before.aisle, before.mergeKey, previous) },
+                            undo = { c.repository.undoRememberedMove(id, before.aisle, before.mergeKey, previous, before.position) },
                         ),
                     )
                 } else {

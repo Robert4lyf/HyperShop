@@ -1399,3 +1399,13 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
     keeps it. A recipe cooked before the shop was finished isn't marked by finishing it.
   - Pick for me and "Goes well with" don't offer what is bought for already.
   - Check: `ReadyToCookTest`, `ListStandsTest`, `RecipesViewModelTest`, `RecipesScreenTest`, `docs/screenshots/recipes-ready-light.png`.
+- [x] [hunt-19] The third bug hunt, the list: what is unticked, edited or moved goes back to what is needed.
+  - Unticked after the servings were lowered: what the recipe asks for now, not the larger amount from before (phone and watch).
+  - Unticked after one of its recipes was taken off the list: only the other's share is needed. Undo of the removal brings it back.
+  - "Swap for onion", just this time, outlives an Edit of the recipe: shallots bought as onions were asked for again.
+  - One ingredient on two lines ("200g butter", "100g butter"), bought, then edited: each line has its part of the purchase, so a
+    change of servings doesn't ask for it again. The same where it was bought on two trips.
+  - "Butter, for greasing" above "100g butter" no longer stops more servings asking for more butter after an Edit.
+  - Undo of "Moved to Frozen" puts the item back in its place, not last in its aisle.
+  - Left as they are: KNOWN_ISSUES 58 and 59.
+  - Check: `TickingTest`, `RegressionTest`, `UsesTest`, `ListStandsTest`.

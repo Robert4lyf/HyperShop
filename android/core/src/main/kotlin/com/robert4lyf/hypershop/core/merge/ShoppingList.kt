@@ -319,10 +319,32 @@ data class ShoppingList(
     fun untick(itemId: Long): ShoppingList? {
         val covering = contributionsOf(itemId).mapNotNull { it.coveredBy }.toSet()
         val t = ticks.lastOrNull { it.itemId == itemId && it.id in covering } ?: return null
+        return undoing(t)
+    }
+
+    /**
+     * [t] taken back: what it covered is needed again, but only what the recipes still ask for. Two things a purchase
+     * holds are not: the spare that fewer servings left of it ([rescaleUse]), and the share of a recipe taken off the
+     * list since. That last one stays when nothing else is on the row, or a mistaken tap would take the row away.
+     */
+    private fun undoing(t: Tick): ShoppingList {
+        val asked = contributions.filter { it.coveredBy == t.id && !it.noScale }.map { it.useId to it.recipeLineId }.toSet()
+
+        fun spare(c: Contribution) = c.noScale && c.recipeLineId != null && (c.useId to c.recipeLineId) in asked
+
+        fun takenOff(c: Contribution) = uses[c.useId]?.let { it.kind == UseKind.RECIPE && it.archivedAt != null } == true
+        val wanted = contributionsOf(t.itemId).any { !takenOff(it) }
         return copy(
             ticks = ticks - t,
-            contributions = contributions.map { if (it.coveredBy == t.id) it.copy(coveredBy = null, homeUsed = null) else it },
-        ).bumped(setOf(itemId))
+            contributions =
+                contributions.mapNotNull {
+                    when {
+                        it.coveredBy != t.id -> it
+                        spare(it) || wanted && takenOff(it) -> null
+                        else -> it.copy(coveredBy = null, homeUsed = null)
+                    }
+                },
+        ).bumped(setOf(t.itemId))
     }
 
     /** Set aside for this trip. Not once all that is left of it is bought (the rest swiped off): then it is simply bought. */
@@ -444,11 +466,7 @@ data class ShoppingList(
         val t =
             ticks.lastOrNull { it.itemId == itemId && it.source == TickSource.WATCH && it.installId == installId }
                 ?: return null to WatchTickResult.NOOP
-        val l =
-            copy(
-                ticks = ticks - t,
-                contributions = contributions.map { if (it.coveredBy == t.id) it.copy(coveredBy = null, homeUsed = null) else it },
-            ).bumped(setOf(itemId))
+        val l = undoing(t)
         return l to if (l.isDone(itemId)) WatchTickResult.STILL_DONE else WatchTickResult.OK
     }
 
@@ -592,11 +610,30 @@ data class ShoppingList(
                     boughtQty.parts.all { (k, v) -> (target.parts[k] ?: Rational.ZERO) >= v } -> boughtQty
                     else -> target
                 }
+
+            // One ingredient on two lines ("200g butter", "100g butter"): each has the part of a purchase that it has of
+            // the need, so a change of servings later scales what is bought and what is needed of both alike.
+            fun shared(q: QtyBase): List<Pair<Contribution?, QtyBase>> {
+                if (news.size < 2 || q.isPresence || target.isPresence) return listOf(news.firstOrNull() to q)
+                return news.mapIndexed { i, c ->
+                    val part =
+                        q.parts.mapValues { (k, v) ->
+                            val all = target.parts[k] ?: Rational.ZERO
+                            if (all > Rational.ZERO) {
+                                v * (c.qty.parts[k] ?: Rational.ZERO) / all
+                            } else if (i == 0) {
+                                v
+                            } else {
+                                Rational.ZERO
+                            }
+                        }
+                    c to QtyBase(part.filterValues { it > Rational.ZERO })
+                }.filter { (_, part) -> !part.isPresence }
+            }
             // The new shares are still needed only beyond what is kept bought.
-            var remaining = keep
+            val held = shared(keep).associate { (c, q) -> c?.id to q }
             for (c in news) {
-                val left = c.qty.minusClamped(remaining)
-                remaining = remaining.minusClamped(c.qty)
+                val left = c.qty.minusClamped(held[c.id] ?: QtyBase.PRESENCE)
                 contributions =
                     if (left.isPresence) {
                         contributions.filter { it.id != c.id }
@@ -611,6 +648,8 @@ data class ShoppingList(
             for ((oldItemId, cs) in byRow) {
                 val oldItem = oldItems[oldItemId] ?: continue
                 val rowBought = cs.fold(QtyBase.PRESENCE) { a, c -> a + c.qty }
+                // Bought on another trip and more than the new amount: kept as spare, as [rescaleUse] keeps it.
+                val spare = keep != boughtQty && toKeep.isPresence && !rowBought.isPresence
                 val rowKeep =
                     if (keep == boughtQty || toKeep.isPresence || rowBought.isPresence) {
                         rowBought
@@ -626,22 +665,20 @@ data class ShoppingList(
                 val coveredBy = cs.first().coveredBy!!
                 if (ticks.none { it.id == coveredBy }) ticks = ticks + (carried[coveredBy] ?: continue).copy(itemId = row.id)
                 val first = cs.first()
-                contributions = contributions +
-                    Contribution(
-                        nextId++, useId, news.firstOrNull()?.recipeLineId, row.id, rowKeep,
-                        // A bought share with no line in the new recipe is not rescaled: a servings change
-                        // must not put the dropped ingredient back on the list.
-                        noScale = if (news.isEmpty()) true else first.noScale,
-                        createdListRev = rev,
-                        coveredBy = coveredBy, unitHint = news.firstOrNull()?.unitHint ?: first.unitHint,
-                        homeUsed =
-                            cs.mapNotNull { it.homeUsed }.reduceOrNull {
-                                    a,
-                                    b,
-                                ->
-                                a + b
-                            }?.let { it.minusClamped(it.minusClamped(rowKeep)) },
-                    )
+                val home = cs.mapNotNull { it.homeUsed }.reduceOrNull { a, b -> a + b }?.let { it.minusClamped(it.minusClamped(rowKeep)) }
+                val homes = home?.let { h -> shared(h).associate { (c, q) -> c?.id to q } }
+                for ((c, part) in shared(rowKeep)) {
+                    contributions = contributions +
+                        Contribution(
+                            nextId++, useId, c?.recipeLineId, row.id, part,
+                            // A bought share with no line in the new recipe is not rescaled: a servings change
+                            // must not put the dropped ingredient back on the list.
+                            noScale = (c?.noScale ?: true) || spare,
+                            createdListRev = rev,
+                            coveredBy = coveredBy, unitHint = c?.unitHint ?: first.unitHint,
+                            homeUsed = homes?.let { it[c?.id] ?: QtyBase.PRESENCE },
+                        )
+                }
                 touched += row.id
             }
         }
@@ -969,9 +1006,11 @@ data class ShoppingList(
     fun moveAisle(
         itemId: Long,
         aisle: AisleCode,
+        /** Null: last in [aisle]. */
+        position: Int? = null,
     ): ShoppingList {
         val i = items[itemId] ?: return this
-        return copy(items = items + (itemId to i.copy(aisle = aisle, position = nextPosition(aisle)))).bumped(setOf(itemId))
+        return copy(items = items + (itemId to i.copy(aisle = aisle, position = position ?: nextPosition(aisle)))).bumped(setOf(itemId))
     }
 
     /**

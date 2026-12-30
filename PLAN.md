@@ -174,7 +174,7 @@ Nothing is added until you confirm it here.
 - **Ticking** covers every contribution the item has at that moment (`coveredBy = tickId`, from `Tick(id, itemId, at, source, installId?, seq?)`).
   - **DONE:** an item is DONE when all its contributions are covered. Otherwise it shows the uncovered amount, e.g. "1 more", with "2 already ticked" underneath.
   - **Recipes added later:** their contributions start uncovered.
-  - **Unticking** uncovers exactly the contributions from that item's most recent `Tick`.
+  - **Unticking** uncovers the contributions from that item's most recent `Tick`, less what no recipe asks for any more (ADR 002).
   - **Removing or rescaling a use** deletes or rescales its contributions, covered or not.
   - **Ticks never create stock.** Rounding only affects the display, so a tick always fully covers.
 - **"Finish shopping":**

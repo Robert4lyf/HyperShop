@@ -146,6 +146,8 @@ data class ListRemoval(
     val use: UseRemoval? = null,
     val withdrawn: Withdrawn? = null,
     val archived: Long? = null,
+    /** What was bought of it, and stayed. Marked not bought since, it went after all, and Undo needs it again. */
+    val bought: List<Contribution> = emptyList(),
 )
 
 /** What "Remove from list" took off, for Undo: the list rows and the use's review decisions. */
@@ -162,7 +164,7 @@ data class Finished(
     val removed: Int,
     /** The items set aside ("Can't find it") that Finish put back to buy, with when each was set aside: for Undo. */
     val setAside: Map<Long, Long> = emptyMap(),
-    /** What it left on the list: how many rows, and their unbought shares, for "Remove" on the question that follows ([ListRepository.takeOff]). */
+    /** What it left on the list: how many rows, and their unbought shares, for "Remove" on the question that follows ([ListRepository.takeOffLeft]). */
     val left: Int = 0,
     val leftShares: Set<Long> = emptySet(),
     /** The recipes something was bought for ([ShoppingList.uses]), and how many of them became ready to cook. */
@@ -1359,7 +1361,8 @@ class ListRepository(
             val kind = if (manual) UseKind.MANUAL else UseKind.RECIPE
             // An edit replaces the use; what was bought for it follows the new one (KNOWN_ISSUES #20).
             val (base, replaced) = replacing?.takeIf { it in old.uses }?.let { old.removeUseKeeping(it) } ?: (old to null)
-            when (val r = merger.apply(base, preview, clock(), kind)) {
+            val asSwapped = if (replaced == null || manual) preview else keepingSwaps(old, replaced.use.id, preview)
+            when (val r = merger.apply(base, asSwapped, clock(), kind)) {
                 is ApplyResult.Applied -> {
                     persist(old, stillSetAside(old, replaced?.let { r.list.inheritPurchases(it, r.useId) } ?: r.list))
                     jobId?.let { dao.setJobState(it, "DONE") }
@@ -1382,6 +1385,45 @@ class ListRepository(
                 ApplyResult.Stale -> r
             }
         }
+
+    /**
+     * An edit of [useId], as it is on [old]: what was swapped on the list ("Swap for onion", just this time) is no part of
+     * the recipe, whose line still says shallots. A line the edit left alone goes back on the row it was swapped to, so
+     * the swap stands, and shallots bought as onions are not asked for again.
+     */
+    private suspend fun keepingSwaps(
+        old: ShoppingList,
+        useId: Long,
+        preview: Preview,
+    ): Preview {
+        val use = old.uses.getValue(useId)
+        val recipe = use.recipeId?.let { dao.recipe(it) } ?: return preview
+        val shares =
+            old.contributionsOfUse(useId)
+                .filter { it.coveredBy != null || old.items[it.itemId]?.deletedAt == null }
+                .groupBy { it.recipeLineId }
+        val lines = dao.lines(recipe.id).map { it.id to json.decodeFromString(ParsedIngredient.serializer(), it.parsedJson) }
+        val locale = UnitLocale.valueOf(recipe.unitLocale)
+        val was = merger.incoming(recipe.id, recipe.servingsOriginal, use.servings, locale, lines, overrides()).lines
+        // By ingredient: what its lines are filed as now, when that is one other thing.
+        val swapped =
+            was.filter { it.recipeLineId in shares }.groupBy { it.target.mergeKey }.mapNotNull { (key, ls) ->
+                val on = ls.flatMap { shares.getValue(it.recipeLineId) }.map { old.items.getValue(it.itemId) }
+                val row = on.last().takeIf { r -> r.mergeKey != key && on.all { it.mergeKey == r.mergeKey } } ?: return@mapNotNull null
+                key to (ls.map { it.parsed.raw }.toSet() to NewItem(row.mergeKey, row.catalogId, row.normName, row.displayName, row.aisle))
+            }.toMap()
+        val same =
+            preview.incoming.lines.mapNotNull { l ->
+                swapped[l.target.mergeKey]?.takeIf { (raws, _) -> l.parsed.raw in raws }?.let { (_, to) -> l.recipeLineId to to }
+            }.toMap()
+        if (same.isEmpty()) return preview
+        // Before the review's own rows: the recipe's own onions keep the aisle it gave them.
+        val rows = preview.rows.mapNotNull { r -> r.lineIds.firstNotNullOfOrNull { same[it] }?.let { r.copy(target = it) } }
+        return preview.copy(
+            rows = rows + preview.rows,
+            contributions = preview.contributions.map { c -> same[c.recipeLineId]?.let { c.copy(mergeKey = it.mergeKey) } ?: c },
+        )
+    }
 
     /** An edit takes its rows off and puts them back: what couldn't be found on this trip still can't. */
     private fun stillSetAside(
@@ -1491,7 +1533,10 @@ class ListRepository(
             val after = if (archive) use.copy(archivedAt = clock()) else use
             val next = kept.copy(uses = kept.uses + (useId to after), listRev = kept.listRev + 1)
             persist(l, next)
-            ListRemoval(withdrawn = w?.second, archived = if (archive && use.archivedAt == null) useId else null)
+            // Not the spare that fewer servings left of a purchase: the recipe never asked for that.
+            val asked = cs.filter { !it.noScale }.mapNotNull { it.recipeLineId }.toSet()
+            val bought = cs.filter { it.coveredBy != null && !(it.noScale && it.recipeLineId in asked) }
+            ListRemoval(withdrawn = w?.second, archived = if (archive && use.archivedAt == null) useId else null, bought = bought)
         }
 
     /** Undo of [removeFromList]. False when nothing could come back (see [restoreUse]). */
@@ -1505,7 +1550,8 @@ class ListRepository(
                     next = next.copy(uses = next.uses + (id to it.copy(archivedAt = null)), listRev = next.listRev + 1)
                 }
             }
-            r.withdrawn?.let { w -> next.reinstate(w)?.let { next = it } }
+            val w = r.withdrawn ?: Withdrawn(emptyList(), emptyList())
+            next.reinstate(w.copy(contributions = w.contributions + r.bought))?.let { next = it }
             if (next === old) return@withTransaction false
             persist(old, next)
             true
@@ -1937,9 +1983,11 @@ class ListRepository(
         aisle: AisleCode,
         mergeKey: String,
         previous: CategoryOverrideEntity?,
+        /** Where it was among the others there; null: last. */
+        position: Int? = null,
     ) = db.withTransaction {
         val old = load()
-        if (old.items[itemId] != null) persist(old, old.moveAisle(itemId, aisle))
+        if (old.items[itemId] != null) persist(old, old.moveAisle(itemId, aisle, position))
         if (previous != null) dao.putOverride(previous) else dao.deleteOverride(mergeKey)
     }
 

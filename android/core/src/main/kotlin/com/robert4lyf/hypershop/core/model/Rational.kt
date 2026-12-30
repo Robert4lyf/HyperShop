@@ -22,15 +22,24 @@ class Rational private constructor(
     val num: Long,
     val den: Long,
 ) : Comparable<Rational> {
-    operator fun plus(o: Rational): Rational = of(num * o.den + o.num * den, den * o.den)
+    // What the two have in common is taken out before multiplying: a third of a cup in ml, shared over two lines, is
+    // still far inside a Long.
+    operator fun plus(o: Rational): Rational {
+        val g = gcd(den, o.den)
+        return of(num * (o.den / g) + o.num * (den / g), den / g * o.den)
+    }
 
-    operator fun minus(o: Rational): Rational = of(num * o.den - o.num * den, den * o.den)
+    operator fun minus(o: Rational): Rational = this + -o
 
-    operator fun times(o: Rational): Rational = of(num * o.num, den * o.den)
+    operator fun times(o: Rational): Rational {
+        val a = gcd(abs(num), o.den)
+        val b = gcd(abs(o.num), den)
+        return of(num / a * (o.num / b), den / b * (o.den / a))
+    }
 
     operator fun div(o: Rational): Rational {
         require(o.num != 0L) { "division by zero" }
-        return of(num * o.den, den * o.num)
+        return this * of(o.den, o.num)
     }
 
     operator fun unaryMinus(): Rational = of(-num, den)

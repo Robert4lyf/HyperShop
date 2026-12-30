@@ -210,6 +210,90 @@ class ListStandsTest {
         assertEquals(before, rows())
     }
 
+    private fun swapped(vararg lines: String): ListViewModel {
+        val vm = model()
+        recipe("Chilli", *lines)
+        await(vm.ui) { it.loaded && it.aisles.isNotEmpty() }
+        go(vm.swapItem(id("shallot"), "onion", false))
+        message(vm)
+        return vm
+    }
+
+    private fun withBeans(rv: ReviewViewModel) {
+        rv.addLine("1 tin kidney beans")
+        await(rv.state) { s -> (s as? ReviewState.Ready)?.ui?.aisles?.sumOf { it.second.size } == 3 }
+    }
+
+    /** The recipe's card is the one its last edit made. */
+    private fun onScreen(vm: ListViewModel) = await(vm.ui) { ui -> ui.recipes.map { it.key } == snapshot().uses.keys.map { "use-$it" } }
+
+    private fun others() = rows().filterNot { "beans" in it }
+
+    /** Swapped on the list just this time: the recipe says shallots still, and an edit of something else asks for no more. */
+    @Test
+    fun aSwapStandsThroughAnEditOfItsRecipe() {
+        val vm = swapped("4 shallots", "800g beef mince")
+        val before = rows()
+        edit(vm, ::withBeans)
+        assertEquals(before, others())
+        onScreen(vm)
+        go(vm.toggle(id("onion")))
+        val bought = others()
+        edit(vm)
+        assertEquals(bought, others())
+        // The recipe is as it was.
+        val use = snapshot().uses.values.single()
+        assertEquals(listOf("shallots", "beef mince", "kidney beans"), run { c.repository.editSource(use.id) }!!.lines.map { it.name })
+        run { c.repository.rescaleUse(use.id, 8) }
+        assertEquals(mapOf("count" to "8"), parts("onion"))
+    }
+
+    @Test
+    fun soDoesOneBoughtOnATripThatIsOver() {
+        val vm = swapped("4 shallots", "800g beef mince")
+        go(vm.toggle(id("onion")))
+        run { c.repository.finishShopping() }
+        val before = rows()
+        edit(vm, ::withBeans)
+        assertEquals(before, others())
+    }
+
+    /** Onto the recipe's own onions; and shallots asked for anew are shallots. */
+    @Test
+    fun aSwapOntoTheRecipesOwnStandsAndANewLineIsItself() {
+        val vm = swapped("4 shallots", "2 onions")
+        go(vm.toggle(id("onion")))
+        val before = rows()
+        edit(vm)
+        assertEquals(before, rows())
+        onScreen(vm)
+        edit(vm) { rv ->
+            rv.addLine("1 banana shallot")
+            await(rv.state) { s -> (s as? ReviewState.Ready)?.ui?.aisles?.sumOf { it.second.size } == 2 }
+        }
+        assertEquals(mapOf("count" to "6"), parts("onion"))
+        assertEquals(1, snapshot().liveItems.count { it.displayName != "onion" })
+    }
+
+    /** Undo of a move puts it back where it was, not last. */
+    @Test
+    fun undoOfAMovePutsTheItemBackInItsPlace() {
+        val vm = model()
+        add(vm, "washing up liquid", "bin bags", "kitchen roll")
+
+        fun order() = await(vm.ui) { ui -> ui.aisles.sumOf { it.second.size } == 3 }.aisles.map { (a, r) -> a to r.map { it.name } }
+        val before = order()
+        val first = snapshot().liveItems.minBy { it.position }
+        go(vm.openItem(first.id))
+        vm.saveItem(first.id, ItemChanges(aisle = AisleCode.FROZEN))
+        val said = message(vm)!!
+        assertEquals("Moved to Frozen. HyperShop will remember.", said.text)
+        await(vm.ui) { it.aisles.size == 2 }
+        run { said.undo!!() }
+        await(vm.ui) { it.aisles.size == 1 }
+        assertEquals(before, order())
+    }
+
     /** Bought and gone with the trip is not "At home": asking for more of it later is asking for more. */
     @Test
     fun editingARecipeAfterFinishingStillBuysMoreOfWhatWasBought() {

@@ -225,6 +225,80 @@ class RegressionTest {
         assertEquals(Rational.of(4), more.uncovered(more.itemByKey("cat:onion")!!.id)[BaseKey.ITEMS])
     }
 
+    private fun edited(
+        l: ShoppingList,
+        useId: Long,
+        vararg lines: String,
+        servings: Int = 4,
+    ): Pair<ShoppingList, Long> {
+        val (base, removed) = l.removeUseKeeping(useId)
+        val (next, use) = add(base, lines.toList(), servings)
+        return next.inheritPurchases(removed!!, use) to use
+    }
+
+    /** Butter for the cake and for the icing, all bought: for six and back to four asks for nothing more. */
+    @Test
+    fun anEditSharesAPurchaseOverTheLinesItWasFor() {
+        val lines = arrayOf("200g butter", "100g butter")
+        val (l, use) = add(ShoppingList(), lines.toList())
+        val row = l.liveItems.single().id
+        val bought = l.tick(row, 5)!!
+        val (six, use6) = edited(bought, use, *lines, servings = 6)
+        val id = six.liveItems.single().id
+        assertEquals(mapOf("mass" to Rational.of(300)), six.covered(id).parts)
+        assertEquals(mapOf("mass" to Rational.of(150)), six.uncovered(id).parts)
+        val four = six.rescaleUse(use6, 4)
+        assertTrue(four.isDone(id))
+        assertEquals(mapOf("mass" to Rational.of(300)), four.total(id).parts)
+        assertEquals(mapOf("mass" to Rational.of(300)), four.rescaleUse(use6, 8).uncovered(id).parts)
+        // One tick for all of it, as before.
+        assertEquals(1, six.ticks.size)
+        assertEquals(mapOf("mass" to Rational.of(450)), six.untick(id)!!.uncovered(id).parts)
+    }
+
+    /** Four onions on one trip and four on the next, then an edit for four again: for six the eight bought are plenty. */
+    @Test
+    fun anEditBelowWhatTwoTripsBoughtDoesNotAskForMoreOfItLater() {
+        val (l, use) = add(ShoppingList(), listOf("4 onions"))
+        val first = l.tick(l.liveItems.single().id, 5)!!.finishShopping(10).rescaleUse(use, 8)
+        val both = first.tick(first.liveItems.single().id, 11)!!
+        val (four, next) = edited(both, use, "4 onions")
+        val id = four.liveItems.single().id
+        assertTrue(four.isDone(id))
+        assertEquals(0, four.rescaleUse(next, 6).progress(next).toBuy)
+        assertEquals(Rational.of(2), four.rescaleUse(next, 10).uncovered(id)[BaseKey.ITEMS])
+    }
+
+    /** Amounts that are no round number, a different one on every edit, stay exact. */
+    @Test
+    fun aPurchaseSharedOverAndOverStaysExact() {
+        val sizes = listOf("1 cup milk", "500 ml milk", "2/3 cup milk", "3 tbsp milk", "1 pint milk", "7 fl oz milk", "1/3 cup milk")
+        val (first, u) = add(ShoppingList(), listOf("1 cup milk", "2/3 cup milk", "1 tbsp milk"))
+        var l = first.tick(first.liveItems.single().id, 5)!!
+        var use = u
+        val had = l.covered(l.liveItems.single().id).parts.values.single()
+        for (n in 0 until 60) {
+            val lines = arrayOf(sizes[n % 7], sizes[(n * 3 + 1) % 7], sizes[(n * 5 + 2) % 7], "1 litre milk")
+            val (e, next) = edited(l, use, *lines, servings = 5 + n % 9)
+            use = next
+            l = e.rescaleUse(use, 6 + n % 7).rescaleUse(use, 5 + n % 9)
+            val id = l.liveItems.single().id
+            assertEquals(had, l.covered(id).parts.values.single(), "after $n")
+            assertEquals(l.contributionsOf(id).fold(QtyBase.PRESENCE) { a, c -> a + c.qty }, l.total(id))
+        }
+    }
+
+    /** "Butter, for greasing" first and bought with the rest: more servings still want more butter after an edit. */
+    @Test
+    fun anEditDoesNotMakeAPurchaseOneThatNeverScales() {
+        val lines = arrayOf("butter, for greasing", "100g butter")
+        val (l, use) = add(ShoppingList(), lines.toList())
+        val (e, next) = edited(l.tick(l.liveItems.single().id, 5)!!, use, *lines)
+        val id = e.liveItems.single().id
+        assertTrue(e.isDone(id))
+        assertEquals(mapOf("mass" to Rational.of(100)), e.rescaleUse(next, 8).uncovered(id).parts)
+    }
+
     @Test
     fun aWatchTickOnAnItemSetAsideBringsItBack() {
         // Review finding A.5: set aside on the phone, ticked from the wrist against an older snapshot.

@@ -204,6 +204,26 @@ class UsesTest {
             assertEquals(2, l.liveItems.size)
         }
 
+    /** Taken off with its onions bought, then the onions go back on the shelf, then Undo: the recipe needs its onions. */
+    @Test
+    fun undoOfARemovalAfterItsPurchaseWasTakenBack() =
+        runBlocking {
+            val a = r.import("4 onions", "1 carrot")
+            r.import("1 onion", url = "https://example.com/b")
+            val onion = r.repo.snapshot().itemByKey("cat:onion")!!.id
+            r.repo.tick(onion)
+            val open = r.repo.snapshot().untick(onion)!!
+            r.repo.rescaleUse(a.useId, 2)
+            val removed = r.repo.removeFromList(a.useId)!!
+            assertTrue(r.repo.untick(onion))
+            assertEquals(Rational.of(1), r.repo.snapshot().total(onion)[BaseKey.ITEMS])
+            assertTrue(r.repo.undoRemoveFromList(removed))
+            r.repo.rescaleUse(a.useId, 4)
+            val l = r.repo.snapshot()
+            assertEquals(open.uncovered(onion), l.uncovered(onion))
+            assertEquals(open.progress(a.useId), l.progress(a.useId))
+        }
+
     @Test
     fun theHandAddedGroupIsNeverArchived() =
         runBlocking {
