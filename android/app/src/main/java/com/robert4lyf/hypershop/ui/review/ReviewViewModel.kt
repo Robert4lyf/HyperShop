@@ -17,9 +17,11 @@ import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.QtyUnit
+import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.parse.Alternatives
 import com.robert4lyf.hypershop.core.parse.ClaudeAlignment
 import com.robert4lyf.hypershop.core.parse.Meaning
+import com.robert4lyf.hypershop.core.parse.QuantityInput
 import com.robert4lyf.hypershop.core.report.WrongReport
 import com.robert4lyf.hypershop.data.ListRepository
 import com.robert4lyf.hypershop.data.StoredRecipe
@@ -374,7 +376,18 @@ class ReviewViewModel(
         answer: ImportResult,
         now: ImportResult?,
     ): ImportResult {
-        if (now == null || answer.parsedBy != ParsedBy.CLAUDE) return answer
+        if (now == null) return answer
+        if (answer.parsedBy != ParsedBy.CLAUDE) {
+            // It failed, and [answer] is the request as it was sent: the review as edited since stands, with why.
+            if (now.lines.isEmpty()) return answer
+            if (now.parsedBy == ParsedBy.CLAUDE) return now
+            return now.copy(
+                claudePending = answer.claudePending,
+                claudeTried = answer.claudeTried,
+                claudeNote = answer.claudeNote,
+                error = answer.error,
+            )
+        }
         return answer.copy(
             title = now.title ?: answer.title,
             servings = servesOf(now, answer),
@@ -646,7 +659,7 @@ class ReviewViewModel(
                     val allow = c.reviewGate.visible.value
                     c.importer
                         .fromLines(picked, from?.title, allowClaude = allow, model = c.settings.model.first())
-                        .copy(url = from?.url?.takeIf { it.isNotEmpty() })
+                        .copy(url = from?.url?.takeIf { it.isNotEmpty() }, book = from?.book, page = from?.page)
                         .also { if (it.lines.isNotEmpty() && current()) c.importJobs.finish(jobId, it) }
                 }.await()
         if (r.lines.isEmpty()) return fail(ImportError.NO_RECIPE, picked)
@@ -966,6 +979,10 @@ class ReviewViewModel(
     ): ImportResult {
         val r = LineIdentity.reconcile(again.lines, before.lines, LineIdentity.originsOf(before), fixed)
         return again.copy(
+            // Named, or its book said, while Claude was reading.
+            title = before.title ?: again.title,
+            book = before.book,
+            page = before.page,
             servings = servesOf(before, again),
             lines = r.lines,
             origins = r.origins,
@@ -1286,12 +1303,22 @@ class ReviewViewModel(
         lineId: Long,
         onKey: (String) -> Unit = {},
     ) = act {
+        // Chosen, not typed: what is always at home starts there, as it does on an import that says it first.
+        val to =
+            stored?.lines?.firstOrNull { it.first.id == lineId }?.let {
+                c.repository.target(
+                    alternatives.swap(it.second).name,
+                ).mergeKey
+            }
+        if (to != null && to in staples) decisions.putIfAbsent(to, RowDecision(inStock = true))
         replaceLine(lineId, alternatives::swap)?.let(onKey)
     }
 
     /**
      * "Amount" on the sheet: the line's quantity and unit from [text] ("2 tbsp", "500 g",
-     * "3"), its name and note unchanged. False when [text] holds no amount.
+     * "3"), its name and note unchanged. A bare number is of what the field showed: "4" over "2 cloves" is 4 cloves
+     * ([QuantityInput.keptUnit]), and "2" over the one lemon that "2 tbsp lemon juice" takes is 2 lemons. False when
+     * [text] holds no amount.
      */
     fun setAmount(
         lineId: Long,
@@ -1299,15 +1326,21 @@ class ReviewViewModel(
     ): Boolean {
         val probe = c.ruleParser.parse("${text.trim()} item")
         if (probe.quantity == null) return false
+        val bare = text.none { it.isLetter() }
         act {
+            val shown = preview?.incoming?.lines?.firstOrNull { it.recipeLineId == lineId }?.parsed.takeIf { bare }
             replaceLine(lineId) { old ->
+                val asFruit = shown != null && c.repository.merger.juiceAsFruit(old, UnitLocale.UK) !== old
                 old.copy(
+                    name = if (asFruit) shown.name else old.name,
                     quantity = probe.quantity,
                     quantityMax = probe.quantityMax,
                     quantityText = text.trim(),
-                    unit = probe.unit,
+                    unit = if (bare) QuantityInput.keptUnit(shown?.unit) else probe.unit,
                     altQuantity = null,
                     altUnit = null,
+                    // "(250g)" was what the amount before came to.
+                    note = old.noteWithoutAmount,
                     // An amount the user typed settles any doubt about the amount (an unknown unit,
                     // a count times a count, a range, a number left in the name); a choice ("A or B") stays.
                     check = old.check && !aboutTheAmount(old.checkReason),

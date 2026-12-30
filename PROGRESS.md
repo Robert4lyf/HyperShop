@@ -1261,3 +1261,13 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
     oregano, basil and thyme" bought only oregano. rc-242 in the release C set is such a line; its baseline is re-recorded.
   - "juice ½ lemon", "5cm/2in piece ginger", "2 × 400g tins" and "Makes 12 (serves 6)" are read.
   - Check: `ReadAsWrittenTest`, `WholePageTest`, `EvalTest`s
+- [x] [hunt-11] The review, and editing a recipe.
+  - Leaving a review while Claude read, then Claude failing, lost every edit made on it. They stand now, and so do a name, a
+    book and a page typed while it reads. The book of a photo that couldn't be read goes with the lines pasted.
+  - A bare number typed as an amount is of what was counted: "4" over "2 garlic cloves" is 4 cloves (it was 4 bulbs), and "2"
+    over the lemon of "2 tbsp lemon juice" is 2 lemons (it was 2 bottles of juice). "3 cups" over "2 cups (250g)" isn't 250 g.
+  - Edit on the list's card put an older copy back over a recipe corrected in Recipes since; and it brought back what had
+    been swiped off the list, which now opens as At home.
+  - Search finds a renamed recipe by its new name. Choosing the side of "A or B" that is always at home starts it there.
+  - At larger text both sides of "A or B" can be read (one had no width left), and the summary no longer runs down the side.
+  - Check: `EditsKeptTest`, `ReviewLargeTextTest`

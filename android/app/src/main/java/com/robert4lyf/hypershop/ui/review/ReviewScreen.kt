@@ -118,8 +118,9 @@ data class ReviewEdits(
 /**
  * Step AD.4: the readings of one line as one row of chips, the one in use selected and the same way in every case: a
  * check mark and the selected colour, and TalkBack reads "Selected" or "Not selected" on each. Choosing the selected
- * one does nothing.
+ * one does nothing. The second goes below where the first leaves it no room (large text).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Readings(
     options: List<String>,
@@ -128,7 +129,7 @@ internal fun Readings(
     tag: (Int) -> String,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEachIndexed { i, label ->
             val selected = i == chosen
             FilterChip(
@@ -380,11 +381,11 @@ private fun Hero(
                 }
             }
         }
-        // Step AD.3: what it adds and the servings on one line, so the ingredients start higher.
-        Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Step AD.3: what it adds and the servings on one line, so the ingredients start higher. Two at large text.
+        FlowRow(Modifier.fillMaxWidth().padding(end = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 ui.summary,
-                Modifier.weight(1f).testTag("summary"),
+                Modifier.align(Alignment.CenterVertically).testTag("summary"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

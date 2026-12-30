@@ -1025,13 +1025,30 @@ class ListRepository(
     private suspend fun addedToLibrary(
         recipeId: Long,
         keepTime: Boolean = false,
+        /** The list's own copy this is an edit of. */
+        editOf: Long? = null,
     ) {
         if (keepTime) {
             prune(recipeId)
             return
         }
-        dao.markAdded(recipeId, clock())
+        dao.markAdded(recipeId, correctedSince(recipeId, editOf) ?: clock())
         prune(recipeId)
+    }
+
+    /**
+     * When [editOf] was saved, if the recipe has been corrected in Recipes since: an edit of the list's older copy
+     * ([recipeId]) is then of this shopping only, and stays behind the corrected one. Null otherwise.
+     */
+    private suspend fun correctedSince(
+        recipeId: Long,
+        editOf: Long?,
+    ): Long? {
+        val was = editOf?.let { dao.recipe(it) } ?: return null
+        val saved = dao.recipe(recipeId)?.libraryKey?.let { savedCopy(it, except = recipeId) }?.takeIf { it.id != was.id } ?: return null
+
+        suspend fun said(r: RecipeEntity) = listOf(r.title, r.book, r.page) to dao.lines(r.id).map { it.parsedJson }
+        return was.lastAddedAt?.takeIf { said(saved) != said(was) }
     }
 
     /** Older copies of [recipeId]'s entry that nothing on the list uses go, all but one. */
@@ -1126,14 +1143,20 @@ class ListRepository(
     /**
      * "Edit" on the Recipes tab: the recipe as it went on the list for [useId] —
      * the recipe, its lines in order, the indices of those marked in stock — and
-     * the use's servings. Null when the use or recipe is gone.
+     * the use's servings. A line swiped off the list since ("I have this already") is in stock too: saving the edit
+     * would put it back. Null when the use or recipe is gone.
      */
     suspend fun editSource(useId: Long): EditSource? =
         db.withTransaction {
-            val use = load().uses[useId] ?: return@withTransaction null
+            val l = load()
+            val use = l.uses[useId] ?: return@withTransaction null
             val recipe = use.recipeId?.let { dao.recipe(it) } ?: return@withTransaction null
             val rows = dao.lines(recipe.id)
-            val inStock = dao.decisions(useId).filter { it.status == LineStatus.IN_STOCK.name }.map { it.recipeLineId }.toSet()
+            val onList = l.contributionsOfUse(useId).filter { l.items[it.itemId]?.deletedAt == null }.mapNotNull { it.recipeLineId }.toSet()
+            val inStock =
+                dao.decisions(useId)
+                    .filter { it.status == LineStatus.IN_STOCK.name || it.status == LineStatus.ADDED.name && it.recipeLineId !in onList }
+                    .map { it.recipeLineId }.toSet()
             EditSource(
                 recipe,
                 rows.map { json.decodeFromString(ParsedIngredient.serializer(), it.parsedJson) },
@@ -1227,7 +1250,7 @@ class ListRepository(
                         return@withTransaction r
                     }
                     dao.putDecisions(preview.lineStatus.map { (line, s) -> LineDecisionEntity(r.useId, line, s.name) })
-                    preview.incoming.recipeId?.let { addedToLibrary(it) }
+                    preview.incoming.recipeId?.let { addedToLibrary(it, editOf = oldRecipe) }
                     planApplied(r.useId, preview, replacedMeals, plan && replacing == null)
                     // The edited recipe was stored afresh; the old one goes once nothing uses it.
                     if (oldRecipe != null && oldRecipe != preview.incoming.recipeId && dao.uses().none { it.recipeId == oldRecipe }) {

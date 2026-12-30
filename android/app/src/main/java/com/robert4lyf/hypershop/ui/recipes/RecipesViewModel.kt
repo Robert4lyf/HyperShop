@@ -197,9 +197,11 @@ class RecipesViewModel(
         val places: Map<String, RecipeFacts>,
     )
 
-    /** What the search index was built from: the library's recipes, and the catalogue (its synonyms are in it). */
+    /** What the search index was built from: the library's recipes as they are named, and the catalogue (its synonyms are in it). */
     private data class IndexKey(
         val recipeIds: List<Long>,
+        /** Title and book: a rename keeps the recipe's id. */
+        val names: List<Pair<String, String?>>,
         val catalogVersion: String,
     )
 
@@ -444,7 +446,7 @@ class RecipesViewModel(
     }
 
     private suspend fun indexFor(lib: List<LibraryRecipe>): List<RecipeSearch.Recipe> {
-        val key = IndexKey(lib.map { it.recipeId }, c.catalog.version)
+        val key = IndexKey(lib.map { it.recipeId }, lib.map { it.title to it.book }, c.catalog.version)
         index?.takeIf { it.first == key }?.let { return it.second }
         val lines = c.repository.ingredientsOf(key.recipeIds)
         val built =
