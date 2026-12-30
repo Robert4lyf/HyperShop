@@ -30,7 +30,7 @@ internal class NewRecipe(
         book: String,
         page: String,
     ): Long? {
-        val file = PhotoStore.save(c.context, uri)
+        val file = PhotoStore.save(c.context, uri, c.importJobs::photosHeld)
         // The camera's own copy (a photo of someone's cookbook) is not left in the cache.
         File(File(c.context.cacheDir, "camera"), "shot.jpg").delete()
         if (file == null) return null

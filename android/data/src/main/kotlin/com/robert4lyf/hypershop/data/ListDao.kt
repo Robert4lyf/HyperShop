@@ -135,6 +135,10 @@ interface ListDao {
     @Query("SELECT * FROM Recipe WHERE url = :url ORDER BY importedAt DESC")
     suspend fun recipesByUrl(url: String): List<RecipeEntity>
 
+    /** The addresses recipes came from, each once. */
+    @Query("SELECT DISTINCT url FROM Recipe WHERE url IS NOT NULL")
+    suspend fun recipeUrls(): List<String>
+
     @Query("DELETE FROM Recipe WHERE id = :id")
     suspend fun deleteRecipe(id: Long)
 

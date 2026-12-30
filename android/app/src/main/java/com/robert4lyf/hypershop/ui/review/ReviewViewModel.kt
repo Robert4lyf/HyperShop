@@ -293,6 +293,9 @@ class ReviewViewModel(
     /** The import as it failed, for the lines picked or pasted in its place. */
     private var failedFrom: ImportResult? = null
 
+    /** What the share said beside its link ([ImportInput.lines]), to pick from when the page gives nothing. */
+    private var shared: List<String> = emptyList()
+
     /** The use an edit replaces ([ImportResult.editsUse]). */
     private val replacing: Long? get() = result?.editsUse
 
@@ -440,38 +443,26 @@ class ReviewViewModel(
                 job = c.importJobs.get(jobId)
             }
         }
+        shared = job?.input?.lines.orEmpty()
         var r = job?.result
         if (r == null) {
             // No result: a fetch given up on for pasted lines ([pasteInstead]), opened again before any were.
             failedFrom = manualFrom(job?.input)
-            return fail(ImportError.NO_RECIPE, emptyList())
+            return fail(ImportError.NO_RECIPE, shared)
         }
         failedFrom = r
-        if (r.lines.isEmpty() && r.claudePending && !r.claudeTried && !c.reviewGate.visible.value) {
-            // A photo, or a page of nothing but text, has nothing to show until Claude reads it, and Claude waits for
-            // this screen to be in front: it can open a moment before it counts as in front, or have been left while
-            // the page loaded, and failed at once as "No ingredient list found".
-            _state.value = ReviewState.Loading(STAGE_CLAUDE)
-            c.reviewGate.visible.first { it }
-        }
         // Once per import: a failure or refusal in the worker isn't retried on open ("Retry with Claude" is).
-        var pending = r.claudePending && !r.claudeTried && c.reviewGate.visible.value
-        if (pending && r.lines.isEmpty()) {
-            // Nothing to show meanwhile (a photo): wait for Claude. Kept on the job, so reopening this review
-            // neither pays for Claude again nor retries a failure (claudeTried is set on those). Pending means
-            // the worker already found a line worth asking about: the gate is not asked twice.
-            _state.value = ReviewState.Loading(STAGE_CLAUDE)
-            r = parseWithClaude(r.copy(askClaude = true))
-            // Asked and answered: with lines now, it was asked, and paid for, a second time below.
-            pending = false
-        }
-        if (r.lines.isEmpty()) return failRead(r)
-        result = r
-        val url = r.url
-        if (r.preTick && url != null && c.repository.alreadyOnList(url)) {
+        val unread = r.lines.isEmpty() && r.claudePending && !r.claudeTried
+        // Asked before it is read: "Don't add" to a page Claude had just been paid to read wasted that.
+        if ((unread || r.lines.isNotEmpty()) && onListAlready(r)) {
+            result = r
             _state.value = ReviewState.AlreadyOnList(r.title ?: "This recipe")
             return
         }
+        if (unread) r = readFirst(r)
+        // Not [unread] too: with lines now, it was asked, and paid for, a second time below.
+        val pending = !unread && r.claudePending && !r.claudeTried && c.reviewGate.visible.value
+        if (r.lines.isEmpty()) return failRead(r)
         begin(r)
         // UX review 1: the rules' reading is on screen at once, with "Asking Claude…" and Stop in the hero; Claude's
         // is laid over when it lands (as "Ask Claude" does), and Stop keeps the import as read offline.
@@ -490,16 +481,38 @@ class ReviewViewModel(
         }
     }
 
+    private suspend fun onListAlready(r: ImportResult): Boolean {
+        val url = r.url ?: return false
+        return r.preTick && c.repository.alreadyOnList(url, r.pageUrl ?: url)
+    }
+
+    /**
+     * A photo, or a page of nothing but text, has nothing to show until Claude reads it, and Claude waits for this screen to
+     * be in front: it can open a moment before it counts as in front, or have been left while the page loaded, and failed at
+     * once as "No ingredient list found". Kept on the job, so reopening this review neither pays for Claude again nor
+     * retries a failure (claudeTried is set on those). Pending means the worker already found it worth asking about: the
+     * gate is not asked twice.
+     */
+    private suspend fun readFirst(r: ImportResult): ImportResult {
+        _state.value = ReviewState.Loading(STAGE_CLAUDE)
+        c.reviewGate.visible.first { it }
+        return parseWithClaude(r.copy(askClaude = true))
+    }
+
     /** "Add again" on [ReviewState.AlreadyOnList]. */
-    fun addAgain() =
-        act {
-            if (_state.value is ReviewState.AlreadyOnList) {
-                result?.let { r ->
-                    begin(r)
-                    if (r.claudePending && !r.claudeTried && c.reviewGate.visible.value) askClaude({ it.copy(askClaude = true) }) { true }
+    fun addAgain() {
+        readJob =
+            act {
+                if (_state.value !is ReviewState.AlreadyOnList) return@act
+                val r = result ?: return@act
+                if (r.lines.isEmpty()) {
+                    val read = readFirst(r)
+                    return@act if (read.lines.isEmpty()) failRead(read) else begin(read)
                 }
+                begin(r)
+                if (r.claudePending && !r.claudeTried && c.reviewGate.visible.value) askClaude({ it.copy(askClaude = true) }) { true }
             }
-        }
+    }
 
     private suspend fun begin(from: ImportResult) {
         corrections.clear()
@@ -633,7 +646,7 @@ class ReviewViewModel(
     private fun candidates(r: ImportResult): List<String> =
         r.rawLines.ifEmpty {
             r.pageText.orEmpty().lines().map { it.trim() }.filter { it.length in 2..500 }.distinct().take(300)
-        }
+        }.ifEmpty { shared }
 
     /** "Taking a while": stop waiting for the page (and the fetch itself) and paste the ingredients instead. */
     fun pasteInstead() {
@@ -642,8 +655,10 @@ class ReviewViewModel(
             if (_state.value !is ReviewState.Loading) return@act
             // The job is ready for the pasted lines; a fetch that still finishes finds it so and keeps out.
             c.importJobs.cancel(jobId)
-            failedFrom = manualFrom(c.importJobs.get(jobId)?.input)
-            fail(ImportError.NO_RECIPE, emptyList())
+            val input = c.importJobs.get(jobId)?.input
+            failedFrom = manualFrom(input)
+            shared = input?.lines.orEmpty()
+            fail(ImportError.NO_RECIPE, shared)
         }
     }
 
@@ -670,8 +685,7 @@ class ReviewViewModel(
                 .claudeParse(jobId, of = picked) { current ->
                     val allow = c.reviewGate.visible.value
                     c.importer
-                        .fromLines(picked, from?.title, allowClaude = allow, model = c.settings.model.first())
-                        .copy(url = from?.url?.takeIf { it.isNotEmpty() }, book = from?.book, page = from?.page)
+                        .fromLines(picked, from?.title, allowClaude = allow, model = c.settings.model.first(), from = from)
                         .also { if (it.lines.isNotEmpty() && current()) c.importJobs.finish(jobId, it) }
                 }.await()
         if (r.lines.isEmpty()) return fail(ImportError.NO_RECIPE, picked)

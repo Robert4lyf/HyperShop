@@ -123,6 +123,20 @@ fun ReviewRoute(
         // As the on-screen Cancel: an edit with changes asks first (review B.11).
         if ((state as? ReviewState.Ready)?.ui?.changed == true) confirmDiscard = true else vm.cancel()
     }
+    // A failure that has been seen is done with, by either way back. Left on the card it would be "1 recipe ready to review".
+    val leaveFailed = { s: ReviewState.Failed ->
+        if (s.error.transient) {
+            // A fetch that may work next time ("Try again" makes a new job).
+            container.applicationScope.launch { container.importJobs.done(jobId) }
+            onDone()
+        } else {
+            // A page with no recipe is discarded (with Undo).
+            vm.cancel()
+        }
+    }
+    val failed = state as? ReviewState.Failed
+    // Something Claude couldn't read stays on the card by Back: it may be the only copy.
+    BackHandler(enabled = failed != null && failed.reason == null && !failed.photo) { failed?.let(leaveFailed) }
     when (val s = state) {
         is ReviewState.Loading -> LoadingView(s, onCancel = vm::cancel, onPaste = vm::pasteInstead)
         is ReviewState.Ready ->
@@ -158,16 +172,7 @@ fun ReviewRoute(
                 s.error,
                 s.candidates,
                 onUse = vm::useLines,
-                onBack = {
-                    if (s.error.transient) {
-                        // A fetch that may work next time is done with ("Try again" makes a new job); it would sit unlisted otherwise.
-                        container.applicationScope.launch { container.importJobs.done(jobId) }
-                        onDone()
-                    } else {
-                        // A page with no recipe is discarded (with Undo).
-                        vm.cancel()
-                    }
-                },
+                onBack = { leaveFailed(s) },
                 message = failedText(s),
                 onRetry =
                     if (s.reason != null) {

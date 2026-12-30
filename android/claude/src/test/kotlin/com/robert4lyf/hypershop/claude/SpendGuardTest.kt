@@ -63,7 +63,11 @@ class SpendGuardTest {
             val g =
                 GuardedClaude(client, { SpendGuard(dailyCallCap = 0) }, history = { emptyList() }, today = { today })
             val r = g.parse(ClaudeInput.Lines(listOf("1 egg")), ClaudeModel.HAIKU) as ClaudeResult.Failed
-            assertEquals(ClaudeResult.Reason.CAP_REACHED, r.reason)
+            assertEquals(ClaudeResult.Reason.DAILY_CAP_REACHED, r.reason)
+            val broke =
+                GuardedClaude(client, { SpendGuard(monthlyCapUsd = 0.0) }, history = { emptyList() }, today = { today })
+            val m = broke.parse(ClaudeInput.Lines(listOf("1 egg")), ClaudeModel.HAIKU) as ClaudeResult.Failed
+            assertEquals(ClaudeResult.Reason.CAP_REACHED, m.reason)
         }
 
     @Test

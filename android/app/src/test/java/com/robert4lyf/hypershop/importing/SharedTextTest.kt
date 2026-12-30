@@ -68,4 +68,10 @@ class SharedTextTest {
         assertNull("a link wins", SharedText.lines("Pancakes\nhttps://example.com/pancakes"))
         assertNull(SharedText.lines(null))
     }
+
+    @Test
+    fun linesBesideALinkGoWithIt() {
+        assertEquals(listOf("2 eggs", "100g flour"), SharedText.parse("2 eggs\n100g flour https://a.example/x\n")!!.lines)
+        assertEquals(emptyList<String>(), SharedText.parse("Chicken Chow Mein | RecipeTin Eats\nhttps://a.example/x")!!.lines)
+    }
 }

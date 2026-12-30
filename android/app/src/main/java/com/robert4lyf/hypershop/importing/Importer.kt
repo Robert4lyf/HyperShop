@@ -105,12 +105,26 @@ class Importer(
         title: String?,
         allowClaude: Boolean,
         model: ClaudeModel,
-    ): ImportResult =
-        parse(
-            ImportResult(null, title, null, localeFor(null, lines), Method.MANUAL.name, rawLines = lines),
+        /** The import they stand in for, whose page could not be read: where it is says whose pints they are. */
+        from: ImportResult? = null,
+    ): ImportResult {
+        val url = from?.url?.takeIf { it.isNotEmpty() }
+        return parse(
+            ImportResult(
+                url,
+                title,
+                null,
+                localeFor(from?.pageUrl ?: url, lines),
+                Method.MANUAL.name,
+                rawLines = lines,
+                book = from?.book,
+                page = from?.page,
+                pageUrl = from?.pageUrl,
+            ),
             allowClaude,
             model,
         )
+    }
 
     /**
      * Parses [base]'s raw lines (or page text): the rule parser first; Claude when
@@ -226,6 +240,7 @@ class Importer(
                 "NO_KEY" -> "No Claude key"
                 "BAD_KEY" -> "Claude rejected the key"
                 "CAP_REACHED" -> "Monthly cap reached"
+                "DAILY_CAP_REACHED" -> "Daily limit reached"
                 "OFFLINE" -> "Offline"
                 "TIMEOUT" -> "Claude took too long"
                 "RATE_LIMITED", "OVERLOADED" -> "Claude is busy"
@@ -236,14 +251,16 @@ class Importer(
                 else -> if (note.startsWith("Claude declined")) "Claude declined this page" else note
             }
 
+        private val AMERICAN = setOf(QtyUnit.CUP, QtyUnit.STICK, QtyUnit.QUART)
         private val ML_IN_LINE = Regex("""(\d+(?:,\d{3})*(?:[.,]\d+)?)\s*(ml|l)\b""", RegexOption.IGNORE_CASE)
 
         /** "1,000": a comma before exactly three digits groups thousands (as the tokeniser reads it). */
         private val THOUSANDS = Regex("""\d{1,3}(?:,\d{3})+""")
 
         /**
-         * R2.2: metric when lines use g/ml; UK for UK sites; else US. A line that
-         * gives both, like "2 cups milk (500ml)", settles the cup size outright.
+         * R2.2: metric when lines use g/ml; UK for UK sites, and for lines from no site at all (a book, a letter, typed
+         * in) that say nothing American; else US. A line that gives both, like "2 cups milk (500ml)", settles the cup
+         * size outright.
          */
         fun localeFor(
             url: String?,
@@ -276,7 +293,8 @@ class Importer(
             }
             val metric =
                 sample.count { (_, p) -> p.unit.let { it == QtyUnit.G || it == QtyUnit.ML || it == QtyUnit.KG || it == QtyUnit.L } }
-            return if (metric * 3 >= maxOf(1, sample.size)) UnitLocale.METRIC else UnitLocale.US
+            if (metric * 3 >= maxOf(1, sample.size)) return UnitLocale.METRIC
+            return if (host.isEmpty() && sample.none { (_, p) -> p.unit in AMERICAN }) UnitLocale.UK else UnitLocale.US
         }
     }
 }

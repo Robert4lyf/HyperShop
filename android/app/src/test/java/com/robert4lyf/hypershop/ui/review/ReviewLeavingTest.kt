@@ -5,8 +5,10 @@ import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.data.ImportJobEntity
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.importing.ImportError
+import com.robert4lyf.hypershop.importing.ImportInput
 import com.robert4lyf.hypershop.importing.ImportResult
 import com.robert4lyf.hypershop.importing.JobState
+import com.robert4lyf.hypershop.importing.SharedText
 import com.robert4lyf.hypershop.testutil.TestContainer
 import com.robert4lyf.hypershop.testutil.await
 import com.robert4lyf.hypershop.testutil.awaitTrue
@@ -163,7 +165,6 @@ class ReviewLeavingTest {
     fun linesPastedForAPageThatCouldNotBeHadWaitOnTheReadyCard() {
         val c = TestContainer.create()
         val job = c.failedJob()
-        assertEquals(JobState.FAILED, runBlocking { c.importJobs.get(job) }?.state)
         val vm = ReviewViewModel(c, job)
         await(vm.state) { it is ReviewState.Failed }
         vm.useLines(listOf("225g self-raising flour", "75g butter"))
@@ -296,5 +297,38 @@ class ReviewLeavingTest {
         assertTrue(vm.setAmount(vm.sheet(row.key)!!.lines.single().id, "3"))
         val after = await(vm.state) { it is ReviewState.Ready && it.ui.aisles.flatMap { a -> a.second }.single().quantity == "3" }
         assertEquals(false, (after as ReviewState.Ready).ui.aisles.flatMap { it.second }.single().check)
+    }
+
+    /** Back while the page loads, and it can't be had: it went without a word. On the card it says why, and can be tried again. */
+    @Test
+    fun aShareLeftWhileItLoadedWaitsOnTheCardEvenIfItFailed() {
+        val c = TestContainer.create()
+        val job = c.failedJob()
+        assertEquals(listOf(job), runBlocking { c.importJobs.ready.first() }.map { it.id })
+        val failed = await(ReviewViewModel(c, job).state) { it is ReviewState.Failed } as ReviewState.Failed
+        assertEquals("You're offline.", failedText(failed))
+        // Nothing to try again or read: not a page, or no recipe at all.
+        for (e in listOf(ImportError.BLOCKED, ImportError.NOT_A_RECIPE)) {
+            val id =
+                runBlocking {
+                    c.importJobs.enqueueReady(
+                        ImportInput("https://example.com/y"),
+                        ImportResult(null, null, null, UnitLocale.UK, ""),
+                    )
+                }
+            runBlocking { c.importJobs.finish(id, ImportResult("https://example.com/y", null, null, UnitLocale.UK, "", error = e)) }
+            assertEquals(JobState.FAILED, runBlocking { c.importJobs.get(id) }?.state)
+        }
+    }
+
+    /** "Nan's lasagne / 500g beef mince / … / link": the link is what is read, but the words are not lost with it. */
+    @Test
+    fun whatAShareSaidBesideItsLinkIsOfferedWhenThePageGivesNothing() {
+        val c = TestContainer.create()
+        val input = SharedText.parse("Nan's lasagne\n500g beef mince\n1 onion\nhttps://example.com/login")!!
+        val job = runBlocking { c.importJobs.enqueueReady(input, ImportResult(input.url, null, null, UnitLocale.UK, "")) }
+        runBlocking { c.importJobs.finish(job, ImportResult(input.url, null, null, UnitLocale.UK, "", error = ImportError.HTTP)) }
+        val failed = await(ReviewViewModel(c, job).state) { it is ReviewState.Failed } as ReviewState.Failed
+        assertEquals(listOf("Nan's lasagne", "500g beef mince", "1 onion"), failed.candidates)
     }
 }

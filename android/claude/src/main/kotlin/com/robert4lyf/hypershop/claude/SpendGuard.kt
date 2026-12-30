@@ -117,7 +117,8 @@ class GuardedClaude(
                         reservedUsd += d.estimatedUsd
                         d.estimatedUsd
                     }
-                    else -> return ClaudeResult.Failed(ClaudeResult.Reason.CAP_REACHED)
+                    is SpendGuard.Decision.DailyCapReached -> return ClaudeResult.Failed(ClaudeResult.Reason.DAILY_CAP_REACHED)
+                    is SpendGuard.Decision.MonthlyCapReached -> return ClaudeResult.Failed(ClaudeResult.Reason.CAP_REACHED)
                 }
             }
         return try {

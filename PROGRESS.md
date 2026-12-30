@@ -1353,3 +1353,16 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
     places while arranging, and sink again on Done.
   - Check: `WatchSyncCoordinatorTest`, `ListViewModelTest`, `SyncVectorTest`, the sync model. The watch's screens are compiled in CI
     only.
+- [x] [hunt-17] The same hunt: bringing recipes in.
+  - A share left while its page loaded vanished if the page could not be had. It waits on the "ready to review" card, says why, and
+    can be tried again. A failure that has been seen is still done with by Back.
+  - A recipe shared as text with a link in it lost its text when the link gave nothing. The lines are offered to pick from.
+  - A photo of a recipe waiting for Claude was deleted after a week, with the card still offering it.
+  - Typed, pasted and photographed recipes are read with British pints unless they talk of cups, sticks or quarts, and lines pasted
+    for a page that couldn't be read with that page's.
+  - The same page with "#recipe" on its link, or by a short link, is asked about ("Already on your shopping list"); a page of nothing but
+    text is asked about before Claude is paid to read it.
+  - The daily limit on Claude calls said "Monthly cap reached".
+  - Ingredients given as one piece of HTML were one ingredient. A photo of your own may be over 50 megapixels. A page's photo with a
+    space in its address, or sent as `image/jpg`, is fetched.
+  - Check: `ReviewLeavingTest`, `AskedOnceTest`, `PhotoRetentionTest`, `LocaleForTest`, `ExtractorTest`, `RepositoryTest`.

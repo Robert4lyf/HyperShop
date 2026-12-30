@@ -8,7 +8,8 @@ import android.content.Intent
  * the fallback title. A plain `http://` link is tried as `https://` (the
  * fetcher only speaks https; nearly every recipe site answers on it). Other
  * schemes (file, content, intent) are ignored. Text with no link but several
- * lines is taken as the ingredients themselves ([lines]).
+ * lines is taken as the ingredients themselves ([lines]); lines beside a link go
+ * with it ([ImportInput.lines]), for when the page can't be read.
  */
 object SharedText {
     private val URL = Regex("""https?://[^\s<>"'`]+""", RegexOption.IGNORE_CASE)
@@ -41,7 +42,7 @@ object SharedText {
         }
         if (url.startsWith("http://", ignoreCase = true)) url = "https://" + url.substring("http://".length)
         val title = subject?.trim()?.takeIf { it.isNotEmpty() && !URL.matches(it) }
-        return ImportInput(stripTracking(url), title)
+        return ImportInput(stripTracking(url), title, several(withoutLinks = text.lines().map(::withoutLinks)).orEmpty())
     }
 
     /**
@@ -50,9 +51,11 @@ object SharedText {
      */
     fun lines(text: String?): List<String>? {
         if (text == null || URL.containsMatchIn(text)) return null
-        val lines = text.lines().map { it.trim().take(MAX_LINE) }.filter { it.isNotEmpty() }.take(MAX_LINES)
-        return lines.takeIf { it.size >= 2 }
+        return several(text.lines())
     }
+
+    private fun several(withoutLinks: List<String>): List<String>? =
+        withoutLinks.map { it.trim().take(MAX_LINE) }.filter { it.isNotEmpty() }.take(MAX_LINES).takeIf { it.size >= 2 }
 
     fun stripTracking(url: String): String {
         val hashAt = url.indexOf('#')

@@ -259,7 +259,7 @@ class SafeFetcher(
         private const val PAGE_ACCEPT = "text/html,application/ld+json;q=0.9,*/*;q=0.1"
         private val PAGE_TYPES = setOf("text/html", "application/ld+json")
         private const val IMAGE_ACCEPT = "image/webp,image/jpeg,image/png;q=0.9"
-        private val IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/webp")
+        private val IMAGE_TYPES = setOf("image/jpeg", "image/jpg", "image/png", "image/webp")
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Mobile Safari/537.36"
 

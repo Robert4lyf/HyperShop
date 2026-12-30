@@ -159,4 +159,14 @@ class ImporterTest {
             pages.shutdown()
         }
     }
+
+    /** The page could not be read, but where it is still says whose pints they are. */
+    @Test
+    fun linesPastedForAPageAreReadInItsMeasures() {
+        val c = TestContainer.create()
+        val failed = ImportResult("https://a.link/x", "Pie", null, UnitLocale.UK, "MANUAL", pageUrl = "https://www.pies.co.uk/x")
+        val lines = listOf("1 cup milk", "1 pint beef stock")
+        val r = runBlocking { c.importer.fromLines(lines, "Pie", allowClaude = false, model = ClaudeModel.HAIKU, from = failed) }
+        assertEquals(listOf(UnitLocale.UK, "https://a.link/x", "https://www.pies.co.uk/x"), listOf(r.locale, r.url, r.pageUrl))
+    }
 }

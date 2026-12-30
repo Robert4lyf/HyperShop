@@ -318,4 +318,33 @@ class AskedOnceTest {
         settle(300)
         assertEquals(0, claude.requestCount)
     }
+
+    /** A page of nothing but text that is on the list already: asked before Claude is paid to read it again. */
+    @Test
+    fun aPageAlreadyOnTheListIsAskedAboutBeforeItIsPaidFor() {
+        repeat(3) { claude.enqueue(MockResponse().setBody(cake)) }
+        repeat(3) { pages.enqueue(html(textPage)) }
+        val c = TestContainer.create(pages, claude, key = "sk-ant-test")
+        c.reviewGate.acquire()
+        val url = pages.url("/stew").toString()
+
+        fun open(u: String) = ReviewViewModel(c, runBlocking { c.importJobs.enqueue(ImportInput(u)) })
+        val first = open(url)
+        await(first.state) { it is ReviewState.Ready && !it.ui.busy }
+        first.confirm()
+        await(first.state) { it is ReviewState.Added }
+        // "#recipe" is a place on the same page.
+        val no = open("$url#recipe")
+        await(no.state) { it is ReviewState.AlreadyOnList }
+        no.cancel()
+        await(no.state) { it == ReviewState.Cancelled }
+        assertEquals(1, claude.requestCount)
+        val yes = open(url)
+        await(yes.state) { it is ReviewState.AlreadyOnList }
+        yes.addAgain()
+        yes.addAgain()
+        await(yes.state) { it is ReviewState.Ready && !it.ui.busy }
+        settle(500)
+        assertEquals(2, claude.requestCount)
+    }
 }

@@ -10,11 +10,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.File
 
 @Serializable
 data class ImportInput(
     val url: String,
     val subject: String? = null,
+    /** What else the share said, when it was more than a link: offered to pick from if the page gives nothing. */
+    val lines: List<String> = emptyList(),
 )
 
 data class Job(
@@ -100,11 +103,22 @@ class ImportJobs(
         dao.finishJob(id, stateFor(result).name, json.encodeToString(ImportResult.serializer(), result), result.error?.name)
     }
 
-    /** Failed: nothing to come back for. A photo Claude still has to read (offline, busy) is ready: it may be the only copy. */
+    /**
+     * Failed: nothing to come back for. A photo Claude still has to read (offline, busy) is ready: it may be the only copy.
+     * So is a page that could not be had, or had no recipe: the review may have been left while it loaded, and a share
+     * that then failed went without a word. Opened from the card it says why, and offers to try again or take the lines.
+     */
     private fun stateFor(result: ImportResult): JobState {
         val waits = result.lines.isNotEmpty() || result.pageText != null || (result.photo != null && result.claudePending)
-        return if (result.error != null && !waits) JobState.FAILED else JobState.READY
+        return if (result.error in FOR_GOOD && !waits) JobState.FAILED else JobState.READY
     }
+
+    /** The photos of recipes still to be read, by file name: [PhotoStore] keeps those however old they are. */
+    suspend fun photosHeld(): Set<String> =
+        listOf(JobState.READY, JobState.DISCARDING)
+            .flatMap { dao.observeJobs(it.name).first() }
+            .mapNotNull { j -> j.resultJson?.let(::read)?.photo?.let { File(it).name } }
+            .toSet()
 
     /**
      * The worker's result: kept only while the job is still its to finish. A fetch
@@ -207,6 +221,9 @@ class ImportJobs(
     )
 
     private companion object {
+        /** Trying again, or later, changes nothing. */
+        val FOR_GOOD = setOf(ImportError.BLOCKED, ImportError.NOT_A_RECIPE, ImportError.PHOTO_NEEDS_KEY)
+
         /** Android reads a row into a window of 2 MB; an import is at most a few hundred KB. */
         const val MAX_STORED_BYTES = 1_500_000
     }

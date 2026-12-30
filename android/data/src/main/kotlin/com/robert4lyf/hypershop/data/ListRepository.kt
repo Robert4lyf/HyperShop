@@ -550,10 +550,16 @@ class ListRepository(
             if (dao.recipe(id)?.lastAddedAt == null && dao.uses().none { it.recipeId == id }) dao.deleteRecipe(id)
         }
 
-    /** "Already on your list — add again?": a use of this page that [usesOnList] would show. */
-    suspend fun alreadyOnList(url: String): Boolean =
+    /**
+     * "Already on your list — add again?": a use of this page that [usesOnList] would show. [urls] are the ways it is known
+     * (as shared, and where a redirect ended): the part after "#" is a place on the page. Only asked, so wrong costs a tap;
+     * the library keeps what each was saved under.
+     */
+    suspend fun alreadyOnList(vararg urls: String): Boolean =
         db.withTransaction {
-            val recipes = dao.recipesByUrl(url).map { it.id }.toSet()
+            val pages = urls.map { it.substringBefore('#') }.toSet()
+            val known = dao.recipeUrls().filter { it.substringBefore('#') in pages }
+            val recipes = known.flatMap { dao.recipesByUrl(it) }.map { it.id }.toSet()
             if (recipes.isEmpty()) return@withTransaction false
             val l = load()
             val live = l.liveItems.map { it.id }.toSet()

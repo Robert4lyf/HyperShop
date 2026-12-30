@@ -386,7 +386,21 @@ object Extractor {
                 is JsonArray -> e.forEach { walk(it, d + 1) }
                 // One string holding every line: bounded like the array form, or a 512 KB
                 // block of "\n" could queue hundreds of thousands of pieces for cleaning.
-                is JsonPrimitive -> e.contentOrNull?.let { s -> flat += s.splitToSequence('\n').take(MAX_LINES - flat.size) }
+                is JsonPrimitive ->
+                    e.contentOrNull?.let { s ->
+                        // The same as a list in HTML. Only where it is all of them: in an array, "1 onion<br>(chopped)" is one.
+                        val html = if (d == 0) unescaped(s) else ""
+                        val lines =
+                            if (PARTS_LINES.containsMatchIn(
+                                    html,
+                                )
+                            ) {
+                                blocksOf(fragment(html), MAX_LINES).asSequence()
+                            } else {
+                                s.splitToSequence('\n')
+                            }
+                        flat += lines.take(MAX_LINES - flat.size)
+                    }
                 is JsonObject -> {
                     // A section ("For the sauce") holds its lines in itemListElement; its name is a
                     // "Header:" line (R8), as for WPRM and Tasty.
@@ -575,7 +589,8 @@ object Extractor {
         doc: Document,
         url: String,
     ): String? {
-        val t = url.trim()
+        // "lemon cake.jpg": browsers fetch it, and java.net.URI does not take it.
+        val t = url.trim().replace(" ", "%20")
         if (t.isEmpty() || t.length > MAX_IMAGE_URL) return null
         val abs =
             runCatching {
@@ -963,13 +978,20 @@ object Extractor {
             !s.endsWith(":") || s.length > MAX_HEADING || getOrNull(i + 1)?.let { !it.endsWith(":") || it.length > MAX_HEADING } == true
         }
 
+    /** HTML that was escaped once more on its way into the JSON. */
+    private fun unescaped(text: String) = if ('<' !in text && "&lt;" in text) Parser.unescapeEntities(text, false) else text
+
+    private fun fragment(html: String): Element = Jsoup.parseBodyFragment(html).body()
+
+    private val PARTS_LINES = Regex("""<(?:li|br|p|div|tr)\b""", RegexOption.IGNORE_CASE)
+
     /** One string may hold several steps: on lines, or as HTML. */
     private fun addSteps(
         text: String,
         out: MutableList<String>,
     ) {
-        val html = if ('<' !in text && "&lt;" in text) Parser.unescapeEntities(text, false) else text
-        val parts = if ('<' in html) blocksOf(Jsoup.parseBodyFragment(html).body()) else html.split('\n')
+        val html = unescaped(text)
+        val parts = if ('<' in html) blocksOf(fragment(html)) else html.split('\n')
         for (p in parts) {
             if (out.size >= MAX_STEPS) return
             cleanStep(p).takeIf { it.isNotEmpty() }?.let { out += it }

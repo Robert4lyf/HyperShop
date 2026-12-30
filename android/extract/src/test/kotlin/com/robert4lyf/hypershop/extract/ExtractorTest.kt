@@ -608,6 +608,10 @@ class ExtractorTest {
         // No recipe image: the page's share image.
         val og = "<meta property=\"og:image\" content=\"https://example.com/og.jpg\">"
         assertEquals("https://example.com/og.jpg", Extractor.extract(page("{\"@type\":\"Recipe\",$lines}", og), base).image)
+        assertEquals(
+            "https://example.com/img/lemon%20cake.jpg",
+            Extractor.extract(page("{\"@type\":\"Recipe\",$lines,\"image\":\"/img/lemon cake.jpg\"}"), base).image,
+        )
         // Never a script, a data: URL or a file.
         for (bad in listOf("javascript:alert(1)", "data:image/png;base64,AAAA", "file:///etc/passwd")) {
             assertNull(Extractor.extract(page("{\"@type\":\"Recipe\",$lines,\"image\":\"$bad\"}"), base).image, bad)
@@ -655,5 +659,18 @@ class ExtractorTest {
             """{"r":{"ingredients":[{"type":"ingredient","amount":"2","unit":"","name":"tomatoes",""" +
                 """"converted":{"2":{"amount":"lots","unit":"g"}}}]}};"""
         assertEquals("2 tomatoes, diced", Extractor.extract(wprmPage(odd)).recipes.single().lines[0])
+    }
+
+    /** All of them in one string of HTML is a list; a break inside a line of an array is not two lines. */
+    @Test
+    fun ingredientsGivenAsHtmlAreALineEach() {
+        fun of(json: String) = ld("{\"@type\":\"Recipe\",\"name\":\"X\",\"recipeIngredient\":$json}").recipes.single().lines
+        val want = listOf("200g plain flour", "2 eggs", "1 lemon")
+        assertEquals(want, of("\"<ul><li>200g plain flour</li><li>2 eggs</li><li>1 lemon</li></ul>\""))
+        assertEquals(want, of("\"<p>200g plain flour</p><p>2 eggs</p><p>1 lemon</p>\""))
+        assertEquals(want, of("\"200g plain flour<br>2 eggs<br/>\\n1 lemon\""))
+        assertEquals(want, of("\"&lt;li&gt;200g plain flour&lt;/li&gt;&lt;li&gt;2 eggs&lt;/li&gt;&lt;li&gt;1 lemon&lt;/li&gt;\""))
+        assertEquals(want, of("\"200g plain flour\\n2 <b>eggs</b>\\n1 lemon\""))
+        assertEquals(listOf("1 onion (finely chopped)", "2 eggs"), of("[\"1 onion<br>(finely chopped)\",\"2 eggs\"]"))
     }
 }
