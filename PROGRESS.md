@@ -1544,3 +1544,18 @@ Stage 4 (later: portions eaten, Health Connect, BangGym, the watch). Design and 
   - Two densities are not CoFID's: liquid oils (0.92) and whole and skimmed milk (1.03), from the FAO/INFOODS density
     database, whose licence is not an open one. For the owner to decide: KNOWN_ISSUES 71.
   - Check: `NutritionReferenceTest` (`:core`), `tools/nutrition/build_reference.py --check` (in `verify.sh`).
+- [x] [4A-2] The calculator: one saved recipe as written and what was said about it in, an estimate out. Pure Kotlin in
+  `:core`, exact fractions, nothing rounded until shown.
+  - A line is read for its food and its state (raw, cooked, dried, tinned and drained), and for an amount the recipe
+    itself gives: a weight, its own metric figure once, a volume by a measured density of that food, a tin whose size
+    is on the line. So many of something is not weighed. A range is counted half way. What can't be read is a gap, and
+    the total says "at least".
+  - Left out and said so, not gaps: optional, "to serve" with no amount, seasonings not given by weight, a pinch, salt
+    and water.
+  - Corrections (food, weight eaten, not eaten, a pack's label per 100 g or per portion, portions made) are known by
+    what the line says, which of the lines saying it, and how many there were: they follow a copy that says the same,
+    and not a line that changed.
+  - It has no input the shopping list could reach it by, and does not read the catalogue.
+  - On fifteen real recipes, unaided: 36 lines counted, 63 left out, 87 asked, none complete. Counts are most of what
+    is asked (KNOWN_ISSUES 72): `docs/reports/stage-4a-coverage.md`.
+  - Check: `NutritionCalculatorTest`, `NutritionCoverageTest` (`:core`).
