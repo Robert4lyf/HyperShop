@@ -1526,3 +1526,21 @@ list lost. Each was run as a failing test before it was fixed, or left with its 
   - Left as they are: KNOWN_ISSUES 70.
   - Check: `ExtractorTest`, `SafeFetcherTest` (`:extract`), `TokeniserTest` (`:core`), `LineIdentityTest`, `ImportJobsTest`,
     `SharedTextTest`, `OversizeImportTest`, `ReviewLeavingTest` (`:app`).
+
+## Stage 4A: recipe nutrition, the foundation (`claude/trusting-archimedes-tt94gv`, from 719a535)
+
+Asked for by the owner: an honest estimate of what is in a portion of a saved recipe, as the first reviewable slice of
+Stage 4 (later: portions eaten, Health Connect, BangGym, the watch). Design and the seams for 4B to 4D:
+`docs/design/nutrition.md`. What was run and what was not: `docs/reports/stage-4a.md`. Not started: 4B, 4C, 4D.
+
+- [x] [4A-1] A food table from CoFID 2021, apart from the shopping catalogue: 199 foods by code and name, 400 names for
+  them, each figure the workbook's own cell.
+  - `nutrition/foods.csv`, `names.csv`, `densities.csv` are curated; `tools/nutrition/build_reference.py` writes
+    `reference.tsv` from the published workbook (SHA-256 pinned) and refuses a code whose food name is not the one
+    given. `verify_reference.py` reads the workbook a second way (its XML) and compares all 1,592 figures:
+    `docs/reports/stage-4a-reference.md`. Sources, licence (OGL v3.0) and the judgements made: `nutrition/SOURCES.md`.
+  - "Tr", "N" and an empty cell are kept as they are and are never a zero. The workbook gives one code (13-669) to two
+    foods, so a row is its code and its name.
+  - Two densities are not CoFID's: liquid oils (0.92) and whole and skimmed milk (1.03), from the FAO/INFOODS density
+    database, whose licence is not an open one. For the owner to decide: KNOWN_ISSUES 71.
+  - Check: `NutritionReferenceTest` (`:core`), `tools/nutrition/build_reference.py --check` (in `verify.sh`).
