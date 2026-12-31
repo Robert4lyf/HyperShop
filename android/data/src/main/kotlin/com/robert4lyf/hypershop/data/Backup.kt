@@ -7,6 +7,7 @@ import com.robert4lyf.hypershop.core.model.AisleCode
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.Rational
+import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -388,6 +389,8 @@ object BackupValidator {
                 "recipe note: method too long",
             )
             check((n.photo?.length ?: 0) <= MAX_TEXT && (n.photoUrl?.length ?: 0) <= ListRepository.MAX_URL, "recipe note: photo too long")
+            // What the app would have written, or nothing: one it can't read is a file made by hand.
+            check(n.nutrition == null || NutritionEdits.decode(n.nutrition) != null, "recipe note: unreadable nutrition corrections")
             // A file name, never a path: a restore must not point the app at a file outside its photo folder.
             check(n.photo == null || PHOTO_NAME.matches(n.photo), "recipe note: bad photo name")
         }

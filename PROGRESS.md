@@ -1559,3 +1559,8 @@ Stage 4 (later: portions eaten, Health Connect, BangGym, the watch). Design and 
   - On fifteen real recipes, unaided: 36 lines counted, 63 left out, 87 asked, none complete. Counts are most of what
     is asked (KNOWN_ISSUES 72): `docs/reports/stage-4a-coverage.md`.
   - Check: `NutritionCalculatorTest`, `NutritionCoverageTest` (`:core`).
+- [x] [4A-3] What you said is kept with the recipe's library entry: `RecipeNote.nutrition` (schema v21), corrections
+  only. It goes through "Add to list", Edit, a delete and its Undo, and a backup; a backup with one that can't be read is
+  refused; an older backup restores with nothing said.
+  - Check: `NutritionStoreTest` (`:data`), which also takes a recipe through a whole shop (staples at home, servings
+    doubled, ticks, a finished trip, on the list twice, off again) with its estimate the same at every step.

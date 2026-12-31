@@ -33,6 +33,7 @@ import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
+import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
 import com.robert4lyf.hypershop.core.parse.Normaliser
 import com.robert4lyf.hypershop.core.plan.Week
 import com.robert4lyf.hypershop.core.sync.OpResult
@@ -62,6 +63,16 @@ data class LibraryRecipe(
     val page: String? = null,
     /** What the recipe is written for, when it says. */
     val servings: Int? = null,
+)
+
+/** A saved recipe as its nutrition is worked out from it ([ListRepository.nutritionSource]). */
+data class NutritionSource(
+    val recipeId: Long,
+    val lines: List<ParsedIngredient>,
+    val locale: UnitLocale,
+    /** What the recipe says it serves, or null. */
+    val servings: Int?,
+    val edits: NutritionEdits,
 )
 
 /** A named group of saved recipes: what fills it ([ingredients]: "chicken, tofu"), and what was put in or kept out by hand. */
@@ -791,6 +802,39 @@ class ListRepository(
         val text = steps.map { it.trim().take(MAX_STEP) }.filter { it.isNotEmpty() }.take(MAX_STEPS).joinToString("\n")
         if (text.isNotEmpty()) changeNote(key) { it.copy(method = text) }
     }
+
+    // ---- nutrition ------------------------------------------------------------------------
+
+    /**
+     * What a saved recipe's nutrition is worked out from: its latest copy as it is written (the lines as parsed, the
+     * locale they were read in, what it says it serves) and what you said about it. Nothing of the list: not what was
+     * at home or bought, not how many it is on the list for. Null when the recipe isn't saved.
+     */
+    suspend fun nutritionSource(key: String): NutritionSource? =
+        db.withTransaction {
+            val recipe = savedCopy(key) ?: return@withTransaction null
+            val lines = dao.lines(recipe.id).map { json.decodeFromString(ParsedIngredient.serializer(), it.parsedJson) }
+            // Kept by an older or a damaged row: read as nothing said, never as a reason not to open the recipe.
+            val edits = NutritionEdits.decode(dao.recipeNote(key)?.nutrition) ?: NutritionEdits.NONE
+            NutritionSource(recipe.id, lines, UnitLocale.valueOf(recipe.unitLocale), recipe.servingsOriginal, edits)
+        }
+
+    /**
+     * What you said about a saved recipe's nutrition, in place of what was kept; nothing said clears it. It is the
+     * library entry's, like its stars: the recipe's lines and everything on the list are left exactly as they were, and
+     * no rev moves. False, and nothing written, when it says something impossible or the recipe isn't saved.
+     */
+    suspend fun setNutritionEdits(
+        key: String,
+        edits: NutritionEdits,
+    ): Boolean =
+        db.withTransaction {
+            if (edits.problem() != null || savedCopy(key) == null) return@withTransaction false
+            val text = edits.takeUnless { it.isEmpty }?.encode()
+            if (text != null && text.length > NutritionEdits.MAX_JSON) return@withTransaction false
+            changeNote(key) { it.copy(nutrition = text) }
+            true
+        }
 
     // ---- ready to cook --------------------------------------------------------------------
 

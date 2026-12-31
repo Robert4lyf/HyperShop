@@ -443,6 +443,12 @@ data class RecipeNoteEntity(
      * left to buy ([ListRepository.finish]) or by hand; "Mark as cooked" clears it, and nothing else but Undo does.
      */
     val readySince: Long? = null,
+    /**
+     * What you said about its nutrition (v21): which food a line is, what it weighs, what to leave out, how many portions
+     * it makes, as [com.robert4lyf.hypershop.core.nutrition.NutritionEdits] JSON. Corrections only: no result is kept, and
+     * neither the recipe nor the list is changed by them.
+     */
+    val nutrition: String? = null,
 )
 
 /**
