@@ -1564,3 +1564,10 @@ Stage 4 (later: portions eaten, Health Connect, BangGym, the watch). Design and 
   refused; an older backup restores with nothing said.
   - Check: `NutritionStoreTest` (`:data`), which also takes a recipe through a whole shop (staples at home, servings
     doubled, ticks, a finished trip, on the list twice, off again) with its estimate the same at every step.
+- [x] [4A-4] A saved recipe's page has a small card: "About 477 kcal · 37 g protein" per portion, "At least" while
+  something isn't counted, "Not worked out yet" and never 0; fat, carbohydrate and fibre behind "Details"; "Review N
+  ingredients" only while there are any. The review lists every line and what was made of it; a line is corrected in
+  place. Nothing in Shopping, the widget or the watch changes; no permission, notification or log is added.
+  - Check: `NutritionCardTest` (also at 320 dp wide with text at 200%), `NutritionJourneyTest` through the app's own
+    shell (`:app`). Screenshots: `docs/screenshots/nutrition-*.png`, `recipe-nutrition-*.png`.
+  - Not run on a phone: KNOWN_ISSUES 73.
