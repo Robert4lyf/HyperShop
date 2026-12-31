@@ -71,8 +71,11 @@ data class NutritionActions(
     val onPortions: (String?) -> Unit = {},
     /** Foods in the table for what was typed. */
     val search: (String) -> List<Food> = { emptyList() },
-    /** "These are fine to leave out", once for every line the app left out of this recipe; false takes it back. */
-    val onOmitted: (Boolean) -> Unit = {},
+    /**
+     * "These are fine to leave out": the list that was on the screen when it was tapped, by what it is known by
+     * ([RecipeNutrition.omittedToken]), so that a list which changed underneath is not agreed to unseen. Null takes it back.
+     */
+    val onOmitted: (String?) -> Unit = {},
 )
 
 /**
@@ -193,12 +196,13 @@ private fun NutritionReview(
                         modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-portions"),
                     ) { Text("Portions made") }
                 }
-                LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.testTag("nutrition-review-list")) {
                     val leftOut = n.notCounted.filter { !(it.outcome as Outcome.NotCounted).why.settled }
                     section("To review", n.toReview) { editing = it }
                     section("Counted", n.counted) { editing = it }
                     // Left out by the app, listed, and agreed to once for all of them: never one by one, never unseen.
-                    section("Left out", leftOut, under = { OmittedAgreement(n.omittedConfirmed, actions.onOmitted) }) { editing = it }
+                    // The agreement comes after the lines it is an agreement to.
+                    section("Left out", leftOut, after = { OmittedAgreement(n, actions.onOmitted) }) { editing = it }
                     section("Not eaten, or nothing in it", n.notCounted - leftOut.toSet()) { editing = it }
                 }
             }
@@ -206,38 +210,40 @@ private fun NutritionReview(
     }
 }
 
-/** One tap for every line the app left out: "These are fine to leave out", and its Undo. */
+/** One tap for every line the app left out, under those lines: "These are fine to leave out", and its Undo. */
 @Composable
 private fun OmittedAgreement(
-    agreed: Boolean,
-    onOmitted: (Boolean) -> Unit,
+    n: RecipeNutrition,
+    onOmitted: (String?) -> Unit,
 ) {
-    if (agreed) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    if (n.omittedConfirmed) {
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("You agreed to leave these out", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = { onOmitted(false) }, modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-omitted-undo")) {
+            TextButton(onClick = { onOmitted(null) }, modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-omitted-undo")) {
                 Text("Undo")
             }
         }
     } else {
-        FilledTonalButton(onClick = { onOmitted(true) }, modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-omitted-ok")) {
-            Text("These are fine to leave out")
-        }
+        FilledTonalButton(
+            onClick = { onOmitted(n.omittedToken) },
+            modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp).testTag("nutrition-omitted-ok"),
+        ) { Text("These are fine to leave out") }
     }
 }
 
 private fun LazyListScope.section(
     heading: String,
     lines: List<LineNutrition>,
-    under: (@Composable () -> Unit)? = null,
+    after: (@Composable () -> Unit)? = null,
     onOpen: (Int) -> Unit,
 ) {
     if (lines.isEmpty()) return
     item(key = "h-$heading") {
-        Column(Modifier.padding(top = 16.dp, bottom = 4.dp)) {
-            Text("$heading (${lines.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-            under?.invoke()
-        }
+        Text(
+            "$heading (${lines.size})",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() },
+        )
     }
     items(lines, key = { "l-${it.index}" }) { l ->
         Column(
@@ -258,6 +264,7 @@ private fun LazyListScope.section(
         }
         HorizontalDivider()
     }
+    after?.let { item(key = "after-$heading") { it() } }
 }
 
 /** A weight, a figure from a label: digits and one point, as [Exact.parseDecimal] reads them. A comma typed for the point is one. */

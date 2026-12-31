@@ -10,7 +10,7 @@ This note is the design of Stage 4A, which is built, and the seams it leaves for
 
 | Part | Where |
 |---|---|
-| The food table: 211 CoFID 2021 foods, 425 names for them, 102 USDA portion weights, provenance | `nutrition/`, `tools/nutrition/`, `nutrition/SOURCES.md` |
+| The food table: 211 CoFID 2021 foods, 428 names for them, 102 USDA portion weights, provenance | `nutrition/`, `tools/nutrition/`, `nutrition/SOURCES.md` |
 | The calculator: pure Kotlin, exact arithmetic, no Android | `android/core/.../core/nutrition/` |
 | What you said about a recipe, kept | `RecipeNote.nutrition` (schema v21), `ListRepository.nutritionSource` / `setNutritionEdits` |
 | The card and the review | `android/app/.../ui/recipes/Nutrition.kt`, `NutritionText.kt` |
@@ -69,8 +69,10 @@ peeled" is 500 g of potato.
   (salt, water, bicarbonate of soda).
 - *Left out by the app, and not settled*: optional; "to serve" with no amount; a seasoning (herbs, spices, garlic,
   ginger, chilli, mustard, raising agents) with nothing to say what it weighs; a pinch or a dash. Listed under "Left
-  out", and the estimate is "so far", not complete, until you agree to them: once, for all of them, for the recipe as
-  it is ("These are fine to leave out"). A seasoning that *is* weighed is counted like anything else.
+  out", and the estimate is "so far", not complete, until you agree to them: once, for all of them, under the list
+  ("These are fine to leave out"). A seasoning the recipe *weighs* is never here: it goes on like any other line, so
+  "10g paprika or cayenne" and "10g mustard" are asked, and what is counted carries its caveats. A doubt about a
+  seasoning with no weight is not worth a question, and it is left out and listed.
 - *Unresolved*, a gap (`Gap`): unknown food, which food, no amount, needs a weight, needs the weight without its
   waste, one of two, or a line the reader flagged. ("Juice of 1 lemon" is flagged for the shopping list's sake; read as
   juice, it is not a doubt here.)
@@ -115,7 +117,10 @@ For nutrition only. A correction changes no recipe line, no list row and no rev.
   slips: a number, not negative, at most 900 kcal and 100 g in 100 g, and energy that fits the protein, fat and
   carbohydrate (`LabelEdit.problem`).
 - Portions made.
-- "These are fine to leave out": the lines the app left out, agreed to once (`NutritionEdits.omitted`).
+- "These are fine to leave out": the lines the app left out, agreed to once (`NutritionEdits.agreed`). What is kept is
+  `RecipeIdentity.omittedHash`: a hash of the recipe, the food table's version, and every line left out with the reason
+  it was (`LineKey` and `Skip`). The calculator works out the same hash from what it leaves out now
+  (`RecipeNutrition.omittedToken`) and the agreement stands only while the two are equal.
 
 They are kept as JSON in `RecipeNote.nutrition`, with the library entry, so they go wherever its stars go: through
 Edit and Add again, into a backup, out with the note when the recipe is gone for good, back with its Undo.
@@ -128,8 +133,13 @@ there were (`LineKey`). So:
 - A line whose amount, name, state or note changed has another hash. Its correction is not used. It is kept, unused,
   so that putting the line back finds it again.
 - Of two identical lines, with one removed, neither keeps a correction: nobody can say which is left.
-- Portions made, and the agreement to what was left out, are tied to a hash of all the lines. Any change to the recipe
-  and the portions fall back to what it says, and what is left out is to be agreed again.
+- Portions made are tied to a hash of all the lines. Any change to the recipe and the portions fall back to what it
+  says.
+- The agreement to what was left out is to that list and no other. One more line left out (a "not eaten" or a "count it"
+  taken back), one fewer, another reason, an edited recipe, a new food table: the whole list is shown to be agreed
+  again, and no line is ever settled by an agreement it was not in. The stale agreement is kept, unused, and stands
+  again if the list comes back to exactly what it was. The screen sends the list it was showing; if that is not the
+  list now, nothing is kept and it says "What is left out has changed. Look again."
 - A correction naming a food a later table no longer has makes the line a question again.
 
 Nothing derived is stored, so a new food table changes the estimate without a migration.

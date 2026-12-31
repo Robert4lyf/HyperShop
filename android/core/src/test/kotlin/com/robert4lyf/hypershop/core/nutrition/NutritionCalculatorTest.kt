@@ -6,6 +6,7 @@ import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.parse.RuleParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -499,7 +500,7 @@ class NutritionCalculatorTest {
         assertEquals(Coverage.SO_FAR, n.coverage(Nutrient.ENERGY))
         assertFalse(n.complete(Nutrient.ENERGY))
         // One confirmation for all of them, said of this recipe as it is.
-        val ok = NutritionEdits(omitted = n.recipe)
+        val ok = NutritionEdits(agreed = n.omittedToken)
         val confirmed = estimate(recipe, edits = ok)
         assertTrue(confirmed.omittedConfirmed)
         assertEquals(emptyList<LineNutrition>(), confirmed.omitted)
@@ -512,7 +513,7 @@ class NutritionCalculatorTest {
         assertEquals(Coverage.SO_FAR, changed.coverage(Nutrient.ENERGY))
         // A gap is a gap whatever was confirmed.
         val gap = recipe + lines("2 chicken breasts")
-        assertEquals(Coverage.PARTIAL, estimate(gap, edits = NutritionEdits(omitted = estimate(gap).recipe)).coverage(Nutrient.ENERGY))
+        assertEquals(Coverage.PARTIAL, estimate(gap, edits = NutritionEdits(agreed = estimate(gap).omittedToken)).coverage(Nutrient.ENERGY))
         // "Count it": the optional parmesan, 50 g x 4.15.
         val counted = estimate(recipe, edits = NutritionEdits(lines = listOf(edit(n, 5) { it.copy(include = true) })))
         assertEquals(x("630.85"), counted.batch[Nutrient.ENERGY].amount)
@@ -831,7 +832,7 @@ class NutritionCalculatorTest {
                         edit(asked, 3) { it.copy(grams = "400", label = LabelEdit(LabelBasis.PER_100G, "21", "1.2", "0.1", "3.9", "0.9")) },
                     ),
                 portions = PortionsEdit(asked.recipe, "5"),
-                omitted = asked.recipe,
+                agreed = asked.recipe,
             )
         assertEquals(edits, NutritionEdits.decode(edits.encode()))
         assertEquals(estimate(chickenAndRice, edits = edits), estimate(chickenAndRice, edits = NutritionEdits.decode(edits.encode())!!))
@@ -852,7 +853,7 @@ class NutritionCalculatorTest {
         // A key a later version adds is not a reason to lose the rest.
         assertEquals(NutritionEdits.NONE, NutritionEdits.decode("""{"v":1,"somethingNew":true}"""))
         // An empty correction is no correction.
-        val bare = edits.copy(portions = null, omitted = null).without(asked.lines[0].key).without(asked.lines[2].key)
+        val bare = edits.copy(portions = null, agreed = null).without(asked.lines[0].key).without(asked.lines[2].key)
         assertEquals(NutritionEdits.NONE, bare.with(edit(asked, 3) { it }))
     }
 
@@ -871,5 +872,117 @@ class NutritionCalculatorTest {
         assertFalse(RecipeIdentity.lineHash(a[1], UnitLocale.METRIC) == RecipeIdentity.lineHash(changed[1], UnitLocale.METRIC))
         assertFalse(RecipeIdentity.recipeHash(a, UnitLocale.METRIC) == RecipeIdentity.recipeHash(changed, UnitLocale.METRIC))
         assertFalse(RecipeIdentity.recipeHash(a, UnitLocale.METRIC) == RecipeIdentity.recipeHash(a, UnitLocale.US))
+    }
+
+    @Test
+    fun anAgreementToWhatIsLeftOutIsToThatExactListAndNoOther() {
+        val recipe = lines("100g cheddar", "1 tsp ground cumin", "50g parmesan, grated (optional)", "2 potatoes")
+        val n = estimate(recipe)
+        assertEquals(listOf(1, 2), n.omitted.map { it.index })
+        // The parmesan is not eaten (you said so): settled, and only the cumin is left out by the app.
+        val notEaten = edit(n, 2) { it.copy(excluded = true) }
+        val one = estimate(recipe, edits = NutritionEdits(lines = listOf(notEaten)))
+        assertEquals(listOf(1), one.omitted.map { it.index })
+        assertNotEquals(n.omittedToken, one.omittedToken)
+        // Agreed, to that list of one.
+        val agreed = NutritionEdits(lines = listOf(notEaten), agreed = one.omittedToken)
+        val settled = estimate(recipe, edits = agreed)
+        assertTrue(settled.omittedConfirmed)
+        assertEquals(emptyList<LineNutrition>(), settled.omitted)
+        // It holds through a correction that changes nothing about what is left out: the potatoes weighed.
+        val weighed = estimate(recipe, edits = agreed.with(edit(n, 3) { it.copy(grams = "300") }))
+        assertTrue(weighed.omittedConfirmed)
+        assertEquals(Coverage.COMPLETE, weighed.coverage(Nutrient.ENERGY))
+        // "Not eaten" taken back: the parmesan is left out by the app now, and nobody agreed to that. The list is
+        // asked again, the cumin with it; the old agreement stays kept and unused.
+        val reset = estimate(recipe, edits = agreed.without(n.lines[2].key))
+        assertFalse(reset.omittedConfirmed)
+        assertEquals(listOf(1, 2), reset.omitted.map { it.index })
+        assertEquals(n.omittedToken, reset.omittedToken)
+        assertEquals(Coverage.PARTIAL, reset.coverage(Nutrient.ENERGY))
+        // And the other way: both agreed to, then the parmesan counted after all. One fewer is another list too.
+        val both = NutritionEdits(agreed = n.omittedToken)
+        assertTrue(estimate(recipe, edits = both).omittedConfirmed)
+        assertFalse(estimate(recipe, edits = both.with(edit(n, 2) { it.copy(include = true) })).omittedConfirmed)
+        // The recipe edited: the cumin line is the same line, in another recipe.
+        val edited = lines("150g cheddar", "1 tsp ground cumin", "50g parmesan, grated (optional)", "2 potatoes")
+        assertFalse(estimate(edited, edits = both).omittedConfirmed)
+        // A new food table: it may read a line another way, so what it leaves out is shown again.
+        val text = NutritionReferenceLoader::class.java.getResourceAsStream("/nutrition/reference.tsv")!!.bufferedReader().readText()
+        val next = NutritionReference.parse(text.replace(Regex("#version\\t\\S+"), "#version\tcofid2021-next"))
+        val later = NutritionCalculator(next).estimate(recipe, UnitLocale.METRIC, 4, both)
+        assertEquals("cofid2021-next", later.referenceVersion)
+        assertEquals(listOf(1, 2), later.omitted.map { it.index })
+        assertFalse(later.omittedConfirmed)
+        assertNotEquals(n.omittedToken, later.omittedToken)
+        // Nothing left out: nothing to agree to, and an agreement kept from before is not one.
+        val none = estimate(lines("100g cheddar"), edits = both)
+        assertNull(none.omittedToken)
+        assertFalse(none.omittedConfirmed)
+    }
+
+    @Test
+    fun whatAnAgreementIsKnownByChangesWithTheLinesTheirReasonsTheRecipeAndTheTable() {
+        val a = LineKey("0123456789abcdef0123456789abcdef", 0, 1)
+        val b = LineKey("fedcba9876543210fedcba9876543210", 0, 1)
+        val recipe = "00112233445566778899aabbccddeeff"
+        val base = RecipeIdentity.omittedHash(recipe, "v1", listOf(a to "SEASONING", b to "OPTIONAL"))
+        assertEquals(32, base.length)
+        // The order they are listed in is not what was agreed to.
+        assertEquals(base, RecipeIdentity.omittedHash(recipe, "v1", listOf(b to "OPTIONAL", a to "SEASONING")))
+        val others =
+            listOf(
+                RecipeIdentity.omittedHash(recipe, "v1", listOf(a to "SEASONING")),
+                RecipeIdentity.omittedHash(recipe, "v1", listOf(a to "SEASONING", b to "TO_SERVE")),
+                RecipeIdentity.omittedHash(recipe, "v1", listOf(a to "SEASONING", b.copy(nth = 1, of = 2) to "OPTIONAL")),
+                RecipeIdentity.omittedHash(recipe, "v2", listOf(a to "SEASONING", b to "OPTIONAL")),
+                RecipeIdentity.omittedHash(recipe.reversed(), "v1", listOf(a to "SEASONING", b to "OPTIONAL")),
+            )
+        assertEquals(5, (others + base).toSet().size - 1)
+        // Kept as text: only something that could be one is kept at all.
+        assertNull(NutritionEdits(agreed = base).problem())
+        for (bad in listOf("", "yes", recipe.uppercase(), "$recipe ", "../../x")) {
+            assertEquals("An agreement to no list", NutritionEdits(agreed = bad).problem(), bad)
+        }
+        // What an earlier draft kept under another name is not an agreement, and is no reason to lose the rest.
+        val old = NutritionEdits.decode("""{"v":1,"omitted":"$recipe","portions":{"recipe":"$recipe","portions":"5"}}""")!!
+        assertNull(old.agreed)
+        assertEquals("5", old.portions?.portions)
+    }
+
+    @Test
+    fun aSeasoningTheRecipeWeighsIsAskedAboutLikeAnyOtherLine() {
+        // Weighed, and one of two: a question, not paprika counted on the quiet.
+        val either = one("10g paprika or cayenne pepper") as Outcome.Unresolved
+        assertEquals(Gap.ALTERNATIVE, either.why)
+        assertEquals(Gap.ALTERNATIVE, gap("15g fresh coriander or parsley"))
+        // Weighed, and which mustard? A question, not left out.
+        val which = one("10g mustard") as Outcome.Unresolved
+        assertEquals(Gap.WHICH_FOOD, which.why)
+        assertEquals(listOf("mustard", "wholegrain_mustard"), which.candidates.map { it.id })
+        // The same doubts with no weight are not worth a question: left out, and listed.
+        assertEquals(Skip.SEASONING, skip("1 tsp mustard"))
+        assertEquals(Skip.SEASONING, skip("salt and pepper, to taste"))
+        assertEquals(Skip.SEASONING, skip("2 garlic cloves or 1 tsp garlic granules"))
+        // So a recipe with a weighed doubt in it is partial, never complete.
+        val n = estimate(lines("100g cheddar", "10g paprika or cayenne pepper"))
+        assertEquals(1, n.toReview.size)
+        assertEquals(Coverage.PARTIAL, n.coverage(Nutrient.ENERGY))
+        // An amount the reader guessed says so, weighed or by the clove.
+        val ginger = estimate(listOf(parser.parse("20g fresh ginger").copy(estimated = true))).lines[0].outcome as Outcome.Counted
+        assertEquals(setOf(Caveat.AMOUNT_GUESSED), ginger.caveats)
+        val cloves = estimate(listOf(parser.parse("2 garlic cloves").copy(estimated = true))).lines[0].outcome as Outcome.Counted
+        assertEquals(setOf(Caveat.PORTION, Caveat.AMOUNT_GUESSED), cloves.caveats)
+        assertEquals(1, estimate(listOf(parser.parse("20g fresh ginger").copy(estimated = true))).estimatedAmounts)
+        // Weighed as it comes: the edible part, by CoFID's proportion for it (0.87 of a chilli).
+        val chilli = one("1 red chilli (about 15g)") as Outcome.Counted
+        assertEquals(x("13.05"), chilli.grams)
+        assertEquals(setOf(Caveat.EDIBLE_PART), chilli.caveats)
+        // Weighed, with no figures at all in the table: counted, every nutrient unknown, and nothing made up.
+        val flakes = estimate(lines("5g chilli flakes"))
+        assertEquals(1, flakes.counted.size)
+        for (nutrient in Nutrient.entries) assertEquals(Coverage.NONE, flakes.coverage(nutrient), nutrient.name)
+        // "Chillies" are chillies: 30 g as they come, 0.87 of it eaten, at 26 kcal.
+        assertEquals(x("6.786"), kcal("2 x 15g red chillies"))
     }
 }

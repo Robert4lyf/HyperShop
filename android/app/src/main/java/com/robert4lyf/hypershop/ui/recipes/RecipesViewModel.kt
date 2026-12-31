@@ -791,15 +791,20 @@ class RecipesViewModel(
     }
 
     /**
-     * "These are fine to leave out": every line the app left out of the recipe as it is now, agreed to at once. Not of a
-     * later edit of it. False takes it back.
+     * "These are fine to leave out": the lines the app left out, agreed to at once. [shown] is the list that was on the
+     * screen ([RecipeNutrition.omittedToken]). If what is left out is no longer that list (a correction, an edit, a new
+     * food table since), nothing is agreed to and it says so: an agreement is only ever to what was seen. Null takes
+     * the agreement back.
      */
     fun agreeOmitted(
         key: String,
-        agreed: Boolean,
+        shown: String?,
     ) = c.applicationScope.launch {
-        val recipe = estimate(key)?.recipe ?: return@launch
-        keepNutrition(key) { it.copy(omitted = recipe.takeIf { agreed }) }
+        if (shown != null && estimate(key)?.omittedToken != shown) {
+            messages.send(UiMessage("What is left out has changed. Look again."))
+            return@launch
+        }
+        keepNutrition(key) { it.copy(agreed = shown) }
     }
 
     private fun changeNutrition(

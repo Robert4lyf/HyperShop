@@ -64,6 +64,21 @@ object RecipeIdentity {
         locale: UnitLocale,
     ): String = sha((listOf("recipe-1") + lines.map { lineHash(it, locale) }.sorted()).joinToString(SEP))
 
+    /**
+     * What an agreement to "these are fine to leave out" is an agreement to: these lines exactly, each for the reason it
+     * was left out, in this recipe, by this food table. One more line left out, one fewer, another reason, another
+     * table: another list, which nobody has agreed to.
+     */
+    fun omittedHash(
+        recipe: String,
+        referenceVersion: String,
+        left: List<Pair<LineKey, String>>,
+    ): String =
+        sha(
+            (listOf("omitted-1", recipe, referenceVersion) + left.map { (k, why) -> "${k.hash}:${k.nth}:${k.of}:$why" }.sorted())
+                .joinToString(SEP),
+        )
+
     private fun sha(text: String): String =
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).take(HASH_BYTES)
             .joinToString("") { "%02x".format(it) }
@@ -226,12 +241,12 @@ data class NutritionEdits(
     val portions: PortionsEdit? = null,
     /**
      * You looked at what the app left out of this recipe (seasonings, optional things, "to serve") and said that is
-     * right: the [RecipeIdentity.recipeHash] of the recipe as it was then. Said once for all of them, and not of a
-     * recipe that has changed since.
+     * right: the [RecipeIdentity.omittedHash] of exactly the list you were shown. Said once for all of them, and of
+     * that list only: a line that comes to be left out later was never agreed to, and the whole list is asked again.
      */
-    val omitted: String? = null,
+    val agreed: String? = null,
 ) {
-    val isEmpty: Boolean get() = lines.isEmpty() && portions == null && omitted == null
+    val isEmpty: Boolean get() = lines.isEmpty() && portions == null && agreed == null
 
     /** Why this can't be kept, or null. A backup with one that can't is refused; the app never writes one. */
     fun problem(): String? =
@@ -239,7 +254,7 @@ data class NutritionEdits(
             v != VERSION -> "A version this app doesn't know"
             lines.size > LineEdit.MAX_LINES -> "Too many lines"
             lines.map { it.line to it.nth }.toSet().size != lines.size -> "A line corrected twice"
-            omitted != null && omitted.length != RecipeIdentity.HASH_BYTES * 2 -> "A recipe that isn't one"
+            agreed != null && !AGREED.matches(agreed) -> "An agreement to no list"
             else -> lines.firstNotNullOfOrNull { it.problem() } ?: portions?.problem()
         }
 
@@ -257,6 +272,7 @@ data class NutritionEdits(
         /** Longer than any recipe's corrections; a backup's text is not read past it. */
         const val MAX_JSON = 100_000
         val NONE = NutritionEdits()
+        private val AGREED = Regex("[0-9a-f]{${RecipeIdentity.HASH_BYTES * 2}}")
         private val JSON = Json { ignoreUnknownKeys = true }
 
         /** What is kept, read back; null when it isn't this or says something impossible. Null or blank is [NONE]. */

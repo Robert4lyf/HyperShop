@@ -2,7 +2,7 @@
 
 Written by `tools/nutrition/verify_reference.py`. CoFID 2021 workbook SHA-256 `436e9445ef2adb2a75f3d7edd51302de3adad25385f9795fc94ba58bd030e97d`; FoodData Central downloads `3850de85effd6d9aa471f48aab2a76c20f9bc5feb3f2f52c8ce693f9cf75d52b` (Foundation Foods) and `b80817294b8850530aaedf2e515c02593b1824f763a0ff356e5c2081643e6fd0` (SR Legacy).
 
-cofid2021-394c726d4862: 211 foods, 2110 figures, each the same as its cell in the workbook; 13 names with no CoFID row and no figures; 102 portion weights, each the same as its row in FoodData Central.
+cofid2021-819969d7bbfb: 211 foods, 2110 figures, each the same as its cell in the workbook; 13 names with no CoFID row and no figures; 102 portion weights, each the same as its row in FoodData Central.
 
 ## CoFID 2021
 

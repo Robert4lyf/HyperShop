@@ -28,6 +28,8 @@ import com.robert4lyf.hypershop.ui.HyperShopApp
 import com.robert4lyf.hypershop.ui.Routes
 import com.robert4lyf.hypershop.ui.theme.HyperShopTheme
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -49,7 +51,15 @@ class NutritionJourneyTest {
     @get:Rule val compose = createComposeRule()
 
     private val key = "https://example.com/chicken-and-rice"
-    private val lines = listOf("500g chicken breast", "300g basmati rice", "2 tbsp olive oil", "400g tin chopped tomatoes", "2 potatoes")
+    private val lines =
+        listOf(
+            "500g chicken breast",
+            "300g basmati rice",
+            "2 tbsp olive oil",
+            "400g tin chopped tomatoes",
+            "2 potatoes",
+            "1 tsp ground cumin",
+        )
 
     private fun saved(): AppContainer {
         val c = TestContainer.create()
@@ -108,8 +118,17 @@ class NutritionJourneyTest {
         // Counted now, in the review and on the card behind it: 2149.6179 / 4 = 537.4; 154.4 / 4 = 38.6.
         waitText("Potatoes, old, raw, flesh only · 300 g · 246 kcal · yours")
         compose.onNodeWithTag("nutrition-back").performClick()
-        waitText("About 537 kcal · 39 g protein")
+        // Nothing left to review; the cumin was left out by the app, and that is not agreed yet.
+        waitText("Estimated so far: 537 kcal · 39 g protein")
         compose.onNodeWithTag("nutrition-review").assertDoesNotExist()
+        compose.onNodeWithTag("nutrition-omitted").assertTextEquals("1 left out").performClick()
+        wait("nutrition-review-screen")
+        compose.onNodeWithTag("nutrition-review-list").performScrollToNode(hasTestTag("nutrition-omitted-ok"))
+        compose.onNodeWithTag("nutrition-omitted-ok").performClick()
+        waitText("You agreed to leave these out")
+        compose.onNodeWithTag("nutrition-back").performClick()
+        waitText("About 537 kcal · 39 g protein")
+        compose.onNodeWithTag("nutrition-omitted").assertDoesNotExist()
         // It makes five, really: 2149.6179 / 5 = 429.92; 154.4 / 5 = 30.88.
         compose.onNodeWithTag("nutrition-details").performClick()
         compose.onNodeWithTag("nutrition-ingredients").performScrollTo().performClick()
@@ -126,6 +145,7 @@ class NutritionJourneyTest {
             val source = c.repository.nutritionSource(key)!!
             assertEquals("300", source.edits.lines.single().grams)
             assertEquals("5", source.edits.portions?.portions)
+            assertEquals(32, source.edits.agreed?.length)
             // The recipe says what it said: its lines, and that it serves four.
             assertEquals(saidBefore, c.repository.librarySource(source.recipeId))
             assertEquals(4, c.repository.observeLibrary().first().single { it.key == key }.servings)
@@ -149,10 +169,35 @@ class NutritionJourneyTest {
             vm.setPortionsMade(key, "5").join()
             // Something impossible is not kept, and what was there stays.
             vm.setPortionsMade(key, "0").join()
+            // An agreement to a list that is not the one left out now (the screen was behind) is not kept.
+            val shown = calc.estimate(n.lines, n.locale, n.servings, c.repository.nutritionSource(key)!!.edits)
+            assertEquals(1, shown.omitted.size)
+            vm.agreeOmitted(key, "0123456789abcdef0123456789abcdef").join()
+            assertEquals(null, c.repository.nutritionSource(key)!!.edits.agreed)
+            // Both were said, in the order they happened.
+            assertEquals(
+                listOf("Couldn't keep that", "What is left out has changed. Look again."),
+                vm.events.take(2).toList().map { it.text },
+            )
+            // To the one that is: kept, and the estimate is complete.
+            vm.agreeOmitted(key, shown.omittedToken).join()
+            assertEquals(shown.omittedToken, c.repository.nutritionSource(key)!!.edits.agreed)
             val again = c.repository.nutritionSource(key)!!
             val told = calc.estimate(again.lines, again.locale, again.servings, again.edits)
             assertEquals(PortionsFrom.CONFIRMED, told.portionsFrom)
             assertEquals("430", told.perPortion!![Nutrient.ENERGY].amount.rounded().toPlainString())
+            assertTrue(told.omittedConfirmed)
+            assertTrue(told.complete(Nutrient.ENERGY))
+            // The recipe edited (a new copy that says something else): the agreement was to another recipe's list.
+            val parser = RuleParser(c.catalog)
+            val edited = (lines.dropLast(1) + "2 tsp ground cumin").map(parser::parse)
+            val copy = c.repository.storeRecipe(key, "Chicken and rice", 4, UnitLocale.METRIC, "WEB", ParsedBy.RULES, null, false, edited)
+            c.repository.saveToLibrary(copy.recipe.id, null, edit = true)
+            val after = c.repository.nutritionSource(key)!!
+            val now = calc.estimate(after.lines, after.locale, after.servings, after.edits)
+            assertEquals(shown.omittedToken, after.edits.agreed)
+            assertTrue(!now.omittedConfirmed && now.omitted.size == 1)
+            vm.agreeOmitted(key, null).join()
             vm.setPortionsMade(key, null).join()
             vm.clearNutrition(key, asked.lines[4].key).join()
             assertTrue(c.repository.nutritionSource(key)!!.edits.isEmpty)

@@ -195,8 +195,13 @@ data class RecipeNutrition(
     val referenceVersion: String,
     /** Corrections kept for lines the recipe no longer has as they were: not used. */
     val staleEdits: Int,
-    /** You said the lines left out of this recipe, as it is, are rightly left out. */
+    /** You said the lines left out of this recipe, exactly these, are rightly left out. */
     val omittedConfirmed: Boolean = false,
+    /**
+     * What agreeing to the lines left out now would be an agreement to ([RecipeIdentity.omittedHash]); null with none
+     * left out. An agreement kept is only one while it says this.
+     */
+    val omittedToken: String? = null,
 ) {
     val counted: List<LineNutrition> get() = lines.filter { it.outcome is Outcome.Counted }
     val toReview: List<LineNutrition> get() = lines.filter { it.outcome is Outcome.Unresolved }
@@ -256,13 +261,16 @@ class NutritionCalculator(
         val valid = edits.lines.filter { it.problem() == null }
         val byKey = valid.associateBy { it.key }
         val recipe = RecipeIdentity.recipeHash(lines, locale)
-        // Said of the recipe as it was then: one line changed and it is not said of this one.
-        val omittedOk = edits.omitted == recipe
+        val read = lines.mapIndexed { i, p -> byKey[keys[i]].let { e -> LineNutrition(i, p, keys[i], e, outcome(p, locale, e)) } }
+        // An agreement is to the list that was shown: these lines, for these reasons, by this table. Anything else
+        // left out since (a correction taken back, a table that reads a line another way) was never agreed to.
+        val left = read.mapNotNull { l -> (l.outcome as? Outcome.NotCounted)?.takeIf { !it.settled }?.let { l.key to it.why.name } }
+        val token = if (left.isEmpty()) null else RecipeIdentity.omittedHash(recipe, ref.version, left)
+        val omittedOk = token != null && edits.agreed == token
         val out =
-            lines.mapIndexed { i, p ->
-                val e = byKey[keys[i]]
-                val o = outcome(p, locale, e).let { if (it is Outcome.NotCounted && omittedOk) it.copy(settled = true) else it }
-                LineNutrition(i, p, keys[i], e, o)
+            read.map {
+                    l ->
+                (l.outcome as? Outcome.NotCounted)?.takeIf { omittedOk }?.let { l.copy(outcome = it.copy(settled = true)) } ?: l
             }
         val confirmed = edits.portions?.takeIf { it.recipe == recipe }?.value
         val said = servings?.takeIf { it in 1..MAX_SERVINGS }?.let { Exact.of(it.toLong()) }
@@ -280,6 +288,7 @@ class NutritionCalculator(
             referenceVersion = ref.version,
             staleEdits = edits.lines.size - out.count { it.edit != null },
             omittedConfirmed = omittedOk,
+            omittedToken = token,
         )
     }
 
@@ -318,11 +327,14 @@ class NutritionCalculator(
         val food =
             (match as? FoodMatch.One)?.food
                 ?: (match as? FoodMatch.WithWaste)?.takeIf { edit?.grams != null }?.foods?.singleOrNull { it.isDefault }
-        // A herb or a spice with nothing to say what it weighs is left out, and said to be. One that is weighed is
-        // counted, whatever the table has for it: a figure it lacks is then unknown, not skipped.
-        if (!asked && seasoning(match)) {
-            val weighed = food?.let { grams(p, it, amount, size, locale, weighedByYou = false) }
-            return weighed?.let { counted(it) } ?: Outcome.NotCounted(Skip.SEASONING)
+        // A herb or a spice with nothing to say what it weighs is left out, and said to be: a doubt about which spice,
+        // or about a spoon of it, is not worth a question. With a typical weight for it (a garlic clove) it is counted.
+        // One the recipe weighs is not here at all: it goes on like any other line, so that a doubt about it is asked
+        // ("10g paprika or cayenne"), a weight that can't be used is asked, and what is counted says how.
+        if (!asked && seasoning(match) && amount !is Amount.Grams) {
+            val typical = food?.takeUnless { p.check }?.let { grams(p, it, amount, size, locale, weighedByYou = false) }
+            return typical?.let { counted(it.copy(caveats = it.caveats + setOfNotNull(Caveat.AMOUNT_GUESSED.takeIf { p.estimated }))) }
+                ?: Outcome.NotCounted(Skip.SEASONING)
         }
         if (food?.addsNothing == true && amount !is Amount.Grams) return Outcome.NotCounted(Skip.NOTHING_IN_IT)
         if (!asked && (p.unit == QtyUnit.PINCH || p.unit == QtyUnit.DASH)) return Outcome.NotCounted(Skip.A_PINCH)

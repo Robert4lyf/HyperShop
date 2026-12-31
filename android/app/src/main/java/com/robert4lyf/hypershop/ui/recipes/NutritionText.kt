@@ -72,11 +72,22 @@ internal object NutritionText {
         val of = portion ?: n.batch
         val energy = n.coverage(Nutrient.ENERGY)
         val protein = n.coverage(Nutrient.PROTEIN)
-        // A figure nobody has is said to be not known. It is never shown as nought.
+
+        // A figure nobody has is said to be not known, and one that is only traces is a trace. Neither is ever a nought.
+        fun traceOnly(nutrient: Nutrient) = of[nutrient].known == 0
+
         val shown =
             listOf(
-                if (energy == Coverage.NONE) "energy not known" else kcal(of[Nutrient.ENERGY].amount),
-                if (protein == Coverage.NONE) "protein not known" else "${grams(of[Nutrient.PROTEIN].amount)} protein",
+                when {
+                    energy == Coverage.NONE -> "energy not known"
+                    traceOnly(Nutrient.ENERGY) -> "a trace of energy"
+                    else -> kcal(of[Nutrient.ENERGY].amount)
+                },
+                when {
+                    protein == Coverage.NONE -> "protein not known"
+                    traceOnly(Nutrient.PROTEIN) -> "a trace of protein"
+                    else -> "${grams(of[Nutrient.PROTEIN].amount)} protein"
+                },
             )
         val worst = minOf(energy, protein)
         val prefix =
@@ -85,7 +96,8 @@ internal object NutritionText {
                 Coverage.SO_FAR -> "Estimated so far: "
                 Coverage.COMPLETE -> "About "
             }
-        val any = energy != Coverage.NONE || protein != Coverage.NONE
+        // Something is known of it, if only its fat: then that is shown, and what isn't known is said not to be.
+        val any = Nutrient.entries.any { n.coverage(it) != Coverage.NONE }
         val figures = if (any) prefix + shown.joinToString(" · ") else null
         val review = n.toReview.size
         val omitted = n.omitted.size
@@ -97,10 +109,21 @@ internal object NutritionText {
                     append(NOT_YET.lowercase())
                 } else {
                     append(prefix.trim().trimEnd(':').lowercase()).append(if (worst == Coverage.COMPLETE) " " else ", ")
-                    val kilocalories = of[Nutrient.ENERGY].amount.rounded().toBigInteger()
-                    append(if (energy == Coverage.NONE) "energy not known" else "$kilocalories kilocalories")
+                    append(
+                        when {
+                            energy == Coverage.NONE -> "energy not known"
+                            traceOnly(Nutrient.ENERGY) -> "a trace of energy"
+                            else -> "${of[Nutrient.ENERGY].amount.rounded().toBigInteger()} kilocalories"
+                        },
+                    )
                     append(", ")
-                    append(if (protein == Coverage.NONE) "protein not known" else "${number(of[Nutrient.PROTEIN].amount)} grams of protein")
+                    append(
+                        when {
+                            protein == Coverage.NONE -> "protein not known"
+                            traceOnly(Nutrient.PROTEIN) -> "a trace of protein"
+                            else -> "${number(of[Nutrient.PROTEIN].amount)} grams of protein"
+                        },
+                    )
                 }
                 append(".")
                 if (review > 0) append(" ${ingredients(review)} to review.")

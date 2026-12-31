@@ -3,8 +3,9 @@
 31 December 2026. Branch `claude/trusting-archimedes-tt94gv`, from `main` at `719a535`. Design:
 `docs/design/nutrition.md`. Sources and licences: `nutrition/SOURCES.md`.
 
-This report covers the first four commits (`[4A-1]` to `[4A-4]`, head `7e46f38`) and the follow-up to the owner's
-review of them (`[4A-5]`). Where the two differ, the figures here are the follow-up's.
+This report covers the first four commits (`[4A-1]` to `[4A-4]`, head `7e46f38`), the follow-up to the owner's
+review of them (`[4A-5]`, head `566708c`), and a last correctness pass after the review of that (`[4A-6]`). Where they
+differ, the figures here are the latest.
 
 ## What was built
 
@@ -20,6 +21,50 @@ review of them (`[4A-5]`). Where the two differ, the figures here are the follow
 Not built, on purpose: anything of 4B to 4D (portions eaten, snapshots, Health Connect, BangGym, the watch). No
 permission, notification, log, network call, dependency, server or API model was added. `garmin/`, `WatchProtocol.kt`
 and `.github/` are untouched. No paid API call was made and no CI was started.
+
+## The correctness pass (`[4A-6]`), after the review of `566708c`
+
+| Found | Done |
+|---|---|
+| The agreement to "left out" was to the recipe only, so a line that came to be left out later (a "not eaten" or "count it" taken back, a table that reads a line another way) inherited an approval nobody gave | The agreement is to the exact list: `RecipeIdentity.omittedHash` over the recipe, the food table's version, and each left-out line with its reason. Any other list is not agreed, the whole of it is asked again, and nothing is settled meanwhile. A stale agreement from the screen is refused and said. Backup and restore carry a valid one; one that could not be a hash is refused |
+| The agreement sat above the lines it was about | It is under them |
+| The headline printed "0 kcal" / "0 g protein" where only traces were known | "a trace of energy", "a trace of protein"; spoken the same |
+| With neither energy nor protein known, the card said "Not worked out yet" and hid known fat, carbohydrate and fibre | "Partial estimate: energy not known · protein not known", and Details show what is known |
+| A weighed seasoning skipped the reader's doubts and "A or B", and one that was ambiguous or could not be weighed safely was dropped as "left out" | A seasoning the recipe weighs goes on like any other line: asked where anything else would be, counted with its caveats (amount guessed, edible part). Unweighed tiny seasonings are still left out and listed |
+
+Also three names ("chillies", "red chillies", "green chillies"), found by the tests above; each an existing row.
+
+**Coverage did not change**: the fifteen recipes are still 78 counted, 41 left out, 10 nothing in it, 57 asked. None
+of them weighs a doubtful seasoning.
+
+New cases (`NutritionCalculatorTest`, `NutritionTextTest`, `NutritionCardTest`, `NutritionJourneyTest`,
+`NutritionStoreTest`):
+
+| Case | Expected |
+|---|---|
+| Cheddar, cumin, optional parmesan, potatoes; parmesan "not eaten"; the one-line list agreed | settled; holds when the potatoes are weighed (complete) |
+| …"not eaten" taken back | two left out, **not agreed**, both listed again; the token is the unaided one |
+| Both agreed, then parmesan "count it" | not agreed |
+| The recipe edited (150 g cheddar) | not agreed |
+| The same table under another version | not agreed, another token |
+| Nothing left out | no token; a kept agreement is not one |
+| `omittedHash` | the same in any order; different for a line fewer, another reason, another occurrence, another table, another recipe |
+| Kept text | 32 hex or refused ("", "yes", upper case, a path); the earlier draft's `omitted` key is ignored and the rest kept |
+| "10g paprika or cayenne pepper"; "15g fresh coriander or parsley" | asked: one of two |
+| "10g mustard" | asked: which one? (mustard, wholegrain) |
+| "1 tsp mustard"; "salt and pepper, to taste"; "2 garlic cloves or 1 tsp garlic granules" | left out, listed |
+| "20g fresh ginger", amount guessed by the reader; "2 garlic cloves", guessed | counted, marked amount guessed (and typical weight) |
+| "1 red chilli (about 15g)"; "2 x 15g red chillies" | 13.05 g eaten (0.87); 6.786 kcal |
+| "5g chilli flakes" (no figures in the table) | counted; every nutrient unknown; nothing shown as 0 |
+| Made-up table: energy "Tr", protein "N", fat 5 | "Partial estimate: a trace of energy · protein not known"; fat "About 1.3 g" |
+| …energy and protein "N", fat 5, fibre 2 | "Partial estimate: energy not known · protein not known"; fat and fibre shown |
+| …no figure at all | "Not worked out yet"; no figures |
+| "100g olive oil" (real table: protein "Tr") | "About 225 kcal · a trace of protein"; no "0 g protein" |
+| The review screen | the agreement's top is at or below the last left-out row's bottom; the tap sends the shown list's token |
+| An agreement kept for another list | card "Estimated so far", "2 left out", no Undo; the button offers the list of two |
+| Through the app | potatoes weighed → "Estimated so far: 537 kcal · 39 g protein", "1 left out" → agreed → "About 537 kcal · 39 g protein" |
+| View model, a token that is not the list now | nothing kept; "What is left out has changed. Look again." |
+| …then the recipe edited (2 tsp cumin) | the agreement is kept and does not apply: one left out, not agreed |
 
 ## What the review asked for, and what was done
 
@@ -81,7 +126,7 @@ genuinely the cook's to answer, or a food with no verified row. A typical recipe
 - CoFID 2021 workbook, SHA-256 `436e9445…e97d`; Open Government Licence v3.0.
 - USDA FoodData Central, Foundation Foods (December 2025, SHA-256 `3850de85…d52b`) and SR Legacy (April 2018,
   `b8081729…6fd0`); public domain, CC0 1.0.
-- `tools/nutrition/build_reference.py` wrote `reference.tsv` (version `cofid2021-394c726d4862`).
+- `tools/nutrition/build_reference.py` wrote `reference.tsv` (version `cofid2021-819969d7bbfb`).
 - `tools/nutrition/verify_reference.py`: **211 foods, 2,110 figures, each the same as its cell in the workbook; 102
   portion weights, each the same as its row in FoodData Central** (`stage-4a-reference.md` lists every one).
 - `NutritionReferenceTest` holds 28 foods' figures typed from the workbook and a dozen portion weights by FDC id.
@@ -175,31 +220,31 @@ On this container, on the final tree, `HYPERSHOP_SKIP_WATCH=1 tools/verify.sh`: 
 | Step | Result |
 |---|---|
 | `ktlintCheck --rerun-tasks` | pass |
-| `:core:test` | 436 tests, 0 failed (49 of them Stage 4A's) |
+| `:core:test` | 439 tests, 0 failed (52 of them Stage 4A's) |
 | `:extract:test` | 69, 0 failed |
 | `:claude:test` | 50, 0 failed, 3 skipped (the live-API tests: no key, no call made) |
 | `:data:testDebugUnitTest` | 212, 0 failed (8 Stage 4A's) |
-| `:app:testDebugUnitTest` | 729, 0 failed (15 Stage 4A's) |
+| `:app:testDebugUnitTest` | 735, 0 failed (21 Stage 4A's) |
 | `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease` | built (release unsigned, R8) |
 | Release promotion guards | 7 tests OK |
 | Catalogue | 543 rows, fresh |
-| Nutrition reference | `cofid2021-394c726d4862`: 224 foods, 102 portions, 425 names, fresh |
+| Nutrition reference | `cofid2021-819969d7bbfb`: 224 foods, 102 portions, 428 names, fresh |
 | Merged manifest, debug and release | OK: no permission added |
 | Secrets scan, golden checksum, collectors on main | OK |
 | Protocol parity | OK, 30 shared constants: unchanged |
 | Sync model | 0 violations |
 | Watch app | argument limits OK; **compile skipped**: no Connect IQ SDK on this container. `garmin/` has no change |
 
-1,496 tests in all.
+1,505 tests in all, on the tree of `[4A-6]`, in one run with no failure.
 
-**One failure on the way, said plainly.** The first full run of the follow-up failed one test of 729 in `:app`:
+**One failure on the way, said plainly.** At `[4A-5]`, the first full run failed one test of 729 in `:app`:
 `DiscoveryTest.theSortPickedIsKeptForNextTime`, with `FileNotFoundException …/settings.preferences_pb`. It is an
 older test of the Recipes tab's sort order; it reads a DataStore setting straight after writing it. It passed three
-times of three run on its own, and in the second full run, which is the one reported above. Nothing it touches was
-changed. KNOWN_ISSUES 75.
+times of three run on its own, in the second full run of `[4A-5]`, and in the full run of `[4A-6]` reported above.
+Nothing it touches was changed. It is not fixed: KNOWN_ISSUES 75.
 
 The first four commits were each built and tested on their own. `[4A-5]` is one commit: its three changes meet in the
-same files.
+same files. `[4A-6]` is one commit.
 
 Maven Central refused this container (HTTP 429) for Robolectric's runtime; a Gradle init script outside the repository
 points it at Google's mirror of Maven Central. Nothing about the build in the repository changed.

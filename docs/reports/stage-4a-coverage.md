@@ -1,6 +1,6 @@
 # Nutrition coverage on real recipes (Stage 4A)
 
-Written by `NutritionCoverageTest`. 15 recipes, 186 lines, read by the rule parser, no corrections; reference `cofid2021-394c726d4862`.
+Written by `NutritionCoverageTest`. 15 recipes, 186 lines, read by the rule parser, no corrections; reference `cofid2021-819969d7bbfb`.
 
 - Counted: 78 lines
 - Left out and listed, until you say that is right: 41 lines

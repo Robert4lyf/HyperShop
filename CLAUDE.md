@@ -112,7 +112,8 @@ and retry; `verify.sh` already does.
 - **An estimate says how much of it there is** (`Coverage`): "About" only when every line is counted, settled (not eaten;
   salt, water) or left out with your agreement. Lines the app leaves out (optional, to serve, seasonings with no weight)
   make it "Estimated so far"; a gap makes it "Partial estimate"; a figure nobody has is "not known", never 0, and never
-  "at least". Carbohydrate is by weight (CoFID's monosaccharide figure converted, `Food.carbohydrate`); fibre is AOAC only.
+  "at least"; only traces is "a trace". The agreement is to that exact list (`RecipeIdentity.omittedHash`: lines, reasons,
+  recipe, table) and to no line that joins it later. A seasoning the recipe weighs is read like any other line. Carbohydrate is by weight (CoFID's monosaccharide figure converted, `Food.carbohydrate`); fibre is AOAC only.
 - **The freezer is not stock.** `FreezerEntry` never touches the list or a review, moves no rev, and outlives its recipe.
 - **Room enums are stored by name**, never ordinal.
 - **An item's amount is the sum of its contributions.** Never store a total.

@@ -52,7 +52,15 @@ class NutritionStoreTest {
     private val calc = NutritionCalculator()
     private val planner by lazy { Planner(r.repo) }
     private val curry =
-        arrayOf("500g chicken breast", "300g basmati rice", "2 tbsp olive oil", "400g tin chopped tomatoes", "2 potatoes", "salt")
+        arrayOf(
+            "500g chicken breast",
+            "300g basmati rice",
+            "2 tbsp olive oil",
+            "400g tin chopped tomatoes",
+            "2 potatoes",
+            "salt",
+            "1 tsp cumin",
+        )
 
     private fun marker() =
         EpochMarker(File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "m-${System.nanoTime()}"))
@@ -74,7 +82,7 @@ class NutritionStoreTest {
     private suspend fun correct(key: String): NutritionEdits {
         val n = estimate(key)
         val weighed = listOf(edit(n, 4) { it.copy(grams = "300") })
-        val edits = NutritionEdits(lines = weighed, portions = PortionsEdit(n.recipe, "5"), omitted = n.recipe)
+        val edits = NutritionEdits(lines = weighed, portions = PortionsEdit(n.recipe, "5"), agreed = n.omittedToken)
         assertTrue(r.repo.setNutritionEdits(key, edits))
         return edits
     }
@@ -95,6 +103,9 @@ class NutritionStoreTest {
             // 300 g of potato at 82 kcal.
             assertEquals(Exact.parseDecimal("2149.6179"), kcal(told))
             assertEquals(PortionsFrom.CONFIRMED, told.portionsFrom)
+            // The cumin is left out by the app; that was agreed to, with the list it was then.
+            assertTrue(told.omittedConfirmed)
+            assertEquals(edits.agreed, told.omittedToken)
             assertEquals(Exact.of(42_992_358, 100_000), told.perPortion!![Nutrient.ENERGY].amount)
             assertTrue(told.complete(Nutrient.ENERGY))
             // Not a line of the recipe, not a row of the list, not a rev.
@@ -166,6 +177,7 @@ class NutritionStoreTest {
             // Put back as it was: it applies again. Nothing was thrown away by the edit.
             r.save("Curry", *curry)
             assertEquals("300", estimate(key).lines[4].edit?.grams)
+            assertTrue(estimate(key).omittedConfirmed)
             assertEquals(PortionsFrom.CONFIRMED, estimate(key).portionsFrom)
         }
 
@@ -298,7 +310,7 @@ class NutritionStoreTest {
                     """{"lines":[{"line":"0123456789abcdef0123456789abcdef","grams":"-5"}]}""",
                     """{"lines":[{"line":"../../etc/passwd"}]}""",
                     """{"portions":{"recipe":"0123456789abcdef0123456789abcdef","portions":"1e9"}}""",
-                    """{"omitted":"../../not-a-recipe"}""",
+                    """{"agreed":"../../not-a-list"}""",
                     "{\"v\":1," + " ".repeat(NutritionEdits.MAX_JSON) + "\"lines\":[]}",
                 )
             for (text in bad) {

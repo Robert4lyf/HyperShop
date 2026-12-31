@@ -1601,3 +1601,16 @@ Stage 4 (later: portions eaten, Health Connect, BangGym, the watch). Design and 
   - Not done, and said: remembering a weight you give for a food and size across recipes (KNOWN_ISSUES 72).
   - Check: `NutritionReferenceTest`, `NutritionCalculatorTest`, `NutritionCoverageTest` (`:core`), `NutritionStoreTest`
     (`:data`), `NutritionCardTest`, `NutritionJourneyTest` (`:app`).
+- [x] [4A-6] A last correctness pass, after the review of 566708c. No new feature.
+  - **An agreement to what is left out is to that exact list.** It was kept against the recipe alone, so a line that
+    came to be left out afterwards (a "not eaten" taken back, a table that reads a line another way) was settled by
+    an agreement it was never in. It is now `RecipeIdentity.omittedHash`: the recipe, the food table's version, and
+    each left-out line with its reason. Any other list is shown to be agreed again, whole. A tap on a list that
+    changed underneath keeps nothing and says so. The button is under the lines it is about.
+  - **A trace is not a nought.** The headline said "0 kcal" or "0 g protein" where only traces were known: "a trace
+    of protein". With neither energy nor protein known, what is known of fat, carbohydrate and fibre is still shown.
+  - **A seasoning the recipe weighs is read like any other line.** "10g paprika or cayenne" and "10g mustard" are
+    asked, not counted as the first or dropped; a guessed amount says so. With no weight, still left out and listed.
+  - The fifteen recipes are unchanged: 78 counted, 41 left out, 10 nothing in it, 57 asked.
+  - Check: `NutritionCalculatorTest` (38), `NutritionTextTest` (4, new), `NutritionCardTest` (15),
+    `NutritionJourneyTest`, `NutritionStoreTest`.

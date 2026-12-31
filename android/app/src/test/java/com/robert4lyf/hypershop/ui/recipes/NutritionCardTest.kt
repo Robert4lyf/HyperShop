@@ -186,6 +186,34 @@ class NutritionCardTest {
     }
 
     @Test
+    fun aTraceIsSaidToBeATraceAndNotNought() {
+        // Olive oil's protein is "Tr" in the table: 899 / 4 kcal, and a trace.
+        show(estimate(listOf("100g olive oil")))
+        compose.onNodeWithText("About 225 kcal · a trace of protein", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText("0 g protein", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        assertEquals("Estimated nutrition per portion: about 225 kilocalories, a trace of protein.", spoken())
+    }
+
+    @Test
+    fun anAgreementKeptForAnotherListIsNotShownAsOne() {
+        val lines = worked + listOf("1 tsp ground cumin", "50g parmesan, grated (optional)")
+        val n = estimate(lines)
+        // Agreed while the parmesan was "not eaten"; that has been taken back since, so two are left out, not one.
+        val key = n.lines[5].key
+        val notEaten = LineEdit(key.hash, key.nth, key.of, excluded = true)
+        val then = estimate(lines, edits = NutritionEdits(lines = listOf(notEaten)))
+        show(estimate(lines, edits = NutritionEdits(agreed = then.omittedToken)))
+        compose.onNodeWithText("Estimated so far: 476 kcal · 37 g protein", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("nutrition-omitted").assertTextEquals("2 left out").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("nutrition-omitted-ok"))
+        compose.onNodeWithTag("nutrition-omitted-undo").assertDoesNotExist()
+        compose.onNodeWithTag("nutrition-omitted-ok").performClick()
+        // What is agreed to now is the list of two.
+        assertEquals(listOf("omitted ${n.omittedToken}"), got)
+        assertTrue(n.omittedToken != then.omittedToken)
+    }
+
+    @Test
     fun whatTheAppLeftOutIsSaidAndAgreedToOnceForAll() {
         val lines = worked + listOf("1 tsp ground cumin", "50g parmesan, grated (optional)", "salt")
         val n = estimate(lines)
@@ -205,15 +233,20 @@ class NutritionCardTest {
         compose.onNodeWithText("Left out (2)").assertExists()
         compose.onNodeWithText("Seasoning with no weight: left out").assertExists()
         compose.onNodeWithText("Optional: left out").assertExists()
+        // The agreement is under the lines it is an agreement to, not before them.
+        val last = compose.onNodeWithTag("nutrition-line-5").fetchSemanticsNode().boundsInRoot
+        val button = compose.onNodeWithTag("nutrition-omitted-ok").fetchSemanticsNode().boundsInRoot
+        assertTrue("$button under $last", button.top >= last.bottom)
+        // And it is to that list: what is sent is what the list on the screen is known by.
         compose.onNodeWithTag("nutrition-omitted-ok").assertHeightIsAtLeast(48.dp).performClick()
-        assertEquals(listOf("omitted true"), got)
+        assertEquals(listOf("omitted ${n.omittedToken}"), got)
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Not eaten, or nothing in it (1)"))
         compose.onNodeWithText("Nothing in it").assertExists()
         // Agreed: now it is the estimate.
-        shown = estimate(lines, edits = NutritionEdits(omitted = n.recipe))
+        shown = estimate(lines, edits = NutritionEdits(agreed = n.omittedToken))
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("nutrition-omitted-undo"))
         compose.onNodeWithTag("nutrition-omitted-undo").performClick()
-        assertEquals(listOf("omitted true", "omitted false"), got)
+        assertEquals(listOf("omitted ${n.omittedToken}", "omitted null"), got)
         compose.onNodeWithTag("nutrition-back").performClick()
         compose.onNodeWithText("About 476 kcal · 37 g protein", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("nutrition-omitted").assertDoesNotExist()
