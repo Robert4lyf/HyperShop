@@ -67,6 +67,26 @@ object RecipeSearch {
             }.sortedByDescending { it.matched } // stable: ties keep the library's order
     }
 
+    /** The catalogue's one-word names, as [words] keeps them: what [namesOf] takes for an ingredient of its own. */
+    fun knownNames(names: Iterable<String>): Set<String> = names.map(::words).filter { it.size == 1 }.map { it.single() }.toSet()
+
+    /**
+     * Every name an ingredient answers to: its [line]'s own words, the catalogue's [name] and [plural], and the catalogue's
+     * other names for it. Not one of those that holds another ingredient's name ([known]) that isn't in its own: "banana
+     * shallot" would have "banana" find every shallot, and "orange pepper" every pepper.
+     */
+    fun namesOf(
+        line: String,
+        name: String?,
+        plural: String?,
+        synonyms: List<String>,
+        known: Set<String>,
+    ): List<String> {
+        val own = listOf(line) + listOfNotNull(name, plural)
+        val mine = own.flatMap(::words).toSet()
+        return own + synonyms.filter { s -> words(s).none { it in known && it !in mine } }
+    }
+
     /** Lower case, accents folded, plurals folded, split into words. */
     fun words(s: String): List<String> = CatalogKey.of(s).split(' ', '-', '\'').filter { it.isNotEmpty() }.map(::stem)
 
@@ -82,7 +102,8 @@ object RecipeSearch {
             val hit =
                 q.indices.all { j ->
                     val w = text[i + j]
-                    if (prefix && j == last) w.startsWith(q[j]) || w == q[j] else w == q[j]
+                    // "tomatoe", on the way to "tomatoes": one letter past the word as it is kept, and still it.
+                    if (prefix && j == last) w.startsWith(q[j]) || w == q[j] || (w.length > 3 && q[j] == w + "e") else w == q[j]
                 }
             if (hit) return true
         }
@@ -97,6 +118,8 @@ object RecipeSearch {
         when {
             w.length > 4 && w.endsWith("ies") -> w.dropLast(2)
             w.length > 4 && w.endsWith("ie") -> w.dropLast(1)
+            // turkeys → turkey → turkei, as "turkey" is kept: the s-rule alone left "turkey", which found nothing.
+            w.length > 4 && w.endsWith("ys") -> stem(w.dropLast(1))
             w.length > 3 && w.endsWith("y") -> w.dropLast(1) + "i"
             w.length > 4 && w.endsWith("oes") -> w.dropLast(2)
             w.length > 4 && (w.endsWith("ches") || w.endsWith("shes") || w.endsWith("xes") || w.endsWith("sses")) -> w.dropLast(2)

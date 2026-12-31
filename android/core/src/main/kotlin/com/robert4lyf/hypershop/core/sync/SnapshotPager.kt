@@ -48,13 +48,16 @@ data class SnapshotInput(
  *
  * Every page carries the envelope and the ack data — reserved first, so an
  * ack always fits. Aisles then items fill each page up to [PayloadCap.bytes].
- * When everything would need more than [PayloadCap.maxPages] pages, items are
- * dropped in this order until it fits:
+ * When everything would need more than [PayloadCap.maxPages] pages, or is more
+ * rows than [PayloadCap.maxItems], items are dropped in this order until it fits:
  *  1. DONE items, except those ticked in the last 30 minutes and those in the
  *     current aisle;
  *  2. every name shortened to 16 characters;
  *  3. unticked items, from the end of the store order.
  * Dropped items are counted in `more` ("+N on phone").
+ *
+ * Shorter names make no fewer rows, so what is over the row budget after step 1
+ * goes by step 3's rule before step 2 is tried: the names are cut only for size.
  */
 object SnapshotPager {
     const val RECENT_MS = 30 * 60 * 1000L
@@ -81,6 +84,15 @@ object SnapshotPager {
         items = keep
         paginate(input, items, dropped, cap)?.let { return it }
 
+        // Rows over the watch's budget: no name is short enough to help, so they go as in step 3.
+        if (items.size > cap.maxItems) {
+            val within = items.toMutableList()
+            while (within.size > maxOf(cap.maxItems, 0)) within.removeAt(lastToGo(within))
+            dropped += items.size - within.size
+            items = within
+            paginate(input, items, dropped, cap)?.let { return it }
+        }
+
         // 2. Short names.
         items = items.map { it.copy(name = it.name.take(SHORT_NAME)) }
         paginate(input, items, dropped, cap)?.let { return it }
@@ -88,16 +100,17 @@ object SnapshotPager {
         // 3. Unticked items from the end of the store order (DONE ones that
         //    survived step 1 stay: they are recent or in the current aisle).
         val list = items.toMutableList()
-        while (true) {
-            val i = list.indexOfLast { !it.done }.takeIf { it >= 0 } ?: list.lastIndex
-            if (i < 0) break
-            list.removeAt(i)
+        while (list.isNotEmpty()) {
+            list.removeAt(lastToGo(list))
             dropped++
             paginate(input, list, dropped, cap)?.let { return it }
         }
         return paginate(input, emptyList(), dropped, cap)
             ?: error("payload cap ${cap.bytes} cannot hold even the envelope and acks")
     }
+
+    /** Step 3's next row to leave off: the last still to buy, or the last of all when none is. */
+    private fun lastToGo(items: List<PagerItem>): Int = items.indexOfLast { !it.done }.takeIf { it >= 0 } ?: items.lastIndex
 
     /**
      * An ack-only page (`pgs = 0`): the reply to a batch that changed nothing.
@@ -140,13 +153,14 @@ object SnapshotPager {
         return input.copy(ackedThrough = through, ackExceptions = ax.take(n))
     }
 
-    /** Pages for exactly these items, or null when more than maxPages would be needed. */
+    /** Pages for exactly these items, or null when more than maxPages would be needed or they are over the row budget. */
     private fun paginate(
         input: SnapshotInput,
         items: List<PagerItem>,
         dropped: Int,
         cap: PayloadCap,
     ): List<SnapshotPage>? {
+        if (items.size > cap.maxItems) return null
         // Only aisles with something shown; `left` still counts every unticked
         // item, so the watch can show "+N on phone" for what was left off.
         val left = input.items.filter { !it.done }.groupingBy { it.aisleCode }.eachCount()

@@ -117,7 +117,11 @@ class SafeFetcher(
     suspend fun fetch(url: String): FetchResult =
         withContext(Dispatchers.IO) {
             fetchBlocking(url, PAGE_ACCEPT, PAGE_TYPES, MAX_BYTES) { finalUrl, ct, buf, body ->
-                val charset = body.contentType()?.charset() ?: sniffCharset(buf) ?: Charsets.UTF_8
+                // A byte order mark says UTF-8 over the header and the page, as it does to a browser, and is no part of
+                // the page: left in, it is a character before `<html>`, and the page's head is read as its body.
+                val marked = buf.rangeEquals(0, UTF8_BOM)
+                if (marked) buf.skip(UTF8_BOM.size.toLong())
+                val charset = if (marked) Charsets.UTF_8 else body.contentType()?.charset() ?: sniffCharset(buf) ?: Charsets.UTF_8
                 FetchResult.Ok(finalUrl, ct, buf.readString(asBrowsersDo(charset)))
             }
         }
@@ -230,11 +234,16 @@ class SafeFetcher(
      * head (`<meta charset>` or `http-equiv`), as older recipe blogs do; decoding
      * such a page as UTF-8 turns every "½" and "é" into a replacement character.
      * Looked for in the first 1024 bytes, as browsers do; an unknown name is ignored.
+     * A tag that says UTF-16 or UTF-32 was found by reading the page a byte a letter, so the page is neither: browsers
+     * take it for UTF-8, and so does this. Told by what the charset would write for the tag itself, not by its name.
      */
     private fun sniffCharset(buf: okio.Buffer): java.nio.charset.Charset? {
         val head = buf.copy().readString(minOf(buf.size, 1024L), Charsets.ISO_8859_1)
         val name = META_CHARSET.find(head)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() } ?: return null
-        return runCatching { java.nio.charset.Charset.forName(name) }.getOrNull()
+        val named = runCatching { java.nio.charset.Charset.forName(name) }.getOrNull() ?: return null
+        // One that cannot write at all (a few only read) is left as it says.
+        val asAscii = runCatching { TAG.toByteArray(named).contentEquals(TAG.toByteArray(Charsets.US_ASCII)) }.getOrDefault(true)
+        return if (asAscii) named else Charsets.UTF_8
     }
 
     /**
@@ -252,6 +261,8 @@ class SafeFetcher(
                 """<meta[^>]+charset\s*=\s*["']?([A-Za-z0-9_\-:.]+)|<meta[^>]+content\s*=\s*["'][^"']*charset=([A-Za-z0-9_\-:.]+)""",
                 RegexOption.IGNORE_CASE,
             )
+        private const val TAG = "<meta charset="
+        private val UTF8_BOM = okio.ByteString.of(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
         const val MAX_REDIRECTS = 5
         const val CALL_TIMEOUT_S = 30L
         const val MAX_BYTES = 3L * 1024 * 1024

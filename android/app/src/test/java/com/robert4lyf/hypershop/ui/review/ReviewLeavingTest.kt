@@ -1,6 +1,9 @@
 package com.robert4lyf.hypershop.ui.review
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.robert4lyf.hypershop.core.model.AisleCode
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.data.ImportJobEntity
 import com.robert4lyf.hypershop.di.AppContainer
@@ -13,7 +16,12 @@ import com.robert4lyf.hypershop.testutil.TestContainer
 import com.robert4lyf.hypershop.testutil.await
 import com.robert4lyf.hypershop.testutil.awaitTrue
 import com.robert4lyf.hypershop.testutil.readyJob
+import com.robert4lyf.hypershop.ui.common.UiMessage
+import com.robert4lyf.hypershop.ui.util.factoryFor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -380,5 +388,122 @@ class ReviewLeavingTest {
         assertEquals(null, failed.reason)
         assertEquals(0, claude.requestCount)
         claude.shutdown()
+    }
+
+    private val split = arrayOf("2 onions" to "onion", "zorblax and frobnitz" to "zorblax", "zorblax and frobnitz" to "frobnitz")
+
+    /** [hunt-23] A line put at home by hand that Claude reads as two things: both are at home, not only the first. */
+    @Test
+    fun bothHalvesOfALinePutAtHomeStayThereWhenClaudeSplitsIt() {
+        claude.enqueue(answer(*split).setHeadersDelay(1, TimeUnit.SECONDS))
+        val c = keyed()
+        val job = runBlocking { c.readyJob("2 onions", "zorblax and frobnitz", claudePending = true) }
+        val vm = ReviewViewModel(c, job)
+        val before = (await(vm.state) { it is ReviewState.Ready } as ReviewState.Ready).ui
+        vm.setInStock(before.aisles.flatMap { it.second }.single { "zorblax" in it.key }.key, true)
+        assertEquals(setOf("name:zorblax", "name:frobnitz"), byClaude(vm).atHome())
+        // Opened again it is as it was left.
+        assertEquals(setOf("name:zorblax", "name:frobnitz"), byClaude(ReviewViewModel(c, job)).atHome())
+    }
+
+    /** [hunt-23] The same when the answer lands with the review gone: it is opened on both halves at home. */
+    @Test
+    fun bothHalvesAreAtHomeWhenTheAnswerLandsAfterTheReviewWasLeft() {
+        claude.enqueue(answer(*split).setHeadersDelay(1500, TimeUnit.MILLISECONDS))
+        val c = keyed()
+        val job = runBlocking { c.readyJob("2 onions", "zorblax and frobnitz", claudePending = true) }
+        val store = ViewModelStore()
+        val vm = ViewModelProvider(store, factoryFor { ReviewViewModel(c, job) })[ReviewViewModel::class.java]
+        val before = (await(vm.state) { it is ReviewState.Ready } as ReviewState.Ready).ui
+        val key = before.aisles.flatMap { it.second }.single { "zorblax" in it.key }.key
+        vm.setInStock(key, true)
+        await(vm.state) { it is ReviewState.Ready && key in it.ui.atHome() }
+        awaitTrue { runBlocking { c.importJobs.get(job) }?.result?.atHomeLines?.isNotEmpty() == true }
+        // Back: the review is gone, the call goes on, and its answer is kept on the job.
+        store.clear()
+        awaitTrue { runBlocking { c.importJobs.get(job) }?.result?.lines?.size == 3 }
+        assertEquals(setOf("name:zorblax", "name:frobnitz"), byClaude(ReviewViewModel(c, job)).atHome())
+    }
+
+    private fun ReviewUi.keys() = aisles.flatMap { it.second }.map { it.key }
+
+    /** Both of what the tests below decide for a row have landed: at home, and moved to Frozen for this time. */
+    private fun ReviewUi.atHomeInTheFreezer(key: String) =
+        aisles.flatMap { it.second }.any { it.key == key && it.inStock && it.aisle == AisleCode.FROZEN }
+
+    /**
+     * [hunt-23] What was decided for a row goes with its last line. Something put at home, its line removed, and typed
+     * in again later is a new row, to add like anything typed on the review: it came back "At home", and was never bought.
+     */
+    @Test
+    fun whatWasDecidedForARowGoesWithItsLastLine() {
+        val c = TestContainer.create()
+        val job = runBlocking { c.readyJob("2 onions", "50g zorblax", "1 carrot") }
+        val vm = ReviewViewModel(c, job)
+        assertEquals(3, ready(vm).addCount)
+        vm.setInStock("name:zorblax", true)
+        vm.moveAisle("name:zorblax", AisleCode.FROZEN, always = false)
+        await(vm.state) { it is ReviewState.Ready && it.ui.atHomeInTheFreezer("name:zorblax") }
+        vm.removeLine(vm.sheet("name:zorblax")!!.lines.single().id)
+        await(vm.state) { it is ReviewState.Ready && "name:zorblax" !in it.ui.keys() }
+        assertTrue(vm.addLine("100g zorblax"))
+        val typed = (await(vm.state) { it is ReviewState.Ready && "name:zorblax" in it.ui.keys() && !it.ui.busy } as ReviewState.Ready).ui
+        assertEquals(emptySet<String>(), typed.atHome())
+        assertEquals(3, typed.addCount)
+        assertTrue(typed.aisles.flatMap { it.second }.single { it.key == "name:zorblax" }.aisle != AisleCode.FROZEN)
+        // And opened again: still to add. A row that is still there keeps what was decided for it.
+        vm.setInStock("cat:carrot", true)
+        await(vm.state) { it is ReviewState.Ready && "cat:carrot" in it.ui.atHome() }
+        awaitTrue { runBlocking { c.importJobs.get(job) }?.result?.inStockKeys == listOf("cat:carrot") }
+        val again = ready(ReviewViewModel(c, job))
+        assertEquals(setOf("cat:carrot"), again.atHome())
+        assertEquals(2, again.addCount)
+    }
+
+    /** [hunt-23] Undo of removing a row's last line brings the row back as it was decided: at home, in the aisle it was moved to. */
+    @Test
+    fun undoOfRemovingARowsLastLineBringsBackWhatWasDecidedForIt() {
+        val c = TestContainer.create()
+        val vm = ReviewViewModel(c, runBlocking { c.readyJob("2 onions", "50g zorblax", "1 carrot") })
+        ready(vm)
+        val said = mutableListOf<UiMessage>()
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch { vm.events.collect { said += it } }
+        vm.setInStock("name:zorblax", true)
+        vm.moveAisle("name:zorblax", AisleCode.FROZEN, always = false)
+        await(vm.state) { it is ReviewState.Ready && it.ui.atHomeInTheFreezer("name:zorblax") }
+        vm.removeLine(vm.sheet("name:zorblax")!!.lines.single().id)
+        await(vm.state) { it is ReviewState.Ready && "name:zorblax" !in it.ui.keys() }
+        awaitTrue { said.any { it.undo != null && it.text.startsWith("Removed") } }
+        runBlocking { said.first { it.text.startsWith("Removed") }.undo!!.invoke() }
+        val back = (await(vm.state) { it is ReviewState.Ready && "name:zorblax" in it.ui.keys() && !it.ui.busy } as ReviewState.Ready).ui
+        assertEquals(setOf("name:zorblax"), back.atHome())
+        assertEquals(AisleCode.FROZEN, back.aisles.flatMap { it.second }.single { it.key == "name:zorblax" }.aisle)
+        assertEquals(2, back.addCount)
+        // Typed in again meanwhile, it is a row decided since: Undo puts the line back and leaves the row to add.
+        vm.removeLine(vm.sheet("name:zorblax")!!.lines.single().id)
+        await(vm.state) { it is ReviewState.Ready && "name:zorblax" !in it.ui.keys() }
+        assertTrue(vm.addLine("100g zorblax"))
+        await(vm.state) { it is ReviewState.Ready && "name:zorblax" in it.ui.keys() }
+        awaitTrue { said.count { it.undo != null && it.text.startsWith("Removed") } == 2 }
+        runBlocking { said.last { it.text.startsWith("Removed") }.undo!!.invoke() }
+        await(vm.state) { it is ReviewState.Ready && vm.sheet("name:zorblax")?.lines?.size == 2 }
+        assertEquals(emptySet<String>(), ready(vm).atHome())
+        watching.cancel()
+    }
+
+    /** [hunt-23] Lines pasted for a page are cleaned and capped as shared ones are: no soft hyphen in a name, and 300 lines of 500. */
+    @Test
+    fun pastedLinesAreCleanedAndCappedAsSharedOnesAre() {
+        val c = TestContainer.create()
+        val job = c.failedJob()
+        val vm = ReviewViewModel(c, job)
+        await(vm.state) { it is ReviewState.Failed }
+        vm.useLines(listOf("75g but\u00ADter\n\uFEFF2\u200B onions") + (1..400).map { "$it g ${"x".repeat(600)}" })
+        val ui = ready(vm)
+        assertTrue(ui.keys().toString(), ui.keys().containsAll(listOf("cat:butter", "cat:onion")))
+        val kept = runBlocking { c.importJobs.get(job) }!!.result!!
+        assertEquals(300, kept.rawLines.size)
+        assertEquals(listOf("75g butter", "2 onions"), kept.rawLines.take(2))
+        assertTrue(kept.rawLines.all { it.length <= 500 })
     }
 }

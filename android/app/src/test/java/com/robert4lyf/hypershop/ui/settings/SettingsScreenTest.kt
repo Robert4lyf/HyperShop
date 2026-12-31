@@ -151,6 +151,14 @@ class SettingsScreenTest {
         assertFalse(watchCanRetry(WatchLinkState.APP_READY, null))
     }
 
+    /** [hunt-23] A watch that is connected but whose app never answered is not "connected" as far as shopping goes. */
+    @Test
+    fun aWatchWhoseAppIsSilentSaysSo() {
+        assertEquals("The watch app didn't answer", watchStatus(WatchLinkState.CONNECTED, "The watch app didn't answer"))
+        assertEquals("Watch connected", watchStatus(WatchLinkState.CONNECTED, null))
+        assertEquals("Watch connected", watchStatus(WatchLinkState.APP_READY, null))
+    }
+
     @Test
     fun aSpinnerUntilTheSettingsAreRead() {
         show(SettingsUi())

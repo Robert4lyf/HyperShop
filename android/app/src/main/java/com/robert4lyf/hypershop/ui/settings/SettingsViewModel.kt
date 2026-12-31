@@ -610,7 +610,8 @@ fun watchStatus(
 ): String =
     when (state) {
         WatchLinkState.APP_READY -> "Watch connected"
-        WatchLinkState.CONNECTED -> "Watch connected"
+        // The watch is there and its app has not answered (yet): once the link says so, so does this.
+        WatchLinkState.CONNECTED -> problem ?: "Watch connected"
         WatchLinkState.NOT_INSTALLED -> problem ?: "Install HyperShop on the watch"
         WatchLinkState.DISCONNECTED -> problem ?: "Watch not connected"
         WatchLinkState.NO_SDK -> problem ?: "Garmin Connect isn't available"

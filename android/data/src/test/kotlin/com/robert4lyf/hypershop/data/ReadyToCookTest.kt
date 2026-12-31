@@ -175,6 +175,32 @@ class ReadyToCookTest {
             assertEquals(emptySet<String>(), ready())
         }
 
+    /** [hunt-23] Added, one thing of it ticked while "Undo" showed, and undone: it is off the list, and Finish doesn't call it ready. */
+    @Test
+    fun anAddUndoneAfterATickIsNotReadyToCook() =
+        runBlocking {
+            val stew = r.save("Stew", "2 onions", "3 carrots")
+            val added = planner.addToList(stew) as com.robert4lyf.hypershop.core.merge.ApplyResult.Applied
+            buy("onion")
+            planner.takeBack(added.useId)
+            assertEquals(emptyList<Long>(), r.repo.usesOnList().map { it.useId })
+            assertEquals(0, r.repo.finish().ready)
+            assertEquals(emptySet<String>(), ready())
+        }
+
+    /** [hunt-23] The same in the shop with the ticked row wanted by another recipe too: "Clear all" and a swipe are not Finish. */
+    @Test
+    fun clearingWithATickedRowPartlyBoughtIsNotFinishingEither() =
+        runBlocking {
+            onList("Stew", "2 onions", "3 carrots")
+            buy("onion")
+            onList("Soup", "1 onion", "2 leeks")
+            r.repo.removeUnbought(r.repo.snapshot().itemByKey("cat:carrot")!!.id)
+            assertEquals(emptySet<String>(), ready())
+            r.repo.clearAll()
+            assertEquals(emptySet<String>(), ready())
+        }
+
     /** Made without the carrots that weren't to be had: buying them next week isn't that stew again. */
     @Test
     fun cookedWithoutTheLastThingStaysCooked() =
@@ -255,7 +281,7 @@ class ReadyToCookTest {
             val stew = onList("Stew", "2 onions")
             r.repo.setRating(stew, 4)
             r.repo.markReady(stew)
-            val removed = r.repo.removeFromLibrary(stew)
+            val removed = r.repo.removeFromLibrary(stew)!!
             assertEquals(emptySet<String>(), ready())
             r.repo.restoreToLibrary(removed)
             assertEquals(setOf(stew), ready())

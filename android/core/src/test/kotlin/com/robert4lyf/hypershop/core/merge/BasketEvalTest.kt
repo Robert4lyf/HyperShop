@@ -212,8 +212,9 @@ class BasketEvalTest {
          * salted butter" is labelled "butter", from before the split, and the list now names it salted butter, as asked.
          * The label stands, so "named as the label" is one fewer; Y.18, "jar" a unit of its own (asked for by the owner),
          * [165, 143, 155, 153]; a container of another size than the catalogue's counted as what it holds,
-         * [165, 143, 155, 154].
+         * [165, 143, 155, 154]; [hunt-23], a name the catalogue has with "for" in it ("beef for braising") read whole,
+         * [165, 144, 155, 154].
          */
-        val FLOORS = listOf(165, 143, 155, 154)
+        val FLOORS = listOf(165, 144, 155, 154)
     }
 }

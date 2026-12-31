@@ -69,6 +69,9 @@ class BackupFileValidatorTest {
         refused(edit { copy(shoppingUnit = "bag\u0000") }, "shopping unit")
         refused(edit { copy(gramsPerCup = Double.NaN) }, "grams per cup")
         refused(edit { copy(gramsPerCup = 0.0) }, "grams per cup")
+        // [hunt-23] Above nothing, but nothing once kept to the thousandth: the list divided by it.
+        refused(edit { copy(gramsPerCup = 0.0004) }, "grams per cup")
+        assertEquals(emptyList<String>(), problems(edit { copy(gramsPerCup = 0.001) }))
         refused(edit { copy(synonyms = listOf("")) }, "bad synonyms")
         refused(edit { copy(synonyms = List(51) { "s$it" }) }, "bad synonyms")
         refused(edit { copy(packNote = "x".repeat(301)) }, "overlong note")

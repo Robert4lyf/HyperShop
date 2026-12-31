@@ -75,7 +75,7 @@ class PhotoRetentionTest {
     fun removedThenUndoneKeepsEverything() {
         val key = rated("Chilli", Color.RED)
         val photo = c.photoOf(key)!!
-        val copies = runBlocking { c.repository.removeFromLibrary(key) }
+        val copies = runBlocking { c.repository.removeFromLibrary(key)!! }
         // The app restarts with the Undo still showing: the copy is kept, so the note and the photo are.
         start()
         assertNotNull(note(key))

@@ -192,6 +192,89 @@ class LineIdentityTest {
         assertFalse(short.lines[1].check)
     }
 
+    private val french =
+        listOf(
+            line("2 oignons", null, name = "oignons"),
+            line("sel et poivre", null, name = "sel et poivre"),
+            line("200 g farine", 200, name = "farine"),
+            line("50 g beurre", 50, name = "beurre"),
+            line("eau", null, name = "eau"),
+        )
+
+    /** As many lines back as went, and not the same ones: "sel et poivre" read as two, and the water left out. */
+    private val english =
+        listOf(
+            line("2 onions", null, name = "onion"),
+            line("salt", null, name = "salt"),
+            line("pepper", null, name = "black pepper"),
+            line("200 g plain flour", 200, name = "plain flour"),
+            line("50 g butter", 50, name = "butter"),
+        )
+
+    /**
+     * [hunt-23] A translation with as many lines as the recipe is not thereby the same lines. Paired by their place, the
+     * butter's correction was laid over Claude's flour: no flour on the list, and butter twice.
+     */
+    @Test
+    fun aTranslationWithAsManyLinesIsNotPairedByPlaceWhenThePairsDisagree() {
+        val o = LineIdentity.originsOf(french)
+        val mine = french[3].copy(quantity = Rational.of(100))
+        val before = french.toMutableList().also { it[3] = mine }
+        val r = LineIdentity.reconcile(english, before, o, fixed(LineCorrection(o[3], mine)))
+        // Not lined up: the review's lines stand, each once, the corrected one as corrected and the rest to check.
+        assertEquals(listOf("oignons", "sel et poivre", "farine", "beurre", "eau"), r.lines.map { it.name })
+        assertEquals(o, r.origins)
+        assertEquals(Rational.of(100), r.lines[3].quantity)
+        assertEquals(listOf(true, true, true, false, true), r.lines.map { it.check })
+    }
+
+    /**
+     * [hunt-23] The same for a line put at home by hand: it is not followed to whichever of Claude's lines has its
+     * place. Claude's reading stands, as new lines, and none of them is the one that was at home.
+     */
+    @Test
+    fun aLineAtHomeIsNotFollowedByItsPlaceAlone() {
+        val o = LineIdentity.originsOf(french)
+        val r = LineIdentity.reconcile(english, french, o, emptyMap(), atHome = setOf(o[3]))
+        assertEquals(english, r.lines)
+        assertTrue(r.origins.none { it in o })
+        // Lined up, figure for figure: followed where the line has a figure to tell it by, and not where it has none.
+        val fr = listOf(line("100 g sucre", 100), line("sel", null, name = "sel"))
+        val en = listOf(line("100 g sugar", 100, name = "sugar"), line("salt", null, name = "salt"))
+        val ofr = LineIdentity.originsOf(fr)
+        assertEquals(ofr, LineIdentity.reconcile(en, fr, ofr, emptyMap(), atHome = setOf(ofr[0])).origins)
+        val salt = LineIdentity.reconcile(en, fr, ofr, emptyMap(), atHome = setOf(ofr[1]))
+        assertEquals(en, salt.lines)
+        assertEquals(listOf(ofr[0], LineOrigin("salt", 0)), salt.origins)
+        // A correction with no figure to tell it by is laid over nothing: the review's lines stand.
+        val mine = fr[1].copy(name = "sea salt")
+        val kept = LineIdentity.reconcile(en, listOf(fr[0], mine), ofr, fixed(LineCorrection(ofr[1], mine)))
+        assertEquals(listOf("100 g sucre", "sel"), kept.lines.map { it.raw })
+        assertEquals("sea salt", kept.lines[1].name)
+        // "1 1/2" and "1½" are the same figure, however Claude writes it back.
+        val half = listOf(line("1 1/2 tasses de lait", null, name = "lait"), line("2 oeufs", null, name = "oeufs"))
+        val oh = LineIdentity.originsOf(half)
+        val back = listOf(line("1½ cups milk", null, name = "milk"), line("2 eggs", null, name = "eggs"))
+        val three = half[1].copy(quantity = Rational.of(3))
+        assertEquals(
+            listOf("milk", "oeufs"),
+            LineIdentity.reconcile(back, listOf(half[0], three), oh, fixed(LineCorrection(oh[1], three))).lines.map { it.name },
+        )
+    }
+
+    /** [hunt-23] The second half of a line Claude split is a new line, and known as a part of the line it came from. */
+    @Test
+    fun theFurtherPartsOfASplitLineAreKnownAsPartsOfIt() {
+        val one = listOf(line("2 onions", null, name = "onions"), line("salt and pepper", null, name = "salt and pepper"))
+        val o = LineIdentity.originsOf(one)
+        val split = listOf(one[0], line("salt and pepper", null, name = "salt"), line("salt and pepper", null, name = "black pepper"))
+        val r = LineIdentity.reconcile(split, one, o, emptyMap())
+        assertEquals(mapOf(r.origins[2] to o[1]), r.partOf)
+        // At home by hand: every part of the line is. The onions were not, and are not.
+        assertEquals(listOf(o[1], r.origins[2]), r.atHomeWithParts(listOf(o[1])))
+        assertEquals(listOf(o[0]), r.atHomeWithParts(listOf(o[0])))
+    }
+
     @Test
     fun withNoCorrectionsClaudesReadingIsTakenWhole() {
         val again = listOf(cakeSugar.copy(name = "caster sugar"), icingSugar.copy(name = "icing sugar"))

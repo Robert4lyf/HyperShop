@@ -252,6 +252,72 @@ class PagerTest {
         assertEquals(12 - shown.size, pages[0].more)
     }
 
+    /**
+     * [hunt-23] The watch holds only so many rows, however few bytes each is. Past the row
+     * budget the long-bought rows go first, as they do for size, and are counted as left off.
+     */
+    @Test
+    fun aRowBudgetLeavesOldBoughtRowsOffFirst() {
+        val now = 100 * 60_000L
+        val bought = List(40) { item(it + 1, done = true, tickedAt = now - 60 * 60_000L) }
+        val toBuy = List(110) { item(it + 41, if (it < 60) "PRODUCE" else "BAKING") }
+        val roomy = PayloadCap(4000, 16)
+        assertEquals(150, assembled(SnapshotPager.build(input(bought + toBuy), roomy)).second.size, "the pages alone would take it all")
+
+        val pages = SnapshotPager.build(input(bought + toBuy), roomy.copy(maxItems = 120))
+        val shown = assembled(pages).second
+        assertEquals((41..150).toList(), shown.map { it.id })
+        assertEquals(40, pages[0].more)
+        assertEquals(toBuy.map { it.name }, shown.map { it.name }, "there was room for the names: none is cut")
+    }
+
+    /**
+     * [hunt-23] With too much still to buy, rows go from the end of the store order; what was
+     * just ticked and the aisle being shopped stay, and "+N on phone" and each aisle's count
+     * still say everything that is left.
+     */
+    @Test
+    fun rowsOverTheBudgetAreCountedAsLeftOff() {
+        val now = 100 * 60_000L
+        val items =
+            List(70) { item(it + 1) } +
+                item(71, "DAIRY_EGGS", done = true, tickedAt = 0) +
+                item(72, "BAKING", done = true, tickedAt = now - 5 * 60_000L) +
+                item(73, "BAKING", done = true, tickedAt = now - 60 * 60_000L) +
+                List(70) { item(it + 74, "BAKING") }
+        val pages = SnapshotPager.build(input(items, current = "DAIRY_EGGS"), PayloadCap(4000, 16, maxItems = 120))
+        val (aisles, shown) = assembled(pages)
+        assertEquals(120, shown.size)
+        // 73 was bought long ago in another aisle; the 22 after it are the end of the store order.
+        assertEquals((1..72).toList() + (74..121).toList(), shown.map { it.id })
+        assertEquals(23, pages[0].more)
+        assertTrue(pages.all { it.more == 23 })
+        assertEquals(70, aisles.first { it.code == "PRODUCE" }.left)
+        assertEquals(70, aisles.first { it.code == "BAKING" }.left, "the rows left off are still to buy")
+        assertEquals(items.first { it.id == 1 }.name, shown.first().name, "there was room for the names: none is cut")
+    }
+
+    /** Ticked a minute before [input]'s now. */
+    private val justNow = 99 * 60_000L
+
+    /** [hunt-23] The row budget and the size work together: a list over both still fits its pages. */
+    @Test
+    fun aRowBudgetNeverBreaksTheCap() {
+        runBlocking {
+            checkAll(Arb.list(Arb.int(0..2), 0..60), Arb.int(200..1200), Arb.int(0..40)) { aisleIdx, capBytes, rows ->
+                val items =
+                    aisleIdx
+                        .mapIndexed { i, a -> item(i + 1, aisles[a].code, done = i % 3 == 0, tickedAt = if (i % 2 == 0) 0 else justNow) }
+                        .sortedBy { i -> aisles.indexOfFirst { it.code == i.aisleCode } }
+                val pages = SnapshotPager.build(input(items), PayloadCap(capBytes, 16, maxItems = rows))
+                for (p in pages) assertTrue(PayloadSize.of(WatchCodec.encodePage(p)) <= capBytes, "page ${p.page} over $capBytes")
+                val shown = assembled(pages).second
+                assertTrue(shown.size <= rows, "${shown.size} rows for a budget of $rows")
+                assertEquals(items.size, shown.size + pages[0].more)
+            }
+        }
+    }
+
     @Test
     fun leftCountsEveryUntickedItemInTheAisle() {
         val items = List(30) { item(it + 1) } + item(31, "BAKING", done = true, tickedAt = 0)

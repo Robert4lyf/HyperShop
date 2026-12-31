@@ -87,7 +87,8 @@ object BackupFileValidator {
             check(e.displayPolicy in policies, "$at: unknown display ${e.displayPolicy.take(40)}")
             check(e.shoppingUnit.length <= MAX_UNIT && e.shoppingUnit.none { it.isISOControl() }, "$at: a bad shopping unit")
             check(
-                e.gramsPerCup == null || (e.gramsPerCup.isFinite() && e.gramsPerCup > 0 && e.gramsPerCup <= 10_000),
+                // More than nothing once kept to the thousandth: 0.0004 restored, and the list then divided by zero.
+                e.gramsPerCup == null || (EntryEdit.weighs(e.gramsPerCup) && e.gramsPerCup <= 10_000),
                 "$at: grams per cup out of range",
             )
             check((e.packNote?.length ?: 0) <= MAX_NOTE && (e.group?.length ?: 0) <= MAX_NAME, "$at: an overlong note or group")

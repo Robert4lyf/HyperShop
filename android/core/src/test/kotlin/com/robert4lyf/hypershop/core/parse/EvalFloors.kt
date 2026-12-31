@@ -22,7 +22,9 @@ object EvalFloors {
 
     // Y.18: "jar" became a unit (owner). rc-165 "1 (16-ounce) jar prepared salsa" is labelled "1.0 other", from when
     // "jar" was an "other" word, and now reads "1 jar" unflagged: one fewer unit and shown, one more accepted. The label stands.
-    val RELEASE_C = Floors(right = 264, name = 264, quantity = 284, unit = 280, catalogue = 263, shown = 281, acceptedWrongAtMost = 9)
+    // [hunt-23]: rc-034 "900g beef for braising such as skirt…" is braising steak, where it was "beef": one more right,
+    // named and filed, and one fewer accepted wrong.
+    val RELEASE_C = Floors(right = 265, name = 265, quantity = 284, unit = 280, catalogue = 264, shown = 281, acceptedWrongAtMost = 8)
     val FINAL = Floors(right = 116, name = 118, quantity = 135, unit = 135, catalogue = 118, shown = 133, acceptedWrongAtMost = 10)
     val T = Floors(right = 114, name = 114, quantity = 134, unit = 134, catalogue = 112, shown = 131, acceptedWrongAtMost = 14)
 

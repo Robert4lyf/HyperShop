@@ -323,7 +323,7 @@ class UsesTest {
             val recipeId = r.repo.snapshot().uses[a.useId]!!.recipeId!!
             r.repo.removeUse(a.useId)
             val key = r.db.dao().recipe(recipeId)!!.libraryKey!!
-            val copies = r.repo.removeFromLibrary(key)
+            val copies = r.repo.removeFromLibrary(key)!!
             assertEquals(1, copies.copies.size)
             assertTrue(r.db.dao().recipesByKey(key).all { it.lastAddedAt == null })
             r.repo.restoreToLibrary(copies)

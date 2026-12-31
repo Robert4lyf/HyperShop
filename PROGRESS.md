@@ -1445,3 +1445,84 @@ Five reviewers read the app afresh, four others tried to disprove each of their 
   - "10 minute noodles" and "5 ingredients" in a caption were taken for the recipe's lines, and Claude was not asked.
   - Left as it is: KNOWN_ISSUES 62.
   - Check: `ReadyToCookTest`, `ReviewLeavingTest`, `RationalTest`.
+
+### A fourth bug hunt (2026-12-30)
+
+Seven finders, one to a part (the list's data, backup and start-up, the watch, bringing recipes in, reading lines, the
+recipe screens, the list's screens), each told what three hunts had fixed. 53 findings, none of them the app closing or a
+list lost. Each was run as a failing test before it was fixed, or left with its reason.
+
+- [x] [hunt-23] The list, saved recipes and what lines say.
+  - More servings that used up exactly what an edit had set aside as spare left a row with nothing on it, that could not be
+    ticked or swiped. What is drawn on stays on the row it was bought on.
+  - Bought by the piece, then the line edited to a weight ("2 onions" made "600g onions"): the two bought lost their amount and
+    none of the 600 g was asked for, at any servings. The two stay bought and the weight is asked for.
+  - A swipe, more servings, then Undo: the old amount came back under the new number. It comes back as that number takes
+    (lemons for juice counted afresh).
+  - Finish, then "Remove", with a row partly bought: the row stayed as "Bought · 1 item" and took a second Finish. It goes with
+    the shop it was bought in, and the one Undo brings it back.
+  - Something bought and not yet finished is out of sight under "Bought": typed again it said "already on your list". It is to
+    buy again.
+  - Undo of "Add to list" (or of an import) after one thing of it was ticked left the recipe "On your list", and Finish called
+    it ready to cook. It is off the list, as "Remove from list" leaves one; what was bought stays bought.
+  - "Clear all" or a swipe in the shop marked a recipe ready when its ticked row was wanted by another recipe too.
+  - An edit that corrects "Serves N" and also adds or takes out a line is still a correction: the list's copy is for that many
+    too (it stayed on the old number, and the cooking view then scaled what was bought).
+  - "Delete recipe", then Edit on its shopping still on the list, put the recipe back in Recipes. A second tap on "Delete
+    recipe" or on "Remove from list" took the place of the Undo that worked with one that did nothing.
+  - A recipe put on the list again moved to the top of "Recently saved". Undo of a second "Add to list" forgot the first in
+    "Most used": the meal the first add planned stays planned (`RecipesViewModelTest`'s Undo test said it went, and now says this).
+  - Arrange items came back by itself after a look at Group by recipe, and every shut aisle opened after one. A save whose
+    ingredient file couldn't be written made the next save of that item say "Saved" and save nothing.
+  - "2 bunches coriander" and a tablespoon more showed as "coriander", and one was bought; so did "1 bunch" with "1 pack".
+  - Cooking view: "2 tins (800g)" for half was "1 tin (800g)". A size after several of a thing stays as written.
+  - "600ml hot vegetable stock" and "300ml lukewarm water" were things to buy of their own. "Peas in the pod" were frozen peas
+    and "beef for braising" plain beef: rc-034 of the release C set reads right now, so its floors and recorded reading went up,
+    and the basket's "named as the label" with them.
+  - Search: "banana" found every shallot recipe (a shallot is also a "banana shallot") and "orange" every pepper; "tomatoe" on
+    the way to "tomatoes" lost the dish, and "turkeys" never found a turkey. A collection of chicken took in chicken gravy.
+  - "Juice of ½ a lemon" was an item called "a lemon". Imperial: 450 g read "16oz" and 454 g "1¼lb"; both are 1lb.
+  - Left as they are: KNOWN_ISSUES 63 to 68.
+  - Check: `RegressionTest`, `DisplayBuyTest`, `DisplayTest`, `LineScalerTest`, `ReadAsWrittenTest`, `RecipeSearchTest`,
+    `CollectionRuleTest` (`:core`), `RecipeServingsTest`, `ReadyToCookTest`, `PlannerTest` (`:data`), `ListStandsTest`,
+    `ListScreenTest`, `ListViewModelTest`, `RecipesViewModelTest` (`:app`).
+- [x] [hunt-24] The same hunt: backups, your own ingredients, and the link to the watch.
+  - A backup made by an older version while the list was "Group by type" was refused as damaged, and so was one holding a
+    row of an item long gone or a page title over 2,000 letters. Each is read as today's version would have written it.
+  - A file made by hand could hold megabytes in a store's name, an ingredient id or a recipe's book: it restored, and the list
+    could not be read again. Every text a backup holds has a length now.
+  - "Restore this backup? 4 recipes" counted every copy an Edit or "Add again" had made. It counts recipes.
+  - After a restore that changed the units or the store being walked, the watch and the widget went on showing the old ones
+    until the next change. The list's revs move once more when the settings are in.
+  - Undo of deleting an ingredient of yours brought back the ingredient, and not the "always use instead" and swaps that other
+    ingredients had for it.
+  - "Grams per cup" of 0.0004 was kept as nothing and divided by: the list closed the app at every draw. It is refused where
+    it is typed and in a backup, and one already kept is taken as none given.
+  - The watch was sent every row on the list, the bought ones too: a few hundred, where its app has 128 KB for everything. It
+    gets 120 at most (an estimate, not measured on a watch); old bought rows go first, and "+N on phone" counts the rest.
+  - If Garmin Connect never said whether the watch app was there, Settings said "Watch connected" for good, with nothing to
+    tap. After ten seconds it says "The watch app didn't answer" with "Try again", and coming back to the app asks once more.
+  - A list sent to the watch could carry acknowledgements newer than itself: a tick was settled and then shown undone. The
+    two are read together.
+  - Not run against Garmin Connect or on a watch: KNOWN_ISSUES 69.
+  - Check: `BackupManagerTest`, `BackupFileValidatorTest`, `IngredientLibraryTest`, `LibraryViewModelTest`,
+    `ConnectIqWatchLinkTest`, `SettingsScreenTest`, `WatchSyncCoordinatorTest` (`:app`), `BackupTest` (`:data`), `PagerTest` in
+    `CodecTest.kt` (`:core`), the sync model.
+- [x] [hunt-25] The same hunt: bringing recipes in, and the review.
+  - On the review, something put "At home", its line then removed, and the ingredient typed in again started "At home": it
+    was never bought. What was decided for a row goes with its last line, and comes back with that line's Undo.
+  - A recipe in another language, corrected while Claude read it: when Claude's lines were as many as the page's but not the
+    same ones (one read as two, one left out), each correction went over its neighbour. An ingredient was lost and another
+    bought twice. Lines are paired by their place only where every pair says the same figures.
+  - A line put "At home" that Claude read as two things ("ginger and garlic") kept only the first of them at home.
+  - A line break inside one ingredient of a page's data ("1 1/2 cups", then "plain flour") made two ingredients of it.
+  - A soft hyphen, a zero-width space or an accent written apart, inside a word, made an ingredient nobody knew that looked
+    right on the screen ("but-ter"). They are taken out of what a page, a share, a paste or the keyboard gives.
+  - A page that starts with a byte order mark lost its title; one that calls itself UTF-16 in plain letters was read as
+    nonsense; a page address with a "|" in it lost the recipe's photo; an empty `recipeIngredient` hid the older `ingredients`.
+  - A very long page or paste made an import too big to read back, and the next start let it go without a word. Pasted and
+    typed lines are capped as shared ones are (300 lines of 500 letters), and an import is never kept bigger than can be read:
+    its method goes first, then lines from the end.
+  - Left as they are: KNOWN_ISSUES 70.
+  - Check: `ExtractorTest`, `SafeFetcherTest` (`:extract`), `TokeniserTest` (`:core`), `LineIdentityTest`, `ImportJobsTest`,
+    `SharedTextTest`, `OversizeImportTest`, `ReviewLeavingTest` (`:app`).

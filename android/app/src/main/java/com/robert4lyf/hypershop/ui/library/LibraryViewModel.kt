@@ -190,7 +190,10 @@ class LibraryViewModel(
      */
     suspend fun save(f: EntryForm): String? {
         val grams = f.gramsPerCup.trim().replace(',', '.').takeIf { it.isNotEmpty() }?.toDoubleOrNull()
-        if (f.gramsPerCup.isNotBlank() && (grams == null || grams <= 0 || grams > 2000)) return "Grams per cup must be a number up to 2000"
+        // A weight, not merely above nothing: 0.0004 is kept as 0, and the list divided by it.
+        if (f.gramsPerCup.isNotBlank() && (grams == null || !EntryEdit.weighs(grams) || grams > 2000)) {
+            return "Grams per cup must be a number up to 2000"
+        }
         val before = f.id.takeIf { it.isNotBlank() }?.let { c.catalog.byId[it] }
         // Swaps name other ingredients: each must be in the library (add it first if not).
         val swapNames = f.swaps.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }
@@ -253,6 +256,8 @@ class LibraryViewModel(
             val previous = c.library.edits.value[id]
             val staple = key in c.repository.staples()
             val always = c.repository.overrideOf(key)
+            // Deleting one of yours makes the others forget it ("always use instead", swaps): Undo reminds them.
+            val named = if (bundled) emptyList() else c.library.edits.value.values.filter { id in it.swaps || it.replaceWith == id }
             c.library.reset(id)
             c.repository.rekeyIfCatalogChanged(if (bundled) emptyMap() else mapOf(id to name))
             // Moved to another aisle by the edit (an older version kept that apart, as an "always"): back it goes, unless
@@ -263,6 +268,8 @@ class LibraryViewModel(
                 previous?.let {
                     {
                         c.library.save(it)
+                        // After it is back: an edit never names an ingredient that isn't there.
+                        c.library.pointBackTo(id, named)
                         c.repository.rekeyIfCatalogChanged()
                         if (home != null) {
                             moved(key, was.aisle)

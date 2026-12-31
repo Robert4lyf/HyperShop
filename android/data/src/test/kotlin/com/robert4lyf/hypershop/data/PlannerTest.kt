@@ -7,6 +7,7 @@ import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.plan.Week
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -197,6 +198,48 @@ class PlannerTest {
             assertNull(l.itemByKey("cat:courgette"))
             assertEquals(1, l.ticks.size)
             assertTrue(meals().isEmpty())
+        }
+
+    /** [hunt-23] Added, taken off, added again and that undone: the first add's meal is still planned, off the list. */
+    @Test
+    fun undoOfASecondAddLeavesTheFirstOnesMeal() =
+        runBlocking {
+            val key = r.save("Chilli", "2 onions")
+            val first = add(key)
+            r.now += 1000
+            r.repo.removeFromList(first.useId)
+            r.now += 1000
+            val second = add(key)
+            assertEquals(second.useId, r.db.dao().mealsOfRecipe(key).single().useId)
+            planner.takeBack(second.useId)
+            assertNull(r.db.dao().mealsOfRecipe(key).single().useId)
+            assertNull(onions())
+        }
+
+    /** [hunt-23] A saved recipe put on the list again is not saved again: it keeps its place among the recently saved. */
+    @Test
+    fun addingToTheListDoesNotMoveWhenItWasSaved() =
+        runBlocking {
+            val a = r.save("Chilli", "2 onions")
+            r.now += 60_000
+            val b = r.save("Soup", "1 leek")
+            r.now += 60_000
+            add(a)
+
+            suspend fun saved(key: String) = r.repo.observeLibrary().first().single { it.key == key }.lastAddedAt
+            assertTrue(saved(a) < saved(b))
+        }
+
+    /** [hunt-23] A second "Remove from list" of what is off it already says nothing: its Undo took the place of the first one's. */
+    @Test
+    fun removingFromTheListTwiceIsOnce() =
+        runBlocking {
+            val use = add(r.save("Chilli", "2 onions", "1 courgette")).useId
+            r.repo.tick(r.repo.snapshot().itemByKey("cat:onion")!!.id)
+            val removed = r.repo.removeFromList(use)!!
+            assertNull(r.repo.removeFromList(use))
+            assertTrue(r.repo.undoRemoveFromList(removed))
+            assertEquals(listOf(use), r.repo.usesOnList().map { it.useId })
         }
 
     @Test

@@ -170,6 +170,17 @@ class DisplayBuyTest {
         assertEquals("ground cumin", row("1 jar ground cumin", "1 tsp ground cumin", key = "cumin").main)
     }
 
+    /** [hunt-23] Two bunches and a spoonful more are two bunches: the row said "coriander", and one was bought. */
+    @Test
+    fun wholePacksOfAHerbAreCountedWhateverElseIsAsked() {
+        assertTrue(row("2 bunches coriander", "1 tbsp chopped coriander", key = "coriander").main.startsWith("2 "))
+        assertTrue(row("1 bunch parsley", "1 pack parsley", key = "parsley").main.startsWith("2 "))
+        assertTrue(row("2 bunches parsley", "3 sprigs parsley", key = "parsley").main.startsWith("2 "))
+        // One and a little is still not said to be two, nor one.
+        assertEquals("coriander", row("1 bunch coriander", "1 tbsp chopped coriander", key = "coriander").main)
+        assertEquals("ground cumin", row("1 jar ground cumin", "1 tsp ground cumin", key = "cumin").main)
+    }
+
     @Test
     fun addingMoreNeverMeansFewerPacks() {
         // Bug hunt, December: 510 g was two cartons, and with a teaspoon more, one.

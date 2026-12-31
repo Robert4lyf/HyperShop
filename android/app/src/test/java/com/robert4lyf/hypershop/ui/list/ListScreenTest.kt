@@ -269,6 +269,32 @@ class ListScreenTest {
         compose.onNodeWithTag("item-1").assertExists()
     }
 
+    /** [hunt-23] An aisle shut stays shut after a look at Group by recipe: every one of them opened on the way back. */
+    @Test
+    fun anAisleStaysShutAcrossAChangeOfView() {
+        var ui by androidx.compose.runtime.mutableStateOf(SAMPLE_LIST)
+        compose.setContent { HyperShopTheme(dark = false, dynamicColor = false) { ListScreen(ui, actions) } }
+        compose.onNodeWithTag("aisle-PRODUCE").performClick()
+        compose.onNodeWithTag("item-1").assertDoesNotExist()
+        ui = SAMPLE_LIST.copy(view = com.robert4lyf.hypershop.settings.ListView.RECIPE)
+        compose.waitForIdle()
+        ui = SAMPLE_LIST
+        compose.waitForIdle()
+        compose.onNodeWithTag("item-1").assertDoesNotExist()
+        compose.onNodeWithTag("item-4").assertExists()
+        // And something more to buy in it still opens it.
+        ui =
+            SAMPLE_LIST.copy(
+                aisles =
+                    SAMPLE_LIST.aisles.map {
+                            (a, rows) ->
+                        a to if (a == AisleCode.PRODUCE) rows + rows.first().copy(id = 99, name = "leek") else rows
+                    },
+            )
+        compose.waitForIdle()
+        compose.onNodeWithTag("item-99").assertExists()
+    }
+
     @Test
     fun collapsingOrOpeningAnAisleMovesTheRestStraightToTheirPlace() {
         show()

@@ -9,9 +9,13 @@ import com.robert4lyf.hypershop.core.sync.WatchMessage
 import com.robert4lyf.hypershop.core.sync.WatchOp
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.testutil.TestContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -265,6 +269,44 @@ class WatchSyncCoordinatorTest {
                 assertEquals(changes, link.tried)
                 withTimeout(10_000) { while (link.got.isEmpty()) delay(20) }
                 assertEquals("after $changes", c.repository.epochAndRev().second.toInt(), sync.sent.value)
+            }
+        }
+
+    /**
+     * [hunt-23] A batch can land while a push is being put together. The acks a list travels with are never
+     * from after it: the watch would settle a tick that the list then shows undone. (A race, so many rounds
+     * on two threads: before the fix a round in a few went wrong, and none may.)
+     */
+    @Test
+    fun acksAreNeverNewerThanTheListTheyTravelWith() =
+        runBlocking {
+            val c = TestContainer.create()
+            c.addTyped(listOf("2 onions"))
+            c.hello()
+            val onion = c.pages().flatMap { it.items }.single()
+            val epoch = c.repository.listEpoch().toInt()
+            c.fake().sent.clear()
+
+            val rounds = 150
+            // revAfter[seq]: the listRev once that tick was in.
+            val revAfter = IntArray(rounds + 1)
+            revAfter[0] = c.repository.epochAndRev().second.toInt()
+            val pusher = launch(Dispatchers.Default) { while (isActive) c.watchSync.push(force = true) }
+            for (seq in 1..rounds) {
+                val op = WatchOp(seq, onion.id, seq % 2 == 1, revAfter[seq - 1], 1_760_000_010L + seq)
+                c.watchSync.handle(WatchCodec.encode(WatchMessage.Ops(epoch, install, listOf(op))))
+                revAfter[seq] = c.repository.epochAndRev().second.toInt()
+            }
+            pusher.cancelAndJoin()
+
+            assertTrue("every tick and untick moved the list", revAfter.toList().zipWithNext().all { (a, b) -> b > a })
+            val lists = c.pages().filter { it.pages > 0 }
+            assertTrue("lists went out meanwhile", lists.isNotEmpty())
+            for (p in lists) {
+                assertTrue(
+                    "acked through ${p.ackedThrough}, beside list ${p.listRev} from before it (${revAfter[p.ackedThrough]})",
+                    p.listRev >= revAfter[p.ackedThrough],
+                )
             }
         }
 

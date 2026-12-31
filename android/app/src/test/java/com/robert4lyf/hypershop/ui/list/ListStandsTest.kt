@@ -529,6 +529,56 @@ class ListStandsTest {
         assertTrue(snapshot().isDone(id("onion")))
     }
 
+    /** [hunt-23] Bought, more of it asked for, and the shop finished with "Remove": nothing of that shop stays on the list. */
+    @Test
+    fun takingTheLeftoversOffTakesARowPartlyBoughtToo() {
+        val vm = model()
+        add(vm, "2 onions")
+        go(vm.toggle(id("onion")))
+        add(vm, "1 onion", "milk")
+        go(vm.toggle(id("milk")))
+        val before = rows()
+        go(vm.finishShopping())
+        message(vm)
+        vm.dropLeftovers()
+        val said = message(vm)!!
+        assertEquals("Shopping finished: 1 bought · 1 taken off", said.text)
+        assertEquals(emptyList<String>(), rows())
+        run { said.undo!!() }
+        assertEquals(before, rows())
+    }
+
+    /** [hunt-23] Bought and not finished, it is under "Bought": typed again, it is to buy again, not "already on your list". */
+    @Test
+    fun somethingBoughtAndTypedAgainIsToBuyAgain() {
+        val vm = model()
+        go(vm.addTyped("milk"))
+        message(vm)
+        go(vm.toggle(id("milk")))
+        assertTrue(snapshot().isDone(id("milk")))
+        go(vm.addTyped("milk"))
+        val said = message(vm)!!
+        assertFalse(said.text, "already" in said.text)
+        assertFalse(snapshot().isDone(id("milk")))
+        assertEquals(1, snapshot().liveItems.size)
+        // Its Undo takes back only what was typed: the milk bought stays bought.
+        run { said.undo!!() }
+        assertTrue(snapshot().isDone(id("milk")))
+    }
+
+    /** [hunt-23] Arranging, then Group by recipe (which has no arranging), and back: the list is the list again. */
+    @Test
+    fun arrangingEndsWhenTheViewIsGroupedByRecipe() {
+        val vm = model()
+        add(vm, "2 onions")
+        vm.arrange(true)
+        await(vm.ui) { it.arranging }
+        go(vm.setView(ListView.RECIPE))
+        await(vm.ui) { it.view == ListView.RECIPE }
+        go(vm.setView(ListView.STORE))
+        assertFalse(await(vm.ui) { it.view == ListView.STORE }.arranging)
+    }
+
     @Test
     fun finishingSaysWhatCanBeCooked() {
         recipe("Stew", "2 onions", "1 carrot")

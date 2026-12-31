@@ -2,10 +2,12 @@ package com.robert4lyf.hypershop.importing
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.robert4lyf.hypershop.core.model.UnitLocale
+import com.robert4lyf.hypershop.data.ImportJobEntity
 import com.robert4lyf.hypershop.testutil.TestContainer
 import com.robert4lyf.hypershop.testutil.awaitJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -47,7 +49,9 @@ class OversizeImportTest {
                     ImportResult(null, "Fine", null, UnitLocale.METRIC, "MANUAL", lines),
                 )
             val huge = ImportResult(null, "a".repeat(2_500_000), null, UnitLocale.METRIC, "MANUAL", lines)
-            c.importJobs.enqueueReady(ImportInput("", null), huge)
+            // Written as it was then, past [ImportJobs], which keeps nothing that big now.
+            val json = Json.encodeToString(ImportResult.serializer(), huge)
+            c.db.dao().insertJob(ImportJobEntity(0, JobState.READY.name, """{"url":""}""", json, null, c.clock()))
             assertEquals(2, c.importJobs.ready.first().size)
             c.importJobs.dropUnreadable()
             assertEquals(listOf(fine), c.importJobs.ready.first().map { it.id })

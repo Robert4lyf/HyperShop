@@ -71,4 +71,16 @@ class TokeniserTest {
             assertTrue(ms < 50, "tokenising a ${line.length}-char line took $ms ms")
         }
     }
+
+    /**
+     * [hunt-23] What nobody sees in a line goes before it is read, and a letter with its accent apart is the letter;
+     * what parts words and lines, and what is seen, stays.
+     */
+    @Test
+    fun whatNobodySeesIsTakenOutOfALine() {
+        assertEquals("100 g butter", Unseen.without("\uFEFF100 g but\u00ADter\u200B\u200C\u200D\u2060\u200E\u0007"))
+        assertEquals("cr\u00e8me fra\u00eeche", Unseen.without("cre\u0300me frai\u0302che"))
+        assertEquals("\u00bd tsp\tsalt\n1\u20132\u00a0eggs", Unseen.without("\u00bd tsp\tsalt\n1\u20132\u00a0eggs"))
+        assertEquals(listOf(Kind.NUM, Kind.WORD, Kind.WORD), kinds(Unseen.without("100 g but\u00ADter")))
+    }
 }

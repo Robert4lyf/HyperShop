@@ -860,10 +860,15 @@ class ListRepository(
         return n
     }
 
-    /** The uses with something still to buy, and nothing ticked that waits for Finish: that is what says they are ready. */
+    /**
+     * The uses with something still to buy, and nothing ticked that waits for Finish: that is what says they are ready.
+     * Ticked on a row that still wants more for somebody else counts too: it is on the list, bought, and not finished.
+     */
     private fun waiting(l: ShoppingList): Set<Long> {
-        val ticked = l.liveItems.filter { l.isDone(it.id) }.map { it.id }.toSet()
-        return l.uses.keys.filter { id -> l.progress(id).toBuy > 0 && l.contributionsOfUse(id).none { it.itemId in ticked } }.toSet()
+        val live = l.liveItems.map { it.id }.toSet()
+        return l.uses.keys.filter { id ->
+            l.progress(id).toBuy > 0 && l.contributionsOfUse(id).none { it.coveredBy != null && it.itemId in live }
+        }.toSet()
     }
 
     private suspend fun changeNote(
@@ -1054,7 +1059,7 @@ class ListRepository(
         dao.markAdded(recipeId, (previous?.lastAddedAt ?: clock()) + 1)
         val serves = r.servingsOriginal
         // Corrected, not rewritten: only with the same amounts is a new number true of the copies already on the list.
-        if (edit && serves != null && previous != null && amounts(previous.id) == amounts(recipeId)) {
+        if (edit && serves != null && previous != null && sameAmounts(previous.id, recipeId)) {
             relabel(key, previous.servingsOriginal, serves, like = previous.id)
         }
         addedToLibrary(recipeId, keepTime = true)
@@ -1075,6 +1080,29 @@ class ListRepository(
     private suspend fun amounts(recipeId: Long) =
         dao.lines(recipeId).map { json.decodeFromString(ParsedIngredient.serializer(), it.parsedJson) }
             .map { Triple(it.quantity, it.quantityMax, it.unit) }
+
+    /**
+     * No ingredient the two copies share has another amount: [b] is [a] corrected (a line added or taken out, and how
+     * many it serves), not written again for another number. By name and which of that name, so "2 onions" made
+     * "1 onion" is another amount whatever else stayed.
+     */
+    private suspend fun sameAmounts(
+        a: Long,
+        b: Long,
+    ): Boolean {
+        suspend fun byName(id: Long): Map<Pair<String, Int>, Triple<Rational?, Rational?, QtyUnit?>> {
+            val seen = HashMap<String, Int>()
+            return dao.lines(id).map { json.decodeFromString(ParsedIngredient.serializer(), it.parsedJson) }.associate { p ->
+                val name = p.name.trim().lowercase()
+                val nth = seen.merge(name, 1, Int::plus)!!
+                (name to nth) to Triple(p.quantity, p.quantityMax, p.unit)
+            }
+        }
+        val one = byName(a)
+        val other = byName(b)
+        val shared = one.keys.intersect(other.keys)
+        return shared.isNotEmpty() && shared.all { one[it] == other[it] }
+    }
 
     /**
      * "Set servings" on a saved recipe: how many it serves as it is written. No amount changes, on the recipe or on the
@@ -1122,7 +1150,7 @@ class ListRepository(
         val written = amounts(like)
         val copies =
             dao.recipesByKey(key).filter { it.servingsOriginal == null || it.servingsOriginal == from }
-                .filter { it.id == like || amounts(it.id) == written }.associateBy { it.id }
+                .filter { it.id == like || amounts(it.id) == written || sameAmounts(it.id, like) }.associateBy { it.id }
         for (id in copies.keys) dao.setServingsOriginal(id, to)
         val old = load()
         val uses = old.uses.values.mapNotNull { u -> copies[u.recipeId]?.let { u.id to now(u.servings, it.servingsOriginal) } }.toMap()
@@ -1149,7 +1177,15 @@ class ListRepository(
             prune(recipeId)
             return
         }
-        dao.markAdded(recipeId, correctedSince(recipeId, editOf) ?: clock())
+        val key = dao.recipe(recipeId)?.let { it.libraryKey ?: it.url ?: "r:${it.id}" }
+        val saved = key?.let { savedCopy(it, except = recipeId) }
+        // "Delete recipe", and then an edit of the copy still on the list: of this shopping only. Marked as added it
+        // put the recipe back in Recipes, stars, notes and all.
+        val deleted = saved == null && editOf?.let { dao.recipe(it) }?.let { it.libraryKey != null && it.lastAddedAt == null } == true
+        if (deleted) return
+        // A recipe saved already keeps its place among them (a moment after the copy before, as [saveToLibrary]): put
+        // on the list again it is not saved again, and "Recently saved" and every order's last word go by when it was.
+        dao.markAdded(recipeId, correctedSince(recipeId, editOf) ?: saved?.lastAddedAt?.plus(1) ?: clock())
         prune(recipeId)
     }
 
@@ -1183,9 +1219,11 @@ class ListRepository(
      * start-up purge, so [restoreToLibrary] (Undo) can bring the entry back.
      * Returns what to restore.
      */
-    suspend fun removeFromLibrary(key: String): RemovedFromLibrary =
+    suspend fun removeFromLibrary(key: String): RemovedFromLibrary? =
         db.withTransaction {
             val saved = dao.recipesByKey(key).filter { it.lastAddedAt != null }
+            // Gone already (a second tap): nothing to say, and no Undo that would bring nothing back.
+            if (saved.isEmpty()) return@withTransaction null
             // Its portions in the freezer stay, under the name it had last.
             saved.maxByOrNull { it.lastAddedAt!! }?.title?.let { dao.nameFrozen(key, it.trim().take(MAX_TITLE)) }
             dao.forgetKey(key)
@@ -1523,7 +1561,8 @@ class ListRepository(
             val old = load()
             val cs = old.contributionsOfUse(useId)
             if (cs.any { it.coveredBy != null }) {
-                old.withdraw(cs.filter { it.coveredBy == null }.map { it.id }.toSet())?.let { persist(old, it) }
+                val kept = old.withdraw(cs.filter { it.coveredBy == null }.map { it.id }.toSet()) ?: old
+                persist(old, shelved(kept, useId))
                 return@withTransaction
             }
             val use = old.uses[useId]
@@ -1537,6 +1576,28 @@ class ListRepository(
             if (recipeId != null && dao.uses().none { it.recipeId == recipeId }) {
                 db.openHelper.writableDatabase.execSQL("DELETE FROM Recipe WHERE id = ?", arrayOf(recipeId))
             }
+        }
+    }
+
+    /**
+     * An add undone with something of it bought since: the purchase stays, and the recipe is off the list as "Remove
+     * from list" leaves one ([removeFromList]). Left there it stayed "On your list" with nothing to buy, and the next
+     * Finish called it ready to cook.
+     */
+    private fun shelved(
+        l: ShoppingList,
+        useId: Long,
+    ): ShoppingList {
+        val use = l.uses[useId]?.takeIf { it.kind == UseKind.RECIPE && it.archivedAt == null } ?: return l
+        return l.copy(uses = l.uses + (useId to use.copy(archivedAt = clock())), listRev = l.listRev + 1)
+    }
+
+    /** [shelved], for [Planner.takeBack]. */
+    internal suspend fun shelve(useId: Long) {
+        db.withTransaction {
+            val l = load()
+            val next = shelved(l, useId)
+            if (next !== l) persist(l, next)
         }
     }
 
@@ -1567,6 +1628,8 @@ class ListRepository(
             val cs = l.contributionsOfUse(useId)
             if (cs.none { it.coveredBy != null }) return@withTransaction removeUse(useId)?.let { ListRemoval(use = it) }
             val w = l.withdrawKeeping(cs.filter { it.coveredBy == null }.map { it.id }.toSet())
+            // Off the list already (a second tap): nothing to do, and no Undo to take the place of the first one's.
+            if (w == null && use.archivedAt != null) return@withTransaction null
             val kept = w?.first ?: l
             // The hand-added group is never archived: later hand adds go into it, and it would stay hidden.
             val archive = use.kind == com.robert4lyf.hypershop.core.merge.UseKind.RECIPE
@@ -1817,15 +1880,46 @@ class ListRepository(
         db.withTransaction {
             val waiting = waiting(load())
             val gone = write { l -> l.withdrawKeeping(finished.leftShares) }
-            gone to finished.ready + markReady(load(), waiting, finished.stamp)
+            // A row the shop left partly bought is, with the rest taken off, bought and nothing more: it goes with that
+            // shop, into its trip and under its stamp, so the one Undo brings it back. Left on the list it was a bought
+            // row that took a second Finish (and made a second trip) to clear.
+            val l = load()
+            val rows = gone?.contributions.orEmpty().map { it.itemId }.toSet()
+            val done = l.liveItems.filter { it.id in rows && l.isDone(it.id) }
+            if (done.isNotEmpty()) {
+                persist(l, l.finishRows(done.map { it.id }.toSet(), finished.stamp))
+                recordTrip(l, done, finished.stamp, into = dao.tripAt(finished.stamp)?.id)
+            }
+            val boughtFor = done.flatMap { l.contributionsOf(it.id) }.map { it.useId }.toSet()
+            gone to finished.ready + markReady(load(), waiting + boughtFor, finished.stamp)
         }
 
     /** Undo of [removeUnbought] and [takeOffLeft]: the shares back, unbought. False when nothing could come back. */
     suspend fun undoRemoveUnbought(w: Withdrawn): Boolean =
         db.withTransaction {
             if (w.at != 0L) dao.clearReadyAt(w.at)
-            write { l -> l.reinstate(w)?.let { it to true } } ?: false
+            // Read before the write: which of the lines are juice, bought as whole fruit, and for how many each is written.
+            val fruit = fruitOf(load(), w.servings.keys)
+            write { l -> l.reinstate(w, fruit)?.let { it to true } } ?: false
         }
+
+    /** How many whole lemons or limes each line of juice of [useIds]' recipes is at so many servings ([rescaled]'s rule). */
+    private suspend fun fruitOf(
+        l: ShoppingList,
+        useIds: Set<Long>,
+    ): (Long, Int) -> Rational? {
+        val lines = HashMap<Long, Triple<ParsedIngredient, UnitLocale, Int>>()
+        for (recipe in useIds.mapNotNull { l.uses[it]?.recipeId }.distinct().mapNotNull { dao.recipe(it) }) {
+            val serves = recipe.servingsOriginal?.takeIf { it > 0 } ?: continue
+            val locale = UnitLocale.valueOf(recipe.unitLocale)
+            for (line in dao.lines(recipe.id)) {
+                lines[line.id] = Triple(json.decodeFromString(ParsedIngredient.serializer(), line.parsedJson), locale, serves)
+            }
+        }
+        return { line, n ->
+            lines[line]?.let { (p, locale, serves) -> merger.fruitFor(p, locale, Rational.of(n.toLong(), serves.toLong())) }
+        }
+    }
 
     /** Soft-deletes; returns the stamp for Undo. */
     suspend fun softDelete(itemId: Long): Long = takeOff { l, stamp -> l.softDelete(itemId, stamp) }
@@ -1875,9 +1969,11 @@ class ListRepository(
         l: ShoppingList,
         bought: List<com.robert4lyf.hypershop.core.merge.ListItem>,
         stamp: Long,
+        /** The trip these belong to, when it is there already ([takeOffLeft]). */
+        into: Long? = null,
     ) {
         if (bought.isEmpty()) return
-        val tripId = dao.insertTrip(TripEntity(finishedAt = stamp))
+        val tripId = into ?: dao.insertTrip(TripEntity(finishedAt = stamp))
         val manual = l.uses.values.filter { it.kind == UseKind.MANUAL }.map { it.id }.toSet()
         dao.insertTripItems(
             bought.map { item ->
@@ -2272,6 +2368,15 @@ class ListRepository(
      */
     suspend fun watchAck(installId: Int): WatchReply =
         db.withTransaction { reply(installId, dao.install(installId)?.lastSeq ?: 0, full = true) }
+
+    /**
+     * [watchView] and, for [acksFor], its [watchAck], read together. Acks read after the list could cover a
+     * batch the list does not show yet: the watch would drop a tick as done and be shown the row unticked.
+     */
+    suspend fun watchViewWithAck(
+        storeId: Long,
+        acksFor: Int?,
+    ): Pair<WatchListView, WatchReply?> = db.withTransaction { watchView(storeId) to acksFor?.let { watchAck(it) } }
 
     private suspend fun reply(
         installId: Int,

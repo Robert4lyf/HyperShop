@@ -2,6 +2,7 @@ package com.robert4lyf.hypershop.importing
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -73,5 +74,32 @@ class SharedTextTest {
     fun linesBesideALinkGoWithIt() {
         assertEquals(listOf("2 eggs", "100g flour"), SharedText.parse("2 eggs\n100g flour https://a.example/x\n")!!.lines)
         assertEquals(emptyList<String>(), SharedText.parse("Chicken Chow Mein | RecipeTin Eats\nhttps://a.example/x")!!.lines)
+    }
+
+    /** [hunt-23] A soft hyphen, a zero-width space or a byte order mark in shared lines is no part of an ingredient's name. */
+    @Test
+    fun whatNobodySeesInSharedLinesIsNoPartOfThem() {
+        assertEquals(listOf("100 g butter", "2 eggs"), SharedText.lines("100 g but\u00ADter\n\uFEFF2\u200B eggs\n\u200B"))
+        assertEquals(
+            listOf("Nan's cake", "100 g butter"),
+            SharedText.parse("Nan's cake\n100 g but\u00ADter\nhttps://example.com/cake")!!.lines,
+        )
+        // A letter and its accent apart are the letter; a fraction stays a fraction.
+        assertEquals(
+            listOf("200 ml cr\u00e8me fra\u00eeche", "\u00bd tsp salt"),
+            SharedText.lines("200 ml cre\u0300me frai\u0302che\n\u00bd tsp salt"),
+        )
+    }
+
+    /** [hunt-23] Lines pasted or typed are cleaned and capped as shared ones are: 300 of them, 500 characters each. */
+    @Test
+    fun pastedAndTypedLinesAreCleanedAndCappedAsSharedOnesAre() {
+        assertEquals(listOf("100 g butter", "2 eggs"), SharedText.tidy(listOf("  100 g but\u00ADter ", "\u200B", "", "2 eggs")))
+        val many = SharedText.tidy((1..400).map { "$it ${"x".repeat(600)}" })
+        assertEquals(300, many.size)
+        assertTrue(many.all { it.length == 500 })
+        // One line is a recipe when it is typed, though not when it is shared.
+        assertEquals(listOf("2 eggs"), SharedText.tidy(listOf("2 eggs")))
+        assertNull(SharedText.lines("2 eggs"))
     }
 }

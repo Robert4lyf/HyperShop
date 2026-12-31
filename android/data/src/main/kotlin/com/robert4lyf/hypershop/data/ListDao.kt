@@ -585,6 +585,9 @@ interface ListDao {
     @Query("SELECT * FROM TripItem")
     suspend fun allTripItems(): List<TripItemEntity>
 
+    @Query("SELECT * FROM Trip WHERE finishedAt = :stamp ORDER BY id LIMIT 1")
+    suspend fun tripAt(stamp: Long): TripEntity?
+
     /** Undo of "Finish shopping": the trip it recorded. */
     @Query("DELETE FROM Trip WHERE finishedAt = :stamp")
     suspend fun deleteTripAt(stamp: Long)

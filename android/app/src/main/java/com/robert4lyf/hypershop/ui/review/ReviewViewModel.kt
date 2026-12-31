@@ -37,7 +37,9 @@ import com.robert4lyf.hypershop.importing.LineCorrection
 import com.robert4lyf.hypershop.importing.LineIdentity
 import com.robert4lyf.hypershop.importing.LineOrigin
 import com.robert4lyf.hypershop.importing.PhotoStore
+import com.robert4lyf.hypershop.importing.Reconciled
 import com.robert4lyf.hypershop.importing.ReviewLines
+import com.robert4lyf.hypershop.importing.SharedText
 import com.robert4lyf.hypershop.ui.common.UiMessage
 import com.robert4lyf.hypershop.ui.common.webLink
 import com.robert4lyf.hypershop.ui.list.sizedAmount
@@ -403,7 +405,9 @@ class ReviewViewModel(
             aisleMoves = now.aisleMoves,
             corrections = now.corrections,
             edited = now.edited,
-            claudeBefore = ReviewLines(now.lines, LineIdentity.originsOf(now)).takeIf { now.corrections.isNotEmpty() },
+            // For the rows at home by hand as well: which of Claude's lines theirs became is told from these.
+            claudeBefore =
+                ReviewLines(now.lines, LineIdentity.originsOf(now)).takeIf { now.corrections.isNotEmpty() || now.atHomeLines.isNotEmpty() },
         )
     }
 
@@ -530,9 +534,11 @@ class ReviewViewModel(
         for (c in from.corrections) corrections[c.origin] = c
         // An answer from Claude saved while corrections stood: they are laid over it here.
         val before = from.claudeBefore
+        var atHome = from.atHomeLines
         val r =
             if (before != null && before.lines.size == before.origins.size) {
-                val rec = LineIdentity.reconcile(from.lines, before.lines, before.origins, corrections.toMap())
+                val rec = LineIdentity.reconcile(from.lines, before.lines, before.origins, corrections.toMap(), atHome.toSet())
+                atHome = rec.atHomeWithParts(atHome)
                 from.copy(lines = rec.lines, origins = rec.origins, claudeBefore = null)
             } else {
                 from.copy(origins = LineIdentity.originsOf(from), claudeBefore = null)
@@ -565,7 +571,7 @@ class ReviewViewModel(
                     decisions.remove(k)
                 }
             }
-            decideNewRows(r, r.atHomeLines)
+            decideNewRows(r, atHome)
         }
         recompute()
     }
@@ -573,7 +579,8 @@ class ReviewViewModel(
     /**
      * Claude can read a line as other items than the rules did: "Salt and pepper" was one, and becomes salt and black
      * pepper. A row nothing was decided for starts as on any import (always at home, or to add), or at home when all of
-     * its lines were in rows put there by hand ([atHome]).
+     * its lines were in rows put there by hand ([atHome]; every part of a line Claude split is that line's,
+     * [com.robert4lyf.hypershop.importing.Reconciled.atHomeWithParts]).
      */
     private fun decideNewRows(
         r: ImportResult,
@@ -687,7 +694,8 @@ class ReviewViewModel(
     }
 
     private suspend fun readLines(lines: List<String>) {
-        val picked = lines.flatMap { it.lines() }.map { it.trim() }.filter { it.isNotEmpty() }
+        // Pasted from anywhere: cleaned and capped as a share's lines are, and as a page's.
+        val picked = SharedText.tidy(lines.flatMap { it.lines() })
         if (picked.isEmpty()) return
         val claude = c.reviewGate.visible.value && c.apiKeyStore.get() != null
         _state.value = ReviewState.Loading(if (claude) STAGE_CLAUDE else STAGE_LINES)
@@ -754,6 +762,12 @@ class ReviewViewModel(
             withContext(Dispatchers.Default) {
                 val p = c.repository.preview(s, servings, decisions.toMap(), aisleMoves.toMap(), replacing)
                 preview = p
+                // What was decided for a row is the row's, and goes with its last line: butter put at home, its line
+                // removed and "100g butter" typed in later is a new row, to add like anything typed here. Kept, it came
+                // back at home, and was never bought. ([restoreLine] puts a removed line's back with it.)
+                val here = p.rows.mapTo(HashSet()) { it.target.mergeKey }
+                decisions.keys.retainAll(here)
+                aisleMoves.keys.retainAll(here)
                 // Decided by being there to see: an ingredient typed here is to add, also when it is always at home, and
                 // stays so when the review is opened again or Claude's reading lands ([decideNewRows]).
                 for (row in p.rows) decisions.putIfAbsent(row.target.mergeKey, RowDecision())
@@ -1015,22 +1029,30 @@ class ReviewViewModel(
         again: ImportResult,
         before: ImportResult,
     ) {
-        val atHome = atHomeByHand(before)
+        var atHome = atHomeByHand(before)
         val read = again.parsedBy == ParsedBy.CLAUDE || before.lines.isEmpty()
-        val kept = if (read) keepCorrections(again, before, corrections.toMap()) else notRead(before, again)
+        val kept =
+            if (read) {
+                val fixed = corrections.toMap()
+                val r = LineIdentity.reconcile(again.lines, before.lines, LineIdentity.originsOf(before), fixed, atHome.toSet())
+                atHome = r.atHomeWithParts(atHome)
+                keepCorrections(again, before, fixed, r)
+            } else {
+                notRead(before, again)
+            }
         store(kept)
         result = kept
         decideNewRows(kept, atHome)
     }
 
-    /** Claude's reading with the user's corrections laid over it, line by line ([LineIdentity.reconcile]). */
+    /** Claude's reading with the user's corrections laid over it, line by line ([r], from [LineIdentity.reconcile]). */
     private fun keepCorrections(
         again: ImportResult,
         before: ImportResult,
         fixed: Map<LineOrigin, LineCorrection>,
-    ): ImportResult {
-        val r = LineIdentity.reconcile(again.lines, before.lines, LineIdentity.originsOf(before), fixed)
-        return again.copy(
+        r: Reconciled,
+    ): ImportResult =
+        again.copy(
             // Named, or its book said, while Claude was reading.
             title = before.title ?: again.title,
             book = before.book,
@@ -1041,7 +1063,6 @@ class ReviewViewModel(
             corrections = fixed.values.toList(),
             claudeBefore = null,
         )
-    }
 
     /**
      * "Stop" while asking Claude. The call goes on (it is billed either way): its answer is laid over the review
@@ -1555,6 +1576,9 @@ class ReviewViewModel(
             val origins = LineIdentity.originsOf(r)
             val origin = origins[index]
             val was = corrections[origin]
+            // What was decided for its row goes with the row if this is its last line ([recompute]): kept for Undo.
+            val key = preview?.incoming?.lines?.firstOrNull { it.recipeLineId == lineId }?.target?.mergeKey
+            val row = key?.let { RowChoice(it, decisions[it], aisleMoves[it]) }
             // The source line stays for Claude to read; the removal stands over its reading of this one only.
             corrections[origin] = LineCorrection(origin, line, removed = true)
             val edited =
@@ -1570,23 +1594,38 @@ class ReviewViewModel(
             _events.send(
                 UiMessage(
                     "Removed ${name.replaceFirstChar { it.uppercase() }} from this recipe",
-                    undo = { restoreLine(index, line, origin, was) },
+                    undo = { restoreLine(index, line, origin, was, row) },
                 ),
             )
         }
 
-    /** Undo of [removeLine]: that line (not another with the same text) back where it was, as it was. */
+    /** What was decided for the row [key] when a line of it was removed: at home or not, and an aisle for this time. */
+    private class RowChoice(
+        val key: String,
+        val decision: RowDecision?,
+        val aisle: AisleCode?,
+    )
+
+    /**
+     * Undo of [removeLine]: that line (not another with the same text) back where it was, as it was, and its row as it
+     * was decided ([row]) unless the row is here again and decided since.
+     */
     private fun restoreLine(
         index: Int,
         line: ParsedIngredient,
         origin: LineOrigin,
         was: LineCorrection?,
+        row: RowChoice?,
     ) = act {
         val r = result ?: return@act
         val origins = LineIdentity.originsOf(r)
         // Already back (a second Undo), or Claude has since returned it: nothing to restore.
         if (origin in origins || corrections[origin]?.removed != true) return@act
         if (was != null) corrections[origin] = was else corrections.remove(origin)
+        if (row != null && row.key !in decisions) {
+            row.decision?.let { decisions[row.key] = it }
+            row.aisle?.let { aisleMoves.putIfAbsent(row.key, it) }
+        }
         val at = index.coerceIn(0, r.lines.size)
         val lines = r.lines.toMutableList().also { it.add(at, line) }
         val edited = r.copy(lines = lines, origins = origins.toMutableList().also { it.add(at, origin) })

@@ -2,7 +2,9 @@ package com.robert4lyf.hypershop.ui.library
 
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.robert4lyf.hypershop.backup.BackupFileValidator
 import com.robert4lyf.hypershop.core.model.AisleCode
+import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.testutil.TestContainer
 import com.robert4lyf.hypershop.testutil.await
 import com.robert4lyf.hypershop.ui.common.UiMessage
@@ -133,6 +135,54 @@ class LibraryViewModelTest {
         runBlocking { got[1].undo!!.invoke() }
         assertEquals(listOf("sweet paprika", "paprika powder"), c.library.edits.value["paprika"]?.synonyms)
         watching.cancel()
+    }
+
+    /**
+     * [hunt-23] Deleting an ingredient of yours makes the others forget it: one that was always used instead of
+     * another, or swapped for. Undo brought the ingredient back and left them forgetting.
+     */
+    @Test
+    fun undoOfADeleteBringsBackWhatTheOthersSaidOfIt() {
+        val c = TestContainer.create()
+        val vm = LibraryViewModel(c)
+        val got = mutableListOf<UiMessage>()
+        val watching = CoroutineScope(Dispatchers.Main).launch { vm.events.collect { got += it } }
+        val nuts = AisleCode.NUTS_DRIED_FRUIT
+        runBlocking {
+            assertNull(vm.save(EntryForm(name = "zorbleberry", plural = "zorbleberries", aisle = nuts)))
+            assertNull(vm.save(EntryForm(name = "fnordberry", plural = "fnordberries", aisle = nuts, replaceWith = "zorbleberry")))
+            assertNull(vm.save(vm.form("paprika").copy(swaps = "zorbleberry, onion")))
+        }
+        assertEquals(listOf("user_zorbleberry", "onion"), c.library.edits.value.getValue("paprika").swaps)
+        vm.reset("user_zorbleberry")
+        await(vm.ui) { got.any { it.text == "Deleted zorbleberry" } }
+        assertNull(c.library.edits.value.getValue("user_fnordberry").replaceWith)
+        assertEquals(listOf("onion"), c.library.edits.value.getValue("paprika").swaps)
+
+        runBlocking { got.last().undo!!.invoke() }
+        assertTrue("user_zorbleberry" in c.library.edits.value)
+        assertEquals("user_zorbleberry", c.library.edits.value.getValue("user_fnordberry").replaceWith)
+        assertEquals(listOf("user_zorbleberry", "onion"), c.library.edits.value.getValue("paprika").swaps)
+        assertEquals("user_zorbleberry", c.catalog.byId.getValue("user_fnordberry").replaceWith)
+        // And the library is one a backup takes.
+        assertEquals(emptyList<String>(), BackupFileValidator.validate(runBlocking { c.backups.snapshot() }))
+        watching.cancel()
+    }
+
+    /** [hunt-23] 0.0004 g is no weight: kept as 0, the list divided by it every time it was drawn. */
+    @Test
+    fun aCupWeightThatRoundsToNothingIsRefused() {
+        val c = TestContainer.create()
+        val vm = LibraryViewModel(c)
+        runBlocking {
+            val form = vm.form("flour")
+            for (bad in listOf("0.0004", "0", "-3", "NaN", "2001")) {
+                assertEquals(bad, "Grams per cup must be a number up to 2000", vm.save(form.copy(gramsPerCup = bad)))
+            }
+            assertNull(vm.save(form.copy(gramsPerCup = "0.001")))
+            assertNull(vm.save(form.copy(gramsPerCup = "125,5")))
+        }
+        assertTrue(c.catalog.entries.none { it.gramsPerCup != null && it.gramsPerCup!! <= Rational.ZERO })
     }
 
     @Test
