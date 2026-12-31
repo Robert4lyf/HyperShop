@@ -49,7 +49,7 @@ class NutritionJourneyTest {
     @get:Rule val compose = createComposeRule()
 
     private val key = "https://example.com/chicken-and-rice"
-    private val lines = listOf("500g chicken breast", "300g basmati rice", "2 tbsp olive oil", "400g tin chopped tomatoes", "2 onions")
+    private val lines = listOf("500g chicken breast", "300g basmati rice", "2 tbsp olive oil", "400g tin chopped tomatoes", "2 potatoes")
 
     private fun saved(): AppContainer {
         val c = TestContainer.create()
@@ -96,8 +96,8 @@ class NutritionJourneyTest {
         compose.waitUntil(10_000) {
             runCatching { compose.onNodeWithTag("recipe-detail").performScrollToNode(hasTestTag("nutrition-card")) }.isSuccess
         }
-        // Unaided: the onions are so many, not so much. 1907.124 / 4 and 148.7 / 4, and one to review.
-        waitText("At least 477 kcal · 37 g protein")
+        // Unaided: the potatoes are so many, not so much. 1903.6179 / 4 and 148.7 / 4, and one to review.
+        waitText("Partial estimate: 476 kcal · 37 g protein")
         compose.onNodeWithTag("nutrition-review").assertTextEquals("Review 1 ingredient")
         compose.onRoot().captureRoboImage(Shots.path("recipe-nutrition-light.png"))
         compose.onNodeWithTag("nutrition-review").performClick()
@@ -105,12 +105,12 @@ class NutritionJourneyTest {
         compose.onNodeWithTag("nutrition-line-4").performClick()
         compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("300")
         compose.onNodeWithTag("nutrition-save").performScrollTo().performClick()
-        // Counted now, in the review and on the card behind it: 2012.124 / 4 = 503.031; 151.7 / 4 = 37.925.
-        waitText("Onions, raw · 300 g · 105 kcal · yours")
+        // Counted now, in the review and on the card behind it: 2149.6179 / 4 = 537.4; 154.4 / 4 = 38.6.
+        waitText("Potatoes, old, raw, flesh only · 300 g · 246 kcal · yours")
         compose.onNodeWithTag("nutrition-back").performClick()
-        waitText("About 503 kcal · 38 g protein")
+        waitText("About 537 kcal · 39 g protein")
         compose.onNodeWithTag("nutrition-review").assertDoesNotExist()
-        // It makes five, really: 2012.124 / 5 = 402.4248; 151.7 / 5 = 30.34.
+        // It makes five, really: 2149.6179 / 5 = 429.92; 154.4 / 5 = 30.88.
         compose.onNodeWithTag("nutrition-details").performClick()
         compose.onNodeWithTag("nutrition-ingredients").performScrollTo().performClick()
         compose.onNodeWithTag("nutrition-portions").performClick()
@@ -118,7 +118,7 @@ class NutritionJourneyTest {
         compose.onNodeWithTag("portions-save").performClick()
         waitText("You make 5 portions")
         compose.onNodeWithTag("nutrition-back").performClick()
-        waitText("About 402 kcal · 30 g protein")
+        waitText("About 430 kcal · 31 g protein")
         compose.onRoot().captureRoboImage(Shots.path("recipe-nutrition-corrected-light.png"))
 
         runBlocking {
@@ -152,7 +152,7 @@ class NutritionJourneyTest {
             val again = c.repository.nutritionSource(key)!!
             val told = calc.estimate(again.lines, again.locale, again.servings, again.edits)
             assertEquals(PortionsFrom.CONFIRMED, told.portionsFrom)
-            assertEquals("402", told.perPortion!![Nutrient.ENERGY].amount.rounded().toPlainString())
+            assertEquals("430", told.perPortion!![Nutrient.ENERGY].amount.rounded().toPlainString())
             vm.setPortionsMade(key, null).join()
             vm.clearNutrition(key, asked.lines[4].key).join()
             assertTrue(c.repository.nutritionSource(key)!!.edits.isEmpty)

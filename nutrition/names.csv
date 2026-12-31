@@ -153,7 +153,7 @@ plain yoghurt,whole_milk_yogurt|low_fat_yogurt
 yogurt,whole_milk_yogurt|low_fat_yogurt|greek_yogurt
 yoghurt,whole_milk_yogurt|low_fat_yogurt|greek_yogurt
 onion,onion
-red onion,onion
+red onion,red_onion
 white onion,onion
 brown onion,onion
 carrot,carrot
@@ -191,6 +191,9 @@ broccoli,broccoli
 cauliflower,cauliflower
 aubergine,aubergine
 celery,celery
+celery stick,celery
+celery stalk,celery
+stick celery,celery
 leek,leek
 cabbage,cabbage
 kale,kale
@@ -399,3 +402,25 @@ hot sauce,tabasco
 red pepper flake,chilli_flakes
 crushed red pepper flake,chilli_flakes
 crushed red pepper,chilli_flakes
+plain greek yogurt,greek_yogurt
+natural greek yogurt,greek_yogurt
+full fat greek yogurt,greek_yogurt
+whole milk greek yogurt,greek_yogurt
+plain whole milk greek yogurt,greek_yogurt
+marmalade,marmalade
+orange marmalade,marmalade
+strawberry jam,jam
+raspberry jam,jam
+semolina,semolina
+split pea,split_peas
+yellow split pea,split_peas
+chana dal,split_chickpeas|split_peas
+flaked almond,flaked_almonds
+ground almond,flaked_almonds
+rocket,rocket
+rocket leaf,rocket
+raisin,raisins
+sultana,sultanas
+cocoa powder,cocoa_powder
+cocoa,cocoa_powder
+worcestershire sauce,worcestershire_sauce

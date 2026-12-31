@@ -1,11 +1,13 @@
 package com.robert4lyf.hypershop.ui.recipes
 
 import com.robert4lyf.hypershop.core.nutrition.Caveat
+import com.robert4lyf.hypershop.core.nutrition.Coverage
 import com.robert4lyf.hypershop.core.nutrition.Exact
 import com.robert4lyf.hypershop.core.nutrition.Gap
 import com.robert4lyf.hypershop.core.nutrition.LineNutrition
 import com.robert4lyf.hypershop.core.nutrition.Nutrient
 import com.robert4lyf.hypershop.core.nutrition.Outcome
+import com.robert4lyf.hypershop.core.nutrition.Portion
 import com.robert4lyf.hypershop.core.nutrition.PortionsFrom
 import com.robert4lyf.hypershop.core.nutrition.RecipeNutrition
 import com.robert4lyf.hypershop.core.nutrition.Share
@@ -17,26 +19,35 @@ import java.util.Locale
 internal data class NutritionSummary(
     /** "Nutrition per portion", or "…for the whole recipe" while nobody has said how many it makes. */
     val title: String,
-    /** "About 477 kcal · 37 g protein"; "At least …" while something isn't counted; null with nothing counted at all. */
+    /**
+     * "About 476 kcal · 37 g protein" when everything is in it; "Partial estimate: …" while a line is still to review or
+     * a food has no figure; "Estimated so far: …" while lines the app left out are not agreed; null with nothing known.
+     */
     val figures: String?,
     /** The same for a screen reader, with the units as words and what is still to do. */
     val spoken: String,
     /** Ingredients that are gaps: "Review N ingredients". */
     val review: Int,
+    /** Lines left out by the app and not agreed to: "N left out". */
+    val omitted: Int,
     val needsPortions: Boolean,
     /** Fat, carbohydrate and fibre, each with what is known of it. */
     val details: List<Pair<String, String>>,
     /** "The recipe serves 4", "You make 6 portions". */
     val basis: String,
-    /** "Not counted: 3 seasonings, 1 optional", or null. */
+    /** "Left out: 3 seasonings, 1 optional", or null. */
     val leftOut: String?,
+    /** "Not eaten: 1 · Nothing in it: 2", or null. */
+    val settled: String?,
     /** "2 amounts estimated from the recipe", or null. */
     val estimated: String?,
 )
 
 internal object NutritionText {
     /** Under the details: where the figures are from (the licence asks for it), and what they are not. */
-    const val SOURCE = "Food values: CoFID 2021, Public Health England (Open Government Licence). An estimate, not a measurement."
+    const val SOURCE =
+        "Food values: CoFID 2021, Public Health England (Open Government Licence). Typical weights: USDA FoodData Central. " +
+            "An estimate, not a measurement."
     const val NOT_YET = "Not worked out yet"
 
     fun kcal(e: Exact): String = String.format(Locale.UK, "%,d kcal", e.rounded().toBigInteger())
@@ -59,20 +70,25 @@ internal object NutritionText {
     fun summary(n: RecipeNutrition): NutritionSummary {
         val portion = n.perPortion
         val of = portion ?: n.batch
-        val any = n.counted.isNotEmpty()
-
-        fun word(nutrient: Nutrient) = if (n.complete(nutrient) && !(nutrient == Nutrient.FIBRE && of.fibreAtLeast)) "About" else "At least"
-        val energy = word(Nutrient.ENERGY)
-        val protein = word(Nutrient.PROTEIN)
-        val figures =
-            if (!any) {
-                null
-            } else if (energy == protein) {
-                "$energy ${kcal(of[Nutrient.ENERGY].amount)} · ${grams(of[Nutrient.PROTEIN].amount)} protein"
-            } else {
-                "$energy ${kcal(of[Nutrient.ENERGY].amount)} · ${protein.lowercase()} ${grams(of[Nutrient.PROTEIN].amount)} protein"
+        val energy = n.coverage(Nutrient.ENERGY)
+        val protein = n.coverage(Nutrient.PROTEIN)
+        // A figure nobody has is said to be not known. It is never shown as nought.
+        val shown =
+            listOf(
+                if (energy == Coverage.NONE) "energy not known" else kcal(of[Nutrient.ENERGY].amount),
+                if (protein == Coverage.NONE) "protein not known" else "${grams(of[Nutrient.PROTEIN].amount)} protein",
+            )
+        val worst = minOf(energy, protein)
+        val prefix =
+            when (worst) {
+                Coverage.NONE, Coverage.PARTIAL -> "Partial estimate: "
+                Coverage.SO_FAR -> "Estimated so far: "
+                Coverage.COMPLETE -> "About "
             }
+        val any = energy != Coverage.NONE || protein != Coverage.NONE
+        val figures = if (any) prefix + shown.joinToString(" · ") else null
         val review = n.toReview.size
+        val omitted = n.omitted.size
         val what = if (portion != null) "per portion" else "for the whole recipe"
         val spoken =
             buildString {
@@ -80,11 +96,15 @@ internal object NutritionText {
                 if (!any) {
                     append(NOT_YET.lowercase())
                 } else {
-                    append("${energy.lowercase()} ${of[Nutrient.ENERGY].amount.rounded().toBigInteger()} kilocalories, ")
-                    append("${protein.lowercase()} ${number(of[Nutrient.PROTEIN].amount)} grams of protein")
+                    append(prefix.trim().trimEnd(':').lowercase()).append(if (worst == Coverage.COMPLETE) " " else ", ")
+                    val kilocalories = of[Nutrient.ENERGY].amount.rounded().toBigInteger()
+                    append(if (energy == Coverage.NONE) "energy not known" else "$kilocalories kilocalories")
+                    append(", ")
+                    append(if (protein == Coverage.NONE) "protein not known" else "${number(of[Nutrient.PROTEIN].amount)} grams of protein")
                 }
                 append(".")
                 if (review > 0) append(" ${ingredients(review)} to review.")
+                if (omitted > 0) append(" $omitted left out.")
                 if (portion == null) append(" Portions not set.")
             }
         return NutritionSummary(
@@ -92,6 +112,7 @@ internal object NutritionText {
             figures = figures,
             spoken = spoken,
             review = review,
+            omitted = omitted,
             needsPortions = portion == null,
             details =
                 if (!any) {
@@ -99,7 +120,7 @@ internal object NutritionText {
                 } else {
                     listOf(Nutrient.FAT to "Fat", Nutrient.CARBOHYDRATE to "Carbohydrate", Nutrient.FIBRE to "Fibre").map {
                             (nutrient, name) ->
-                        name to detail(n, of, nutrient, word(nutrient))
+                        name to detail(n, of, nutrient)
                     }
                 },
             basis =
@@ -109,6 +130,7 @@ internal object NutritionText {
                     PortionsFrom.UNKNOWN -> "Portions not set"
                 },
             leftOut = leftOut(n),
+            settled = settled(n),
             estimated =
                 n.estimatedAmounts.takeIf {
                     it > 0
@@ -120,26 +142,43 @@ internal object NutritionText {
 
     fun portions(e: Exact) = number(e).let { if (it == "1") "1 portion" else "$it portions" }
 
-    /** No counted food has a figure for it: not known, rather than "at least 0 g". */
+    /** What is known of one nutrient: nothing, only a trace, some of it, all of it but what was left out, or all of it. */
     private fun detail(
         n: RecipeNutrition,
         of: Totals,
         nutrient: Nutrient,
-        word: String,
-    ): String = if (of[nutrient].unknown == n.counted.size) "Not known" else "$word ${grams(of[nutrient].amount)}"
+    ): String {
+        val t = of[nutrient]
+        val weight = if (t.known == 0 && t.traces > 0) "a trace" else grams(t.amount)
+        return when (n.coverage(nutrient)) {
+            Coverage.NONE -> "Not known"
+            Coverage.PARTIAL -> "$weight, partial"
+            Coverage.SO_FAR -> "$weight so far"
+            Coverage.COMPLETE -> if (t.known == 0) "A trace" else "About $weight"
+        }
+    }
 
+    private fun counts(n: RecipeNutrition) = n.notCounted.groupingBy { (it.outcome as Outcome.NotCounted).why }.eachCount()
+
+    /** What the app left out, by kind; "agreed" once you have said that is right. */
     private fun leftOut(n: RecipeNutrition): String? {
-        val by = n.notCounted.groupingBy { (it.outcome as Outcome.NotCounted).why }.eachCount()
-
-        fun count(vararg why: Skip) = why.sumOf { by[it] ?: 0 }
+        val by = counts(n)
+        val seasonings = (by[Skip.SEASONING] ?: 0) + (by[Skip.A_PINCH] ?: 0)
         val parts =
             listOfNotNull(
-                count(Skip.SEASONING, Skip.A_PINCH).takeIf { it > 0 }?.let { if (it == 1) "1 seasoning" else "$it seasonings" },
-                count(Skip.OPTIONAL).takeIf { it > 0 }?.let { "$it optional" },
-                count(Skip.TO_SERVE).takeIf { it > 0 }?.let { "$it to serve" },
-                count(Skip.EXCLUDED).takeIf { it > 0 }?.let { "$it left out by you" },
+                seasonings.takeIf { it > 0 }?.let { if (it == 1) "1 seasoning" else "$it seasonings" },
+                by[Skip.OPTIONAL]?.let { "$it optional" },
+                by[Skip.TO_SERVE]?.let { "$it to serve" },
             )
-        return parts.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "Not counted: ")
+        if (parts.isEmpty()) return null
+        return parts.joinToString(", ", prefix = "Left out: ") + if (n.omittedConfirmed) " (agreed)" else ""
+    }
+
+    /** What is out of the sum for good: not eaten, or with nothing in it to count. */
+    private fun settled(n: RecipeNutrition): String? {
+        val by = counts(n)
+        return listOfNotNull(by[Skip.EXCLUDED]?.let { "Not eaten: $it" }, by[Skip.NOTHING_IN_IT]?.let { "Nothing in it: $it" })
+            .takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
     /** One line of the review: what it was counted as, why it wasn't, or what it needs. */
@@ -164,12 +203,16 @@ internal object NutritionText {
         listOfNotNull(
             "middle of the range".takeIf { Caveat.RANGE in c },
             "by its density".takeIf { Caveat.DENSITY in c },
+            "typical weight".takeIf { Caveat.PORTION in c },
             "drained".takeIf { Caveat.DRAINED in c },
             "edible part".takeIf { Caveat.EDIBLE_PART in c },
             "weighed whole".takeIf { Caveat.WITH_WASTE in c },
             "amount guessed".takeIf { Caveat.AMOUNT_GUESSED in c },
             "yours".takeIf { Caveat.CORRECTED in c && Caveat.LABEL !in c },
         ).takeIf { it.isNotEmpty() }?.joinToString(", ")
+
+    /** Where a typical weight came from, for the line's own page: "USDA: Onions, yellow, raw, 143 g each". */
+    fun source(p: Portion): String = "USDA FoodData Central ${p.fdcId}: ${p.fdcDescription}, ${p.wording}, ${plain(p.grams)} g"
 
     fun gap(g: Gap): String =
         when (g) {
@@ -184,12 +227,12 @@ internal object NutritionText {
 
     fun skip(s: Skip): String =
         when (s) {
-            Skip.EXCLUDED -> "Left out by you"
-            Skip.OPTIONAL -> "Optional: not counted"
-            Skip.TO_SERVE -> "To serve: not counted"
-            Skip.SEASONING -> "Seasoning: not counted unless weighed"
-            Skip.NOTHING_IN_IT -> "Adds nothing"
-            Skip.A_PINCH -> "A pinch: not counted"
+            Skip.EXCLUDED -> "Not eaten"
+            Skip.NOTHING_IN_IT -> "Nothing in it"
+            Skip.OPTIONAL -> "Optional: left out"
+            Skip.TO_SERVE -> "To serve: left out"
+            Skip.SEASONING -> "Seasoning with no weight: left out"
+            Skip.A_PINCH -> "A pinch: left out"
         }
 
     private val TEN = Exact.of(10)

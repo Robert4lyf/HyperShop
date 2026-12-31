@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -70,12 +71,14 @@ data class NutritionActions(
     val onPortions: (String?) -> Unit = {},
     /** Foods in the table for what was typed. */
     val search: (String) -> List<Food> = { emptyList() },
+    /** "These are fine to leave out", once for every line the app left out of this recipe; false takes it back. */
+    val onOmitted: (Boolean) -> Unit = {},
 )
 
 /**
  * A saved recipe's nutrition, small: an estimate of the energy and protein in a portion, more behind "Details", and
- * "Review N ingredients" only while some of them aren't counted. A figure that is short of an ingredient says
- * "At least"; one with nothing counted says so, and is never a nought.
+ * "Review N ingredients" only while some of them aren't counted. A figure short of an ingredient is a "Partial
+ * estimate"; one with lines left out and not agreed is "Estimated so far"; one nobody has is not known, never nought.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -118,6 +121,7 @@ internal fun NutritionCard(
                     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
                     Text(s.basis, style = small, color = quiet)
                     s.leftOut?.let { Text(it, style = small, color = quiet) }
+                    s.settled?.let { Text(it, style = small, color = quiet) }
                     s.estimated?.let { Text(it, style = small, color = quiet) }
                     Text(NutritionText.SOURCE, style = small, color = quiet)
                 }
@@ -129,6 +133,11 @@ internal fun NutritionCard(
                         Text("Review ${NutritionText.ingredients(s.review)}")
                     }
                 }
+                if (s.omitted > 0) {
+                    TextButton(onClick = { reviewing = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-omitted")) {
+                        Text("${s.omitted} left out")
+                    }
+                }
                 if (s.needsPortions) {
                     TextButton(onClick = {
                         portions = true
@@ -137,7 +146,7 @@ internal fun NutritionCard(
                 TextButton(onClick = { details = !details }, modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-details")) {
                     Text(if (details) "Hide details" else "Details")
                 }
-                if (details && s.review == 0) {
+                if (details && s.review == 0 && s.omitted == 0) {
                     TextButton(onClick = {
                         reviewing = true
                     }, modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-ingredients")) { Text("Ingredients") }
@@ -185,11 +194,34 @@ private fun NutritionReview(
                     ) { Text("Portions made") }
                 }
                 LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                    val leftOut = n.notCounted.filter { !(it.outcome as Outcome.NotCounted).why.settled }
                     section("To review", n.toReview) { editing = it }
                     section("Counted", n.counted) { editing = it }
-                    section("Not counted", n.notCounted) { editing = it }
+                    // Left out by the app, listed, and agreed to once for all of them: never one by one, never unseen.
+                    section("Left out", leftOut, under = { OmittedAgreement(n.omittedConfirmed, actions.onOmitted) }) { editing = it }
+                    section("Not eaten, or nothing in it", n.notCounted - leftOut.toSet()) { editing = it }
                 }
             }
+        }
+    }
+}
+
+/** One tap for every line the app left out: "These are fine to leave out", and its Undo. */
+@Composable
+private fun OmittedAgreement(
+    agreed: Boolean,
+    onOmitted: (Boolean) -> Unit,
+) {
+    if (agreed) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("You agreed to leave these out", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onOmitted(false) }, modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-omitted-undo")) {
+                Text("Undo")
+            }
+        }
+    } else {
+        FilledTonalButton(onClick = { onOmitted(true) }, modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-omitted-ok")) {
+            Text("These are fine to leave out")
         }
     }
 }
@@ -197,15 +229,15 @@ private fun NutritionReview(
 private fun LazyListScope.section(
     heading: String,
     lines: List<LineNutrition>,
+    under: (@Composable () -> Unit)? = null,
     onOpen: (Int) -> Unit,
 ) {
     if (lines.isEmpty()) return
     item(key = "h-$heading") {
-        Text(
-            "$heading (${lines.size})",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(top = 16.dp, bottom = 4.dp).semantics { heading() },
-        )
+        Column(Modifier.padding(top = 16.dp, bottom = 4.dp)) {
+            Text("$heading (${lines.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            under?.invoke()
+        }
     }
     items(lines, key = { "l-${it.index}" }) { l ->
         Column(
@@ -311,6 +343,7 @@ private fun LineEditor(
     val problem = if (unfinished) null else edit.problem()
     val leftOut = l.outcome is Outcome.NotCounted && !excluded
     val countedAs = counted?.grams?.let { "Counted as ${NutritionText.plain(it)} g. " }.orEmpty()
+    val typical = counted?.portion?.let(NutritionText::source)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().testTag("nutrition-editor"), color = MaterialTheme.colorScheme.background) {
             Column(
@@ -319,6 +352,15 @@ private fun LineEditor(
             ) {
                 Column {
                     Text(l.line.raw.trim(), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+                    // Where a typical weight came from, so that it can be checked and overruled.
+                    typical?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("nutrition-typical"),
+                        )
+                    }
                     Text(
                         NutritionText.status(l),
                         style = MaterialTheme.typography.bodyMedium,

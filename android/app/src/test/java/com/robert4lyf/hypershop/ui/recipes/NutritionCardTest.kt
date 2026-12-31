@@ -3,6 +3,9 @@ package com.robert4lyf.hypershop.ui.recipes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -55,7 +58,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Stage 4A: the nutrition card on a saved recipe's page, and the review behind it. The figures are those of
- * `NutritionCalculatorTest`'s worked recipe: 1907.124 kcal and 148.7 g protein in the batch, for 4.
+ * `NutritionCalculatorTest`'s worked recipe: 1903.6179 kcal and 148.7 g protein in the batch, for 4.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -79,6 +82,7 @@ class NutritionCardTest {
             onLine = { got += "line ${it.copy(line = "", nth = 0, of = 1)}" },
             onClear = { got += "clear ${it.nth}" },
             onPortions = { got += "portions $it" },
+            onOmitted = { got += "omitted $it" },
             search = { NutritionReferenceLoader.default.search(it) },
         )
 
@@ -100,9 +104,9 @@ class NutritionCardTest {
     fun aPortionsEnergyAndProteinInOneLineAndNothingElseUntilAsked() {
         show(estimate(worked))
         compose.onNodeWithText("Nutrition per portion", useUnmergedTree = true).assertExists()
-        // 1907.124 / 4 = 476.781; 148.7 / 4 = 37.175.
-        compose.onNodeWithText("About 477 kcal · 37 g protein", useUnmergedTree = true).assertExists()
-        assertEquals("Estimated nutrition per portion: about 477 kilocalories, about 37 grams of protein.", spoken())
+        // 1903.6179 / 4 = 475.904; 148.7 / 4 = 37.175.
+        compose.onNodeWithText("About 476 kcal · 37 g protein", useUnmergedTree = true).assertExists()
+        assertEquals("Estimated nutrition per portion: about 476 kilocalories, 37 grams of protein.", spoken())
         // Nothing to review: no such button, and no details until they are asked for.
         compose.onNodeWithTag("nutrition-review").assertDoesNotExist()
         compose.onNodeWithTag("nutrition-set-portions").assertDoesNotExist()
@@ -110,15 +114,15 @@ class NutritionCardTest {
         compose.onAllNodesWithText("Fat", substring = true).assertCountEquals(0)
         compose.onRoot().captureRoboImage(Shots.path("nutrition-card-light.png"))
         compose.onNodeWithTag("nutrition-details").assertHeightIsAtLeast(48.dp).performClick()
-        // 34.9724 / 4, 266.3 / 4, 6.5 / 4.
-        compose.onNodeWithText("About 8.7 g").assertExists()
-        compose.onNodeWithText("About 67 g").assertExists()
+        // 34.58279 / 4; carbohydrate by weight, 242.76 / 4; 6.5 / 4.
+        compose.onNodeWithText("About 8.6 g").assertExists()
+        compose.onNodeWithText("About 61 g").assertExists()
         compose.onNodeWithText("About 1.6 g").assertExists()
         compose.onNodeWithText("The recipe serves 4").assertExists()
         compose.onNodeWithText("1 amount estimated from the recipe").assertExists()
         // Where the figures are from, and that they are an estimate.
         compose.onNodeWithText(NutritionText.SOURCE).assertExists()
-        for (said in listOf("CoFID 2021", "Public Health England", "Open Government Licence", "estimate")) {
+        for (said in listOf("CoFID 2021", "Public Health England", "Open Government Licence", "USDA FoodData Central", "estimate")) {
             assertTrue(said, said in NutritionText.SOURCE)
         }
         compose.onRoot().captureRoboImage(Shots.path("nutrition-card-details-light.png"))
@@ -128,24 +132,28 @@ class NutritionCardTest {
 
     @Test
     fun aRecipeWithGapsSaysAtLeastAndHowManyToReview() {
-        show(estimate(worked + listOf("2 onions", "1 jar tikka masala sauce", "salt and pepper, to taste")))
-        // The same counted figure, said as what it is: short of two ingredients.
-        compose.onNodeWithText("At least 477 kcal · 37 g protein", useUnmergedTree = true).assertExists()
+        show(estimate(worked + listOf("2 potatoes", "1 jar tikka masala sauce", "salt and pepper, to taste")))
+        // The same counted figure, said as what it is: a part, short of two ingredients. Not "at least": a range
+        // counted half way and a typical weight are not floors.
+        compose.onNodeWithText("Partial estimate: 476 kcal · 37 g protein", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText("At least", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithTag("nutrition-omitted").assertTextEquals("1 left out").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("nutrition-review").assertTextEquals("Review 2 ingredients").assertHeightIsAtLeast(48.dp)
         assertEquals(
-            "Estimated nutrition per portion: at least 477 kilocalories, at least 37 grams of protein. 2 ingredients to review.",
+            "Estimated nutrition per portion: partial estimate, 476 kilocalories, 37 grams of protein. " +
+                "2 ingredients to review. 1 left out.",
             spoken(),
         )
         compose.onAllNodesWithText("About", substring = true).assertCountEquals(0)
         compose.onNodeWithTag("nutrition-details").performClick()
-        compose.onNodeWithText("At least 8.7 g").assertExists()
-        compose.onNodeWithText("Not counted: 1 seasoning").assertExists()
+        compose.onNodeWithText("8.6 g, partial").assertExists()
+        compose.onNodeWithText("Left out: 1 seasoning").assertExists()
         compose.onRoot().captureRoboImage(Shots.path("nutrition-card-partial-light.png"))
     }
 
     @Test
     fun nothingCountedIsNotYetAndNeverNought() {
-        show(estimate(listOf("2 onions", "1 jar tikka masala sauce")))
+        show(estimate(listOf("2 potatoes", "1 jar tikka masala sauce")))
         compose.onNodeWithText(NutritionText.NOT_YET, useUnmergedTree = true).assertExists()
         compose.onAllNodesWithText("0 kcal", substring = true, useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithTag("nutrition-review").assertTextEquals("Review 2 ingredients")
@@ -165,13 +173,82 @@ class NutritionCardTest {
     }
 
     @Test
+    fun aFigureNobodyHasIsSaidToBeNotKnownAndNeverShownAsNought() {
+        // Paprika, weighed: the table has its protein (14.1) and no energy ("N"). 1.41 / 4.
+        show(estimate(listOf("10g paprika")))
+        compose.onNodeWithText("Partial estimate: energy not known · 0.4 g protein", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText("0 kcal", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        assertEquals("Estimated nutrition per portion: partial estimate, energy not known, 0.4 grams of protein.", spoken())
+        compose.onNodeWithTag("nutrition-details").performClick()
+        // Its carbohydrate has no starch figure to turn it into a weight by; its fat does.
+        compose.onNodeWithText("Not known").assertExists()
+        compose.onNodeWithText("About 0.3 g").assertExists()
+    }
+
+    @Test
+    fun whatTheAppLeftOutIsSaidAndAgreedToOnceForAll() {
+        val lines = worked + listOf("1 tsp ground cumin", "50g parmesan, grated (optional)", "salt")
+        val n = estimate(lines)
+        var shown by mutableStateOf(n)
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { NutritionCard("Chicken and rice", shown, actions) }
+            }
+        }
+        // Everything asked is answered, and two lines were left out by the app: not called complete.
+        compose.onNodeWithText("Estimated so far: 476 kcal · 37 g protein", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("nutrition-review").assertDoesNotExist()
+        assertEquals("Estimated nutrition per portion: estimated so far, 476 kilocalories, 37 grams of protein. 2 left out.", spoken())
+        compose.onNodeWithTag("nutrition-omitted").assertTextEquals("2 left out").performClick()
+        // Listed apart from the salt, which is nothing, and agreed to with one tap.
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("nutrition-omitted-ok"))
+        compose.onNodeWithText("Left out (2)").assertExists()
+        compose.onNodeWithText("Seasoning with no weight: left out").assertExists()
+        compose.onNodeWithText("Optional: left out").assertExists()
+        compose.onNodeWithTag("nutrition-omitted-ok").assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(listOf("omitted true"), got)
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Not eaten, or nothing in it (1)"))
+        compose.onNodeWithText("Nothing in it").assertExists()
+        // Agreed: now it is the estimate.
+        shown = estimate(lines, edits = NutritionEdits(omitted = n.recipe))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("nutrition-omitted-undo"))
+        compose.onNodeWithTag("nutrition-omitted-undo").performClick()
+        assertEquals(listOf("omitted true", "omitted false"), got)
+        compose.onNodeWithTag("nutrition-back").performClick()
+        compose.onNodeWithText("About 476 kcal · 37 g protein", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("nutrition-omitted").assertDoesNotExist()
+        compose.onNodeWithTag("nutrition-details").performClick()
+        compose.onNodeWithText("Left out: 1 seasoning, 1 optional (agreed)").assertExists()
+        compose.onNodeWithText("Nothing in it: 1").assertExists()
+    }
+
+    @Test
+    fun aTypicalWeightSaysSoAndWhereItIsFrom() {
+        show(estimate(worked + listOf("2 onions")))
+        // Two onions at USDA's 143 g: counted, nothing asked. (1903.6179 + 100.1) / 4 = 500.93.
+        compose.onNodeWithText("About 501 kcal · 38 g protein", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("nutrition-details").performClick()
+        compose.onNodeWithText("2 amounts estimated from the recipe").assertExists()
+        compose.onNodeWithTag("nutrition-ingredients").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("nutrition-line-4"))
+        compose.onNodeWithText("Onions, raw · 286 g · 100 kcal · typical weight").assertExists()
+        compose.onNodeWithTag("nutrition-line-4").performClick()
+        compose.onNodeWithTag("nutrition-typical")
+            .assertTextEquals("USDA FoodData Central 790646: Onions, yellow, raw, Onion Edible, 143 g")
+        // And it is yours to overrule.
+        compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("310")
+        compose.onNodeWithTag("nutrition-save").performScrollTo().performClick()
+        assertEquals(listOf("line " + LineEdit("", grams = "310")), got)
+    }
+
+    @Test
     fun withoutPortionsItIsTheWholeRecipeAndAsksForThem() {
         val n = estimate(worked, servings = null)
         show(n)
         compose.onNodeWithText("Nutrition for the whole recipe", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("About 1,907 kcal · 149 g protein", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("About 1,904 kcal · 149 g protein", useUnmergedTree = true).assertExists()
         assertEquals(
-            "Estimated nutrition for the whole recipe: about 1907 kilocalories, about 149 grams of protein. Portions not set.",
+            "Estimated nutrition for the whole recipe: about 1904 kilocalories, 149 grams of protein. Portions not set.",
             spoken(),
         )
         compose.onNodeWithTag("nutrition-set-portions").assertHeightIsAtLeast(48.dp).performClick()
@@ -187,8 +264,8 @@ class NutritionCardTest {
     fun portionsYouConfirmAreSaidToBeYoursAndCanGoBackToTheRecipes() {
         val n = estimate(worked)
         show(estimate(worked, edits = NutritionEdits(portions = PortionsEdit(n.recipe, "6"))))
-        // 1907.124 / 6 = 317.854; 148.7 / 6 = 24.78.
-        compose.onNodeWithText("About 318 kcal · 25 g protein", useUnmergedTree = true).assertExists()
+        // 1903.6179 / 6 = 317.27; 148.7 / 6 = 24.78.
+        compose.onNodeWithText("About 317 kcal · 25 g protein", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("nutrition-details").performClick()
         compose.onNodeWithText("You make 6 portions").assertExists()
         compose.onNodeWithTag("nutrition-ingredients").performClick()
@@ -199,18 +276,18 @@ class NutritionCardTest {
 
     @Test
     fun reviewingALineGivesItsWeightItsFoodOrLeavesItOut() {
-        show(estimate(worked + listOf("2 onions", "200g chickpeas", "1 jar tikka masala sauce", "salt and pepper, to taste")))
+        show(estimate(worked + listOf("2 potatoes", "200g chickpeas", "1 jar tikka masala sauce", "salt and pepper, to taste")))
         compose.onNodeWithTag("nutrition-review").assertTextEquals("Review 3 ingredients").performClick()
         compose.onNodeWithText("To review (3)").assertExists()
         compose.onNodeWithText("Counted (4)").assertExists()
         compose.onNodeWithTag("nutrition-review-screen").captureRoboImage(Shots.path("nutrition-review-light.png"))
         val list = hasScrollToNodeAction()
-        // The onions: what they weighed.
+        // The potatoes: what they weighed.
         compose.onNode(list).performScrollToNode(hasTestTag("nutrition-line-4"))
         compose.onNodeWithTag("nutrition-line-4").assertHeightIsAtLeast(48.dp).performClick()
         compose.onNode(hasText("Needs a weight") and inEditor).assertExists()
         // It knows what they are; it doesn't know what two of them weigh.
-        compose.onNodeWithTag("nutrition-food-now").assertTextEquals("Onions, raw")
+        compose.onNodeWithTag("nutrition-food-now").assertTextEquals("Potatoes, old, raw, flesh only")
         compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("300")
         compose.onNodeWithTag("nutrition-grams").assertTextContains("300")
         compose.onRoot().captureRoboImage(Shots.path("nutrition-editor-light.png"))
@@ -264,18 +341,18 @@ class NutritionCardTest {
 
     @Test
     fun aCorrectionIsShownAsYoursAndCanBeUndone() {
-        val asked = estimate(worked + listOf("2 onions"))
+        val asked = estimate(worked + listOf("2 potatoes"))
         val key: LineKey = asked.lines[4].key
         val weighed = NutritionEdits(lines = listOf(LineEdit(key.hash, key.nth, key.of, grams = "300")))
-        val told = estimate(worked + listOf("2 onions"), edits = weighed)
+        val told = estimate(worked + listOf("2 potatoes"), edits = weighed)
         show(told)
-        // 2012.124 / 4 = 503.031; 151.7 / 4 = 37.925.
-        compose.onNodeWithText("About 503 kcal · 38 g protein", useUnmergedTree = true).assertExists()
+        // 300 g of potato at 82 kcal and 1.9 g protein: 2149.6179 / 4 = 537.4; 154.4 / 4 = 38.6.
+        compose.onNodeWithText("About 537 kcal · 39 g protein", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("nutrition-review").assertDoesNotExist()
         compose.onNodeWithTag("nutrition-details").performClick()
         compose.onNodeWithTag("nutrition-ingredients").performClick()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("nutrition-line-4"))
-        compose.onNodeWithText("Onions, raw · 300 g · 105 kcal · yours").assertExists()
+        compose.onNodeWithText("Potatoes, old, raw, flesh only · 300 g · 246 kcal · yours").assertExists()
         compose.onNodeWithTag("nutrition-line-4").performClick()
         compose.onNodeWithTag("nutrition-clear").performScrollTo().performClick()
         assertEquals(listOf("clear 0"), got)
@@ -286,9 +363,9 @@ class NutritionCardTest {
     @Test
     @Config(sdk = [34], qualifiers = "w320dp-h568dp-xhdpi", fontScale = 2f)
     fun atTheLargestTextOnASmallPhoneNothingIsLost() {
-        show(estimate(worked + listOf("2 onions", "1 jar tikka masala sauce")))
+        show(estimate(worked + listOf("2 potatoes", "1 jar tikka masala sauce")))
         compose.onNodeWithTag("nutrition-figures").assertIsDisplayed()
-        compose.onNodeWithText("At least 477 kcal · 37 g protein", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Partial estimate: 476 kcal · 37 g protein", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("nutrition-review").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("nutrition-details").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         compose.onRoot().captureRoboImage(Shots.path("nutrition-card-small-large-text.png"))

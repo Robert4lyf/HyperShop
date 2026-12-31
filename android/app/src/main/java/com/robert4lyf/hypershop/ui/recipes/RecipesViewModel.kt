@@ -790,6 +790,18 @@ class RecipesViewModel(
         keepNutrition(key) { it.copy(portions = portions?.let { p -> PortionsEdit(recipe, p) }) }
     }
 
+    /**
+     * "These are fine to leave out": every line the app left out of the recipe as it is now, agreed to at once. Not of a
+     * later edit of it. False takes it back.
+     */
+    fun agreeOmitted(
+        key: String,
+        agreed: Boolean,
+    ) = c.applicationScope.launch {
+        val recipe = estimate(key)?.recipe ?: return@launch
+        keepNutrition(key) { it.copy(omitted = recipe.takeIf { agreed }) }
+    }
+
     private fun changeNutrition(
         key: String,
         change: (NutritionEdits) -> NutritionEdits,

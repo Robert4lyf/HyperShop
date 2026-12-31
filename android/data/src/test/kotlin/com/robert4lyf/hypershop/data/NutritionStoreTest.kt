@@ -52,7 +52,7 @@ class NutritionStoreTest {
     private val calc = NutritionCalculator()
     private val planner by lazy { Planner(r.repo) }
     private val curry =
-        arrayOf("500g chicken breast", "300g basmati rice", "2 tbsp olive oil", "400g tin chopped tomatoes", "2 onions", "salt")
+        arrayOf("500g chicken breast", "300g basmati rice", "2 tbsp olive oil", "400g tin chopped tomatoes", "2 potatoes", "salt")
 
     private fun marker() =
         EpochMarker(File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "m-${System.nanoTime()}"))
@@ -70,10 +70,11 @@ class NutritionStoreTest {
 
     private fun kcal(n: RecipeNutrition) = n.batch[Nutrient.ENERGY].amount
 
-    /** The onions weighed (300 g) and five portions made. */
+    /** The potatoes weighed (300 g), five portions made, and what was left out agreed to. */
     private suspend fun correct(key: String): NutritionEdits {
         val n = estimate(key)
-        val edits = NutritionEdits(lines = listOf(edit(n, 4) { it.copy(grams = "300") }), portions = PortionsEdit(n.recipe, "5"))
+        val weighed = listOf(edit(n, 4) { it.copy(grams = "300") })
+        val edits = NutritionEdits(lines = weighed, portions = PortionsEdit(n.recipe, "5"), omitted = n.recipe)
         assertTrue(r.repo.setNutritionEdits(key, edits))
         return edits
     }
@@ -87,14 +88,14 @@ class NutritionStoreTest {
             val rev = r.db.dao().meta()!!.listRev
             val asked = estimate(key)
             assertEquals(Gap.NEEDS_WEIGHT, (asked.lines[4].outcome as Outcome.Unresolved).why)
-            assertEquals(Exact.parseDecimal("1907.124"), kcal(asked))
+            assertEquals(Exact.parseDecimal("1903.6179"), kcal(asked))
             val edits = correct(key)
             assertEquals(edits, r.repo.nutritionSource(key)!!.edits)
             val told = estimate(key)
-            // 300 g of onion at 35 kcal.
-            assertEquals(Exact.parseDecimal("2012.124"), kcal(told))
+            // 300 g of potato at 82 kcal.
+            assertEquals(Exact.parseDecimal("2149.6179"), kcal(told))
             assertEquals(PortionsFrom.CONFIRMED, told.portionsFrom)
-            assertEquals(Exact.parseDecimal("402.4248"), told.perPortion!![Nutrient.ENERGY].amount)
+            assertEquals(Exact.of(42_992_358, 100_000), told.perPortion!![Nutrient.ENERGY].amount)
             assertTrue(told.complete(Nutrient.ENERGY))
             // Not a line of the recipe, not a row of the list, not a rev.
             assertEquals(before, r.dump())
@@ -134,7 +135,7 @@ class NutritionStoreTest {
             // Taken off the list again.
             r.repo.removeFromList(again.useId)
             assertEquals(written, estimate(key))
-            assertEquals(Exact.parseDecimal("2012.124"), kcal(estimate(key)))
+            assertEquals(Exact.parseDecimal("2149.6179"), kcal(estimate(key)))
         }
 
     @Test
@@ -149,13 +150,15 @@ class NutritionStoreTest {
             assertNotEquals(first, copy.recipeId)
             assertEquals(0, estimate(key).staleEdits)
             assertEquals(PortionsFrom.CONFIRMED, estimate(key).portionsFrom)
-            // An edit of the rice: the onions are still the onions. The portions were of the recipe as it was.
-            r.save("Curry", "500g chicken breast", "250g basmati rice", "2 tbsp olive oil", "400g tin chopped tomatoes", "2 onions", "salt")
+            // An edit of the rice: the potatoes are still the potatoes. The portions were of the recipe as it was.
+            val lessRice = curry.map { if ("rice" in it) "250g basmati rice" else it }
+            r.save("Curry", *lessRice.toTypedArray())
             var n = estimate(key)
             assertEquals("300", n.lines[4].edit?.grams)
             assertEquals(PortionsFrom.RECIPE, n.portionsFrom)
-            // An edit of the onions themselves: three now. What was weighed was two.
-            r.save("Curry", "500g chicken breast", "250g basmati rice", "2 tbsp olive oil", "400g tin chopped tomatoes", "3 onions", "salt")
+            assertFalse(n.omittedConfirmed)
+            // An edit of the potatoes themselves: three now. What was weighed was two.
+            r.save("Curry", *lessRice.map { if ("potatoes" in it) "3 potatoes" else it }.toTypedArray())
             n = estimate(key)
             assertNull(n.lines[4].edit)
             assertEquals(1, n.staleEdits)
@@ -278,7 +281,7 @@ class NutritionStoreTest {
                 assertNull(older.recipeNotes.single().nutrition)
                 assertEquals(emptyList<String>(), fresh.repo.restoreBackup(older, marker()))
                 assertEquals(NutritionEdits.NONE, fresh.repo.nutritionSource(key)!!.edits)
-                assertEquals(Exact.parseDecimal("1907.124"), kcal(estimate(key, fresh.repo)))
+                assertEquals(Exact.parseDecimal("1903.6179"), kcal(estimate(key, fresh.repo)))
                 // And a restore over corrections made since puts the file's back: Undo of a restore is a restore.
                 assertTrue(fresh.repo.setNutritionEdits(key, NutritionEdits(portions = PortionsEdit(told.recipe, "9"))))
                 assertEquals(emptyList<String>(), fresh.repo.restoreBackup(b, marker()))
@@ -295,6 +298,7 @@ class NutritionStoreTest {
                     """{"lines":[{"line":"0123456789abcdef0123456789abcdef","grams":"-5"}]}""",
                     """{"lines":[{"line":"../../etc/passwd"}]}""",
                     """{"portions":{"recipe":"0123456789abcdef0123456789abcdef","portions":"1e9"}}""",
+                    """{"omitted":"../../not-a-recipe"}""",
                     "{\"v\":1," + " ".repeat(NutritionEdits.MAX_JSON) + "\"lines\":[]}",
                 )
             for (text in bad) {

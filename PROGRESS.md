@@ -1571,3 +1571,33 @@ Stage 4 (later: portions eaten, Health Connect, BangGym, the watch). Design and 
   - Check: `NutritionCardTest` (also at 320 dp wide with text at 200%), `NutritionJourneyTest` through the app's own
     shell (`:app`). Screenshots: `docs/screenshots/nutrition-*.png`, `recipe-nutrition-*.png`.
   - Not run on a phone: KNOWN_ISSUES 73.
+- [x] [4A-5] After the owner's review of 7e46f38 (0 of 15 recipes complete and 87 of 186 lines asked about was too much to
+  ask): fewer questions, honest words, and like added to like.
+  - **What one of something weighs** comes from USDA FoodData Central (public domain, CC0): 102 portions of 53 foods in
+    `nutrition/portions.csv`, each by its FDC id and its own wording, for the same food in the same state as the CoFID
+    row; generated and verified like the food table (2,110 figures and 102 portion weights, each the same as its
+    source). An onion, a medium carrot, a garlic clove, a cup of flour, 100 ml of olive oil. A weight in the recipe
+    still wins; a size on the line is matched to that size only; an American cup is USDA's cup and a metric one goes
+    by its millilitres; a typical weight is the edible part already and nothing is taken off it again; egg sizes are
+    US grades, for American recipes only. No weight for a chicken breast, a potato, or a cup of something chopped.
+    Marked "typical weight", shown with its FDC source, and overruled by your own.
+  - The FAO/INFOODS densities are gone, and their licence question with them (KNOWN_ISSUES 71, closed).
+  - **Carbohydrate is by weight.** CoFID's is "as monosaccharide" (sugar is 105 g per 100 g); it was being added to a
+    label's as it stood. Now starch ÷ 1.10 and the rest ÷ 1.05, the CoFID user guide's factors, before anything is
+    added; a total with no starch figure is unknown. The source cells are kept beside it.
+  - **Fibre is AOAC only.** A food with only CoFID's older NSP figure has no fibre figure; it is no longer added in.
+  - **"At least" is gone.** A range counted half way is not a floor. A figure short of a line is a "Partial estimate";
+    one nobody has is "not known" and never 0; a trace is "a trace".
+  - **What the app leaves out is not called complete.** Optional lines, "to serve", seasonings with no weight and
+    pinches are listed under "Left out", and the estimate is "Estimated so far" until they are agreed to: one tap for
+    all of them, for the recipe as it is (`NutritionEdits.omitted`), never one by one. What you said isn't eaten, and
+    salt and water, are settled and listed apart. A seasoning that is weighed is counted, and a figure the table lacks
+    for it is unknown, not skipped.
+  - Twelve more CoFID rows and 25 more names for what recipes say (jam, marmalade, semolina, split peas, flaked
+    almonds, rocket, raisins; "plain Greek yogurt", "celery sticks"). Each a verified row; nothing else.
+  - The same fifteen recipes, unaided: **78 lines counted (was 36), 41 left out and listed, 10 with nothing in them,
+    57 asked about (was 87)**. Weights needed fell from 40 to 15. Still no recipe with nothing asked: each has an
+    "A or B", an amount not given, or a food the table doesn't have (`docs/reports/stage-4a-coverage.md`).
+  - Not done, and said: remembering a weight you give for a food and size across recipes (KNOWN_ISSUES 72).
+  - Check: `NutritionReferenceTest`, `NutritionCalculatorTest`, `NutritionCoverageTest` (`:core`), `NutritionStoreTest`
+    (`:data`), `NutritionCardTest`, `NutritionJourneyTest` (`:app`).

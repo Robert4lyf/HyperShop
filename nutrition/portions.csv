@@ -1,0 +1,103 @@
+food_id,measure,size,only,fdc_id,fdc_dataset,fdc_description,fdc_amount,fdc_unit,fdc_modifier,note
+onion,each,,,790646,foundation,"Onions, yellow, raw",1.0,Onion,Edible,yellow onion
+red_onion,each,,,790577,foundation,"Onions, red, raw",1.0,Onion,Edible,
+onion,each,small,,170000,sr_legacy,"Onions, raw",1,undetermined,small,
+onion,each,medium,,170000,sr_legacy,"Onions, raw",1,undetermined,"medium (2-1/2"" dia)",
+onion,each,large,,170000,sr_legacy,"Onions, raw",1,undetermined,large,
+red_onion,each,small,,170000,sr_legacy,"Onions, raw",1,undetermined,small,sizes are of onions in general
+red_onion,each,medium,,170000,sr_legacy,"Onions, raw",1,undetermined,"medium (2-1/2"" dia)",sizes are of onions in general
+red_onion,each,large,,170000,sr_legacy,"Onions, raw",1,undetermined,large,sizes are of onions in general
+carrot,each,small,,170393,sr_legacy,"Carrots, raw",1,undetermined,"small (5-1/2"" long)",
+carrot,each,medium,,170393,sr_legacy,"Carrots, raw",1,undetermined,medium,
+carrot,each,large,,170393,sr_legacy,"Carrots, raw",1,undetermined,"large (7-1/4"" to 8-/1/2"" long)",
+tomato,each,medium,,170457,sr_legacy,"Tomatoes, red, ripe, raw, year round average",1,undetermined,"medium whole (2-3/5"" dia)",
+tomato,each,large,,170457,sr_legacy,"Tomatoes, red, ripe, raw, year round average",1,undetermined,"large whole (3"" dia)",
+cherry_tomato,each,,,170457,sr_legacy,"Tomatoes, red, ripe, raw, year round average",1,undetermined,cherry,
+red_pepper,each,small,,170108,sr_legacy,"Peppers, sweet, red, raw",1,undetermined,small,
+red_pepper,each,medium,,170108,sr_legacy,"Peppers, sweet, red, raw",1,undetermined,"medium (approx 2-3/4"" long, 2-1/2 dia.)",
+red_pepper,each,large,,170108,sr_legacy,"Peppers, sweet, red, raw",1,undetermined,"large (2-1/4 per pound, approx 3-3/4"" long, 3"" dia.)",
+green_pepper,each,medium,,170427,sr_legacy,"Peppers, sweet, green, raw",1,undetermined,"medium (approx 2-3/4"" long, 2-1/2"" dia)",
+green_pepper,each,large,,170427,sr_legacy,"Peppers, sweet, green, raw",1,undetermined,"large (2-1/4 per lb, approx 3-3/4"" long, 3"" dia)",
+yellow_pepper,each,large,,169383,sr_legacy,"Peppers, sweet, yellow, raw",1,undetermined,"pepper, large (3-3/4"" long, 3"" dia)",
+courgette,each,small,,169291,sr_legacy,"Squash, summer, zucchini, includes skin, raw",1,undetermined,small,
+courgette,each,medium,,169291,sr_legacy,"Squash, summer, zucchini, includes skin, raw",1,undetermined,medium,
+courgette,each,large,,169291,sr_legacy,"Squash, summer, zucchini, includes skin, raw",1,undetermined,large,
+mushroom,each,small,,169251,sr_legacy,"Mushrooms, white, raw",1,undetermined,small,
+mushroom,each,medium,,169251,sr_legacy,"Mushrooms, white, raw",1,undetermined,medium,
+mushroom,each,large,,169251,sr_legacy,"Mushrooms, white, raw",1,undetermined,large,
+celery,stalk,small,,169988,sr_legacy,"Celery, raw",1,undetermined,"stalk, small (5"" long)",
+celery,stalk,medium,,169988,sr_legacy,"Celery, raw",1,undetermined,"stalk, medium (7-1/2"" - 8"" long)",
+celery,stalk,large,,169988,sr_legacy,"Celery, raw",1,undetermined,"stalk, large (11""-12"" long)",
+leek,each,,,169246,sr_legacy,"Leeks, (bulb and lower leaf-portion), raw",1,undetermined,leek,
+cucumber,each,,,168409,sr_legacy,"Cucumber, with peel, raw",1,undetermined,"cucumber (8-1/4"")",
+spring_onion,each,small,,170005,sr_legacy,"Onions, spring or scallions (includes tops and bulb), raw",1,undetermined,"small (3"" long)",
+spring_onion,each,medium,,170005,sr_legacy,"Onions, spring or scallions (includes tops and bulb), raw",1,undetermined,"medium (4-1/8"" long)",
+spring_onion,each,large,,170005,sr_legacy,"Onions, spring or scallions (includes tops and bulb), raw",1,undetermined,large,
+garlic,clove,,,169230,sr_legacy,"Garlic, raw",1,undetermined,clove,
+banana,each,small,,173944,sr_legacy,"Bananas, raw",1,undetermined,"small (6"" to 6-7/8"" long)",
+banana,each,medium,,173944,sr_legacy,"Bananas, raw",1,undetermined,"medium (7"" to 7-7/8"" long)",
+banana,each,large,,173944,sr_legacy,"Bananas, raw",1,undetermined,"large (8"" to 8-7/8"" long)",
+apple,each,small,,171688,sr_legacy,"Apples, raw, with skin (Includes foods for USDA's Food Distribution Program)",1,undetermined,"small (2-3/4"" dia)",
+apple,each,medium,,171688,sr_legacy,"Apples, raw, with skin (Includes foods for USDA's Food Distribution Program)",1,undetermined,"medium (3"" dia)",
+apple,each,large,,171688,sr_legacy,"Apples, raw, with skin (Includes foods for USDA's Food Distribution Program)",1,undetermined,"large (3-1/4"" dia)",
+avocado,each,,,171706,sr_legacy,"Avocados, raw, California",1,undetermined,"fruit, without skin and seed",California avocados are mostly Hass
+orange,each,,,169097,sr_legacy,"Oranges, raw, all commercial varieties",1,undetermined,"fruit (2-5/8"" dia)",
+lemon_juice,each,,,167747,sr_legacy,"Lemon juice, raw",1,undetermined,lemon yields,the juice of one lemon
+lemon_juice,cup,,,167747,sr_legacy,"Lemon juice, raw",1,undetermined,cup,
+lime_juice,each,,,168156,sr_legacy,"Lime juice, raw",1,undetermined,lime yields,the juice of one lime
+lime_juice,cup,,,168156,sr_legacy,"Lime juice, raw",1,undetermined,cup,
+egg_raw,each,,US,748967,foundation,"Eggs, Grade A, Large, egg whole",1.0,egg,whole without shell,US Grade A Large: not a UK size
+egg_raw,each,large,US,171287,sr_legacy,"Egg, whole, raw, fresh",1,undetermined,large,US grade
+egg_raw,each,medium,US,171287,sr_legacy,"Egg, whole, raw, fresh",1,undetermined,medium,US grade
+egg_raw,each,small,US,171287,sr_legacy,"Egg, whole, raw, fresh",1,undetermined,small,US grade
+egg_raw,each,extra large,US,171287,sr_legacy,"Egg, whole, raw, fresh",1,undetermined,extra large,US grade
+egg_white_raw,each,,US,747997,foundation,"Eggs, Grade A, Large, egg white",1.0,egg,white,US Grade A Large
+egg_yolk_raw,each,,US,748236,foundation,"Eggs, Grade A, Large, egg yolk",1.0,egg,yolk,US Grade A Large
+olive_oil,ml,,,748608,foundation,"Oil, olive, extra virgin",100.0,milliliter,,extra virgin
+rapeseed_oil,ml,,,748278,foundation,"Oil, canola",100.0,milliliter,,canola is rapeseed
+vegetable_oil,ml,,,748278,foundation,"Oil, canola",100.0,milliliter,,"a judgement: UK vegetable oil is usually rapeseed, and FDC's liquid oils are all 0.91 to 0.92 g/ml"
+sunflower_oil,tbsp,,,171025,sr_legacy,"Oil, sunflower, linoleic, (approx. 65%)",1,undetermined,tbsp,
+sunflower_oil,cup,,,171025,sr_legacy,"Oil, sunflower, linoleic, (approx. 65%)",1,undetermined,cup,
+sunflower_oil,tsp,,,171025,sr_legacy,"Oil, sunflower, linoleic, (approx. 65%)",1,undetermined,tsp,
+sesame_oil,tbsp,,,171016,sr_legacy,"Oil, sesame, salad or cooking",1,undetermined,tablespoon,
+sesame_oil,cup,,,171016,sr_legacy,"Oil, sesame, salad or cooking",1,undetermined,cup,
+sesame_oil,tsp,,,171016,sr_legacy,"Oil, sesame, salad or cooking",1,undetermined,tsp,
+butter,tbsp,,,173430,sr_legacy,"Butter, without salt",1,undetermined,tbsp,
+butter,cup,,,173430,sr_legacy,"Butter, without salt",1,undetermined,cup,
+salted_butter,tbsp,,,173410,sr_legacy,"Butter, salted",1,undetermined,tbsp,
+salted_butter,cup,,,173410,sr_legacy,"Butter, salted",1,undetermined,cup,
+whole_milk,cup,,,171265,sr_legacy,"Milk, whole, 3.25% milkfat, with added vitamin D",1,undetermined,cup,
+whole_milk,tbsp,,,171265,sr_legacy,"Milk, whole, 3.25% milkfat, with added vitamin D",1,undetermined,tbsp,
+skimmed_milk,cup,,,171269,sr_legacy,"Milk, nonfat, fluid, with added vitamin A and vitamin D (fat free or skim)",1,undetermined,cup,
+plain_flour,cup,,,169761,sr_legacy,"Wheat flour, white, all-purpose, unenriched",1,undetermined,cup,
+strong_white_flour,cup,,,168896,sr_legacy,"Wheat flour, white, bread, enriched",1,undetermined,cup,
+white_sugar,cup,,,746784,foundation,"Sugars, granulated",1.0,cup,,granulated
+white_sugar,tsp,,,746784,foundation,"Sugars, granulated",1.0,teaspoon,,granulated
+white_rice_raw,cup,,,169756,sr_legacy,"Rice, white, long-grain, regular, raw, unenriched",1,undetermined,cup,
+oats,cup,,,173904,sr_legacy,"Cereals, oats, regular and quick, not fortified, dry",1,undetermined,cup,
+honey,tbsp,,,169640,sr_legacy,Honey,1,undetermined,tbsp,
+honey,cup,,,169640,sr_legacy,Honey,1,undetermined,cup,
+soy_sauce,tbsp,,,174277,sr_legacy,Soy sauce made from soy and wheat (shoyu),1,undetermined,tbsp,
+soy_sauce,tsp,,,174277,sr_legacy,Soy sauce made from soy and wheat (shoyu),1,undetermined,tsp,
+soy_sauce,cup,,,174277,sr_legacy,Soy sauce made from soy and wheat (shoyu),1,undetermined,cup,
+tomato_puree,tbsp,,,170459,sr_legacy,"Tomato products, canned, paste, without salt added (Includes foods for USDA's Food Distribution Program)",1,undetermined,tbsp,US tomato paste is UK tomato puree
+tomato_puree,cup,,,170459,sr_legacy,"Tomato products, canned, paste, without salt added (Includes foods for USDA's Food Distribution Program)",1,undetermined,cup,US tomato paste is UK tomato puree
+peanut_butter,tbsp,,,324860,foundation,"Peanut butter, smooth style, with salt",2.0,tablespoon,,
+peanut_butter,cup,,,324860,foundation,"Peanut butter, smooth style, with salt",1.0,cup,,
+tomato_ketchup,tbsp,,,168556,sr_legacy,Catsup,1,undetermined,tbsp,
+tomato_ketchup,cup,,,168556,sr_legacy,Catsup,1,undetermined,cup,
+vinegar,tbsp,,,172237,sr_legacy,"Vinegar, distilled",1,undetermined,tbsp,distilled
+vinegar,tsp,,,172237,sr_legacy,"Vinegar, distilled",1,undetermined,tsp,distilled
+vinegar,cup,,,172237,sr_legacy,"Vinegar, distilled",1,undetermined,cup,distilled
+mayonnaise,tbsp,,,171009,sr_legacy,"Salad dressing, mayonnaise, regular",1,undetermined,tbsp,
+mayonnaise,cup,,,171009,sr_legacy,"Salad dressing, mayonnaise, regular",1,undetermined,cup,
+coconut_milk,cup,,,170173,sr_legacy,"Nuts, coconut milk, canned (liquid expressed from grated meat and water)",1,undetermined,cup,canned
+coconut_milk,tbsp,,,170173,sr_legacy,"Nuts, coconut milk, canned (liquid expressed from grated meat and water)",1,undetermined,tbsp,canned
+couscous_raw,cup,,,169699,sr_legacy,"Couscous, dry",1,undetermined,cup,
+quinoa_raw,cup,,,168874,sr_legacy,"Quinoa, uncooked",1,undetermined,cup,
+red_lentils_dried,cup,,,174284,sr_legacy,"Lentils, pink or red, raw",1,undetermined,cup,
+green_lentils_dried,cup,,,172420,sr_legacy,"Lentils, raw",1,undetermined,cup,
+green_lentils_dried,tbsp,,,172420,sr_legacy,"Lentils, raw",1,undetermined,tablespoon,
+chicken_stock,cup,,,172884,sr_legacy,"Soup, stock, chicken, home-prepared",1,undetermined,cup,"home-prepared stock, for a ready-made one"
+peas_frozen,cup,,,170016,sr_legacy,"Peas, green, frozen, unprepared (Includes foods for USDA's Food Distribution Program)",1,undetermined,cup,
+white_rice_boiled,cup,,,169757,sr_legacy,"Rice, white, long-grain, regular, unenriched, cooked without salt",1,undetermined,cup,

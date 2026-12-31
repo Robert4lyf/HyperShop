@@ -39,10 +39,16 @@ internal sealed interface Amount {
     data class Millilitres(
         val ml: Exact,
         val range: Boolean = false,
+        /** The measure the recipe used, when it was a cup or a spoon: a portion weight for that same measure fits best. */
+        val measure: Measure = Measure.ML,
     ) : Amount
 
-    /** So many of something, or spoons of it, with nothing in the recipe saying what they weigh. */
-    data object Count : Amount
+    /** So many of something ([unit] null), or of a count unit, with nothing in the recipe saying what they weigh. */
+    data class Count(
+        val n: Exact,
+        val unit: QtyUnit?,
+        val range: Boolean = false,
+    ) : Amount
 
     data object NotGiven : Amount
 
@@ -60,7 +66,10 @@ internal class LineReader(
     private val ref: NutritionReference,
 ) {
     fun match(p: ParsedIngredient): FoodMatch {
-        val nameWords = FoodNames.words(p.name)
+        // "Extra large eggs" are eggs for finding the food ("extra" can be left in the name with "large" gone to the
+        // note); [size] reads the size from the line itself.
+        val sized = "large" in FoodNames.words(p.name + " " + p.note.orEmpty())
+        val nameWords = FoodNames.words(p.name).filterNot { sized && it == "extra" }
         val said = FoodNames.words(p.raw) + FoodNames.words(p.note.orEmpty())
         val all = " " + FoodNames.key(said) + " "
         // The zest is not the fruit: "zest of 1 lemon", read as a lemon with "zest" for its note.
@@ -183,9 +192,17 @@ internal class LineReader(
             drained: Boolean = false,
             asBought: Boolean = false,
         ): Amount {
-            val base = amount * Exact.of(u.baseFactor(locale) ?: return Amount.Count)
+            val base = amount * Exact.of(u.baseFactor(locale) ?: return Amount.Count(middle, unit, range))
             if (base > LineEdit.MAX_GRAMS) return Amount.Absurd
-            return if (u.dimension == Dimension.MASS) Amount.Grams(base, range, drained, asBought) else Amount.Millilitres(base, range)
+            if (u.dimension == Dimension.MASS) return Amount.Grams(base, range, drained, asBought)
+            val measure =
+                when (u) {
+                    QtyUnit.CUP -> Measure.CUP
+                    QtyUnit.TBSP -> Measure.TBSP
+                    QtyUnit.TSP -> Measure.TSP
+                    else -> Measure.ML
+                }
+            return Amount.Millilitres(base, range, measure)
         }
         if (unit != null && unit.dimension != Dimension.COUNT) {
             // "2 cups (500ml)", "2 tbsp (30g)": the recipe's own metric figure is what was measured. Once, not as well.
@@ -213,7 +230,7 @@ internal class LineReader(
         if (each != null && unit == null) return of(Exact.of(each.first) * middle, each.second, asBought = true)
         // Whole things with their weight: as they come, not as they are eaten.
         if (noted != null) return of(noted.first, noted.second, asBought = unit == null)
-        return Amount.Count
+        return Amount.Count(middle, unit, range)
     }
 
     private data class NoteAmount(
@@ -236,6 +253,16 @@ internal class LineReader(
         return NoteAmount(value, unit, each = after == "each", total = after.endsWith("total") || after == "altogether", drained = drained)
     }
 
+    /**
+     * The size the line gives the thing ("2 large onions"), or null. "Extra large" before "large"; a size is only ever
+     * matched to a portion of exactly that size.
+     */
+    fun size(p: ParsedIngredient): String? {
+        val words = FoodNames.words(p.name + " " + p.note.orEmpty())
+        if ("extra" in words && "large" in words && "lean" !in words) return "extra large"
+        return SIZES.firstOrNull { it in words }
+    }
+
     /** Whether a weight on [p] is of a tin with its liquid, for a food whose figures are for it drained. */
     fun weighedInTheTin(p: ParsedIngredient): Boolean {
         val words = FoodNames.words(p.raw) + FoodNames.words(p.note.orEmpty())
@@ -252,6 +279,7 @@ internal class LineReader(
         val PARTS = setOf("zest", "rind", "peel", "zested")
         val PART_OF = Regex("""\b(?:zest|rind|peel)\s+(?:of|from)\b""")
         val CONTAINERS = setOf(QtyUnit.TIN, QtyUnit.JAR, QtyUnit.PACKET)
+        val SIZES = listOf("small", "medium", "large")
 
         /** Said of a food without making it another food. Anything not here stays in the name, and an unknown name is unknown. */
         val DESCRIPTORS =
@@ -259,7 +287,7 @@ internal class LineReader(
                 "fresh", "freshly", "large", "small", "medium", "big", "ripe", "organic", "skinless", "boneless", "chopped", "finely",
                 "roughly", "diced", "sliced", "grated", "peeled", "trimmed", "halved", "quartered", "cubed", "crushed", "shredded",
                 "fillet", "fillets", "hot", "cold", "warm", "boiling", "lukewarm", "free", "range", "british", "good", "quality", "ground",
-                "grinding", "juiced", "beaten", "sifted", "melted", "softened",
+                "grinding", "juiced", "beaten", "sifted", "melted", "softened", "sized",
             )
 
         /** Words that make it a different food. One the table has no name with is a question, never dropped. */

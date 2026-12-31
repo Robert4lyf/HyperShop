@@ -90,6 +90,7 @@ greek_yogurt,12-555,"Yogurt, Greek style, plain",greek_yogurt,plain,yes,,
 whole_milk_yogurt,12-184,"Yogurt, whole milk, plain",whole_milk_yogurt,plain,yes,,
 low_fat_yogurt,12-379,"Yogurt, low fat, plain",low_fat_yogurt,plain,yes,,
 onion,13-499,"Onions, raw",onion,raw,yes,,
+red_onion,13-499,"Onions, raw",red_onion,raw,yes,,the same row as any onion; its own typical weight
 carrot,13-496,"Carrots, old, raw",carrot,raw,yes,,
 potato,13-489,"Potatoes, old, raw, flesh only",potato,raw,yes,,
 new_potato,13-618,"Potatoes, new and salad, flesh only, raw",new_potato,raw,yes,,
@@ -211,3 +212,14 @@ green_chilli,13-316,"Peppers, capsicum, chilli, green, raw",green_chilli,raw,yes
 wholegrain_mustard,17-365,"Mustard, wholegrain",wholegrain_mustard,plain,yes,seasoning,
 mustard,17-364,"Mustard, smooth",mustard,plain,yes,seasoning,smooth
 tabasco,,,tabasco,plain,yes,seasoning,no CoFID row
+marmalade,17-078,Marmalade,marmalade,plain,yes,,
+jam,17-073,"Jam, fruit with edible seeds",jam,plain,yes,,"jam of a fruit with seeds: strawberry, raspberry"
+semolina,11-903,"Semolina, raw",semolina,dried,yes,,
+split_peas_dried,13-141,"Peas, split, dried, raw",split_peas,dried,yes,,
+split_chickpeas_dried,13-076,"Beans, chick peas, Kabuli, split, dried, raw",split_chickpeas,dried,yes,,chana dal
+flaked_almonds,14-870,"Almonds, flaked and ground",flaked_almonds,plain,yes,,flaked and ground
+rocket,13-522,"Rocket, raw",rocket,raw,yes,,
+raisins,14-393,"Raisins, dried",raisins,plain,yes,,
+sultanas,14-263,Sultanas,sultanas,plain,yes,,
+cocoa_powder,12-545,Cocoa powder,cocoa_powder,plain,yes,,
+worcestershire_sauce,17-723,Worcestershire sauce,worcestershire_sauce,plain,yes,seasoning,

@@ -77,34 +77,61 @@ data class Food(
     val state: FoodState,
     /** What a line means when it doesn't say the state. */
     val isDefault: Boolean,
-    /** A herb, a spice, garlic: not counted unless it is weighed (docs/design/nutrition.md). */
+    /** A herb, a spice, garlic: left out unless something says what it weighs (docs/design/nutrition.md). */
     val seasoning: Boolean,
     val energyKcal: Figure,
     val protein: Figure,
     val fat: Figure,
-    /** Available carbohydrate, as monosaccharide equivalents: more than the weight of a starch or sugar. */
-    val carbohydrate: Figure,
+    /** CoFID's own cell: available carbohydrate as monosaccharide equivalents. Not a weight: see [carbohydrate]. */
+    val carbohydrateMonosaccharide: Figure,
+    /** CoFID's starch, as monosaccharide equivalents: what [carbohydrate] is worked out with. */
+    val starchMonosaccharide: Figure,
+    /** CoFID's total sugars, as monosaccharide equivalents. Kept for the record; not used in a sum. */
+    val totalSugarsMonosaccharide: Figure,
     val fibreAoac: Figure,
     val fibreNsp: Figure,
     /** CoFID's edible proportion: of a tin, what is left when it is drained. */
     val edibleProportion: Figure,
     val specificGravity: Figure,
-    /** g per ml from elsewhere ([densitySource]), where CoFID gives no specific gravity. */
-    val densityGPerMl: Exact?,
-    val densitySource: String?,
 ) {
-    /** Grams in a millilitre, when a measured figure for this food says: CoFID's own first. Never a guess. */
-    val density: Exact? get() = (specificGravity as? Figure.Amount)?.value?.takeIf { it.isPositive } ?: densityGPerMl
+    /** Grams in a millilitre, when CoFID gives this food a specific gravity. Never a guess. */
+    val density: Exact? get() = (specificGravity as? Figure.Amount)?.value?.takeIf { it.isPositive }
 
     /**
-     * Fibre by the AOAC method, as a label has it. Where CoFID has no AOAC figure it may have the older NSP one, which
-     * leaves out resistant starch and lignin: that is used, and [fibreIsNsp] says the total is then at least that much.
+     * Carbohydrate by weight, as a label has it, worked out from CoFID's monosaccharide equivalents by the factors its
+     * user guide gives (page 16): starch divided by 1.10, and the rest of the total by 1.05. The guide leaves glucose
+     * and fructose as they are; dividing them by 1.05 with the rest understates them by up to a twentieth, so that one
+     * rule covers every food. Approximate, and only where the cells allow it: with no starch figure nobody can say
+     * which factor the total wants, and it is not known.
      */
-    val fibre: Figure get() = if (fibreAoac is Figure.Amount || fibreAoac is Figure.Trace || !nspStands) fibreAoac else fibreNsp
+    val carbohydrate: Figure
+        get() {
+            val total = (carbohydrateMonosaccharide as? Figure.Amount)?.value ?: return carbohydrateMonosaccharide
+            if (total.isZero) return carbohydrateMonosaccharide
+            val starch =
+                when (val s = starchMonosaccharide) {
+                    is Figure.Amount -> s.value
+                    Figure.Trace -> Exact.ZERO
+                    else -> return Figure.NotKnown
+                }
+            // A starch figure above the total it is part of: the cells disagree by more than their rounding.
+            if (starch > total + ROUNDING) return Figure.NotKnown
+            val of = if (starch > total) total else starch
+            return Figure.Amount(of / STARCH_FACTOR + (total - of) / TOTAL_FACTOR)
+        }
 
-    val fibreIsNsp: Boolean get() = fibre !== fibreAoac && (fibreNsp as? Figure.Amount)?.value?.isZero == false
-
-    private val nspStands get() = fibreNsp is Figure.Amount || fibreNsp is Figure.Trace
+    /**
+     * Fibre by the AOAC method, as a label has it. CoFID's older NSP figure leaves out resistant starch and lignin and
+     * is not the same thing: a food with only that has no fibre figure here, unless it is nought by NSP too (meat).
+     */
+    val fibre: Figure
+        get() =
+            when {
+                fibreAoac is Figure.Amount || fibreAoac is Figure.Trace -> fibreAoac
+                (fibreNsp as? Figure.Amount)?.value?.isZero == true -> fibreNsp
+                fibreAoac is Figure.Missing && fibreNsp is Figure.Missing -> Figure.Missing
+                else -> Figure.NotKnown
+            }
 
     operator fun get(n: Nutrient): Figure =
         when (n) {
@@ -120,6 +147,50 @@ data class Food(
 
     /** What to call it where it is chosen: the table's own name, or the name it has here. */
     val label: String get() = cofidName ?: id.replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+    private companion object {
+        val STARCH_FACTOR = Exact.of(110, 100)
+        val TOTAL_FACTOR = Exact.of(105, 100)
+        val ROUNDING = Exact.of(1, 2)
+    }
+}
+
+/** What a portion weight is of: one of something, or a household measure of it. */
+enum class Measure(
+    /** Millilitres in one, for the measures of volume: US customary, as FoodData Central's cups and spoons are. */
+    val ml: Exact?,
+) {
+    EACH(null),
+    CLOVE(null),
+    STALK(null),
+    CUP(Exact.of(2_365_882_365, 10_000_000)),
+    TBSP(Exact.of(2_365_882_365, 160_000_000)),
+    TSP(Exact.of(2_365_882_365, 480_000_000)),
+    ML(Exact.ONE),
+}
+
+/**
+ * What one of a food, or a measure of it, weighs: a portion of USDA FoodData Central, by its ids, for a food that is
+ * the same food in the same state as the CoFID row. Grams of the edible part already: nothing is taken off again.
+ */
+data class Portion(
+    val foodId: String,
+    val measure: Measure,
+    /** "small", "medium", "large", "extra large", or empty for one of no stated size. */
+    val size: String,
+    /** A US grade (an egg's): only for a recipe read as American. */
+    val usOnly: Boolean,
+    /** How many of the measure [grams] is for: 1, or 100 for millilitres. */
+    val amount: Exact,
+    val grams: Exact,
+    val fdcId: String,
+    val fdcDataset: String,
+    val fdcPortionId: String,
+    val fdcDescription: String,
+    /** As FoodData Central words it: "medium (2-1/2\" dia)". */
+    val wording: String,
+) {
+    val gramsEach: Exact get() = grams / amount
 }
 
 /**
@@ -134,9 +205,15 @@ class NutritionReference(
     val foods: List<Food>,
     /** A name's key ([FoodNames.key]) to the concepts it can mean: more than one is a question. */
     private val names: Map<String, List<String>>,
+    val portions: List<Portion> = emptyList(),
+    val portionSource: String = "",
 ) {
     private val byId = foods.associateBy { it.id }
     private val byConcept = foods.groupBy { it.concept }
+    private val portionsOf = portions.groupBy { it.foodId }
+
+    /** The portion weights there are for a food; none for most. */
+    fun portions(foodId: String): List<Portion> = portionsOf[foodId].orEmpty()
 
     fun food(id: String): Food? = byId[id]
 
@@ -162,12 +239,14 @@ class NutritionReference(
 
     companion object {
         private const val FOOD_FIELDS = 18
+        private const val PORTION_FIELDS = 13
 
         /** Parses the generated `reference.tsv` (tools/nutrition/build_reference.py). */
         fun parse(text: String): NutritionReference {
             val head = HashMap<String, String>()
             val foods = ArrayList<Food>()
             val names = LinkedHashMap<String, List<String>>()
+            val portions = ArrayList<Portion>()
             for (line in text.lineSequence()) {
                 if (line.isBlank()) continue
                 val f = line.split('\t')
@@ -187,13 +266,33 @@ class NutritionReference(
                                 energyKcal = Figure.parse(f[8]),
                                 protein = Figure.parse(f[9]),
                                 fat = Figure.parse(f[10]),
-                                carbohydrate = Figure.parse(f[11]),
-                                fibreAoac = Figure.parse(f[12]),
-                                fibreNsp = Figure.parse(f[13]),
-                                edibleProportion = Figure.parse(f[14]),
-                                specificGravity = Figure.parse(f[15]),
-                                densityGPerMl = f[16].takeIf { it.isNotEmpty() }?.let { requireNotNull(Exact.parseDecimal(it)) { line } },
-                                densitySource = f[17].ifEmpty { null },
+                                carbohydrateMonosaccharide = Figure.parse(f[11]),
+                                starchMonosaccharide = Figure.parse(f[12]),
+                                totalSugarsMonosaccharide = Figure.parse(f[13]),
+                                fibreAoac = Figure.parse(f[14]),
+                                fibreNsp = Figure.parse(f[15]),
+                                edibleProportion = Figure.parse(f[16]),
+                                specificGravity = Figure.parse(f[17]),
+                            )
+                    }
+                    f[0] == "P" -> {
+                        require(f.size == PORTION_FIELDS) { "reference.tsv: expected $PORTION_FIELDS fields, got ${f.size}: $line" }
+                        val amount = requireNotNull(Exact.parseDecimal(f[5])?.takeIf { it.isPositive }) { line }
+                        val grams = requireNotNull(Exact.parseDecimal(f[6])?.takeIf { it.isPositive }) { line }
+                        portions +=
+                            Portion(
+                                foodId = f[1],
+                                measure = Measure.valueOf(f[2].uppercase()),
+                                size = f[3],
+                                usOnly = f[4] == "US",
+                                amount = amount,
+                                grams = grams,
+                                fdcId = f[7],
+                                fdcDataset = f[8],
+                                fdcPortionId = f[9],
+                                fdcDescription = f[10],
+                                // SR Legacy has no unit of its own ("undetermined"): its wording is the portion.
+                                wording = listOf(f[11].replace("undetermined", ""), f[12]).filter(String::isNotEmpty).joinToString(" "),
                             )
                     }
                     f[0] == "N" -> {
@@ -205,7 +304,16 @@ class NutritionReference(
             }
             val version = requireNotNull(head["version"]) { "reference.tsv: no #version line" }
             require(foods.map { it.id }.toSet().size == foods.size) { "reference.tsv: duplicate food ids" }
-            return NutritionReference(version, head["edition"].orEmpty(), head["source"].orEmpty(), foods, names)
+            require(portions.all { p -> foods.any { it.id == p.foodId } }) { "reference.tsv: a portion of no food" }
+            return NutritionReference(
+                version,
+                head["edition"].orEmpty(),
+                head["source"].orEmpty(),
+                foods,
+                names,
+                portions,
+                head["portion_source"].orEmpty(),
+            )
         }
     }
 }

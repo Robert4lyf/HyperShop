@@ -1,137 +1,172 @@
 # Stage 4A: recipe nutrition, the foundation
 
 31 December 2026. Branch `claude/trusting-archimedes-tt94gv`, from `main` at `719a535`. Design:
-`docs/design/nutrition.md`. Sources and licence: `nutrition/SOURCES.md`.
+`docs/design/nutrition.md`. Sources and licences: `nutrition/SOURCES.md`.
+
+This report covers the first four commits (`[4A-1]` to `[4A-4]`, head `7e46f38`) and the follow-up to the owner's
+review of them (`[4A-5]`). Where the two differ, the figures here are the follow-up's.
 
 ## What was built
 
-1. `[4A-1]` A food table of 199 CoFID 2021 foods (and 13 seasoning names with no row), separate from the shopping
-   catalogue, with a script that writes it from the published workbook and a second script that checks it another way.
+1. `[4A-1]` A food table of CoFID 2021 foods, separate from the shopping catalogue, generated from the published
+   workbook and checked by a second, independent reading.
 2. `[4A-2]` A pure Kotlin calculator in `:core`: a saved recipe as written, and what you said about it, in; an exact
    estimate out, with every line counted, left out for a stated reason, or asked about.
-3. `[4A-3]` Your corrections kept with the recipe's library entry (`RecipeNote.nutrition`, schema v21), through a
-   migration and a backup.
+3. `[4A-3]` Your corrections kept with the recipe's library entry (`RecipeNote.nutrition`, schema v21).
 4. `[4A-4]` A small card on a saved recipe's page and a review behind it.
+5. `[4A-5]` The follow-up: typical weights from USDA FoodData Central, carbohydrate by weight, fibre on one basis,
+   wording that claims no more than is known, and lines left out by the app that are listed and agreed to once.
 
 Not built, on purpose: anything of 4B to 4D (portions eaten, snapshots, Health Connect, BangGym, the watch). No
 permission, notification, log, network call, dependency, server or API model was added. `garmin/`, `WatchProtocol.kt`
-and `.github/` are untouched.
+and `.github/` are untouched. No paid API call was made and no CI was started.
+
+## What the review asked for, and what was done
+
+| Asked | Done |
+|---|---|
+| "At least" is not a lower bound when ranges and midpoints are in it | Gone. `Coverage`: "About" (complete), "Estimated so far" (lines left out, not agreed), "Partial estimate" (a gap), "not known" (no figure). `NutritionText.summary` |
+| 0 shown when every counted line lacks the nutrient | "energy not known"; never 0. Details already said "Not known"; the headline now does too |
+| Traces separately | `NutrientTotal.traces` and `known`; a nutrient with only traces reads "A trace" |
+| Don't call it complete with optional, garnish or seasoning lines unconfirmed | Those are "left out, not settled": the estimate is `SO_FAR` until agreed |
+| Distinguish explicit exclusions and true zero from omitted or unknown | `Skip.settled`: not eaten, and salt/water (all noughts), are settled and listed apart from what the app left out |
+| A weighed seasoning with no CoFID value stays unknown, not a skip | Counted; its missing figure is `Share.Unknown` and the nutrient is partial ("10g paprika") |
+| No confirming spices one by one; a visible list and one opt-in | "N left out" on the card; a "Left out" section in the review; "These are fine to leave out", once, tied to the recipe as it is |
+| CoFID carbohydrate (monosaccharide) and label carbohydrate (weight) not added as-is | Converted first: starch ÷ 1.10, the rest ÷ 1.05 (user guide p. 16). Source cells kept (`carbohydrate_monosaccharide_g`, `starch_…`, `total_sugars_…`). No starch figure: unknown |
+| NSP fibre separate from AOAC and label fibre | Fibre is AOAC only. An NSP-only food has no fibre figure (nought by NSP stays nought) |
+| Remove FAO densities; use CC0 FoodData Central portions, by FDC id, exact food/state/portion/size | Done: 102 portions of 53 foods, by FDC id and wording, generated and verified. FAO rows deleted |
+| Edible already: no double deduction | A portion weight is never multiplied by CoFID's edible proportion (tested on onion 0.90, carrot 0.71) |
+| Sizes where supported; nothing invented for chicken cuts | A size on the line matches that size only; no portion for chicken, fish fillets, potatoes |
+| Explicit gram measure wins | Unchanged order, now tested against portions ("1 onion (about 200g)", "2 tbsp (30g) butter", "1 cup (120g) flour") |
+| UK and US volumes | An American cup is USDA's cup; a metric cup or spoon goes by millilitres. US egg grades for American recipes only |
+| Remember a correction for a repeated food/measure/size, if feasible | **Deferred.** It needs its own table, a place to see and reset what is remembered, and backup. Designed in `docs/design/nutrition.md`; the largest remaining saving for UK eggs and chicken |
+| Aliases and data for fixture staples, verified CoFID entries only | 12 more CoFID rows, 25 more names. Vegetable stock, curry pastes, fish sauce have no equivalent row and stay asked |
+| Re-run the unchanged audit | Below |
+
+## The audit, before and after
+
+The same fifteen recipes (`testdata/eval/basket-2026.json`), unaided, 186 lines. Full tables: `stage-4a-coverage.md`.
+
+| | At `7e46f38` | Now |
+|---|---|---|
+| Counted | 36 | **78** (27 by a weight in the recipe, 49 by a USDA portion, 2 by CoFID's specific gravity) |
+| Left out by the app, listed | 53 | 41 |
+| Nothing in it (salt, water) | 10 | 10 |
+| Asked about | 87 | **57** |
+| Recipes with nothing asked | 0 | 0 |
+
+Asked, by kind:
+
+| | Before | Now | What is left |
+|---|---|---|---|
+| Needs a weight | 40 | 15 | chicken breasts; eggs in UK recipes; a cup of chopped onion, shredded cabbage, spinach, apple; brown sugar and grated parmesan by the spoon; jasmine rice by the cup; tortillas; half a lemon |
+| Not a food in the table | 20 | 16 | vegetable stock (twice), curry pastes, fish and oyster sauce, salsa, strawberry jam by "half a jar", vodka and brandy, heavy cream, avocado oil |
+| One of two | 10 | 10 | "semolina or breadcrumbs", "sour cream or Greek yogurt", "cod or other white fish" |
+| No amount | 7 | 7 | "olive oil", "red wine vinegar", "avocado", "flour tortillas" |
+| Which one? | 5 | 6 | "milk" (three of them), "bacon", "pepper", plum tomatoes, chana dal |
+| Flagged by the reader | 4 | 2 | a heaped tablespoon; a 1-inch piece |
+| Weight without waste | 1 | 1 | eggs "in shell" |
+
+Friction saved, for example: "1 red onion" (197 g), "4 medium onions" (440 g), "1 red pepper" (119 g), "4 tomatoes"
+(492 g), "2 oranges", "1/2 onion", "1 small carrot" (50 g), every garlic clove (3 g each), every spoon of olive or
+vegetable oil, "3 tablespoons unsalted butter" (42.6 g), "2 cups flour" (250 g), "1 1/4 cups white sugar" (235 g),
+"400ml can coconut milk" (382 g), "2 cups cooked white rice" (316 g), "juice of 2 limes" (88 g), "2 tablespoons tomato
+paste" (32 g).
+
+It is not forced further. No recipe of the fifteen has nothing asked: every one has at least one line that is
+genuinely the cook's to answer, or a food with no verified row. A typical recipe now asks 2 to 5 things, not 5 to 14.
 
 ## Where the figures come from
 
-- CoFID 2021 workbook, SHA-256 `436e9445…e97d`, fetched from gov.uk on 31 December 2026; Open Government Licence v3.0.
-- `tools/nutrition/build_reference.py --workbook` wrote `reference.tsv` (version `cofid2021-fd88fb60286a`).
-- `tools/nutrition/verify_reference.py` parsed the workbook's XML independently and compared: **199 foods, 1,592
-  figures, each the same as its cell**. Every food and figure compared is listed in `stage-4a-reference.md`.
-- `NutritionReferenceTest.theFiguresAreTheWorkbooks` holds 27 foods typed from the workbook by code and name.
-- Two densities are from the FAO/INFOODS density database, not CoFID, and its licence is not open: KNOWN_ISSUES 71.
+- CoFID 2021 workbook, SHA-256 `436e9445…e97d`; Open Government Licence v3.0.
+- USDA FoodData Central, Foundation Foods (December 2025, SHA-256 `3850de85…d52b`) and SR Legacy (April 2018,
+  `b8081729…6fd0`); public domain, CC0 1.0.
+- `tools/nutrition/build_reference.py` wrote `reference.tsv` (version `cofid2021-394c726d4862`).
+- `tools/nutrition/verify_reference.py`: **211 foods, 2,110 figures, each the same as its cell in the workbook; 102
+  portion weights, each the same as its row in FoodData Central** (`stage-4a-reference.md` lists every one).
+- `NutritionReferenceTest` holds 28 foods' figures typed from the workbook and a dozen portion weights by FDC id.
 
 ## The cases, with their numbers
 
-All in `NutritionCalculatorTest` (`:core`) unless said. Lines go through the app's own `RuleParser`. Figures per 100 g
-are CoFID's; the arithmetic is exact, so expectations are exact.
+In `NutritionCalculatorTest` (`:core`) unless said. Lines go through the app's own `RuleParser`. Arithmetic is exact.
 
 **The worked recipe**, serves 4: 500 g chicken breast (106 kcal, 24.0 P), 300 g basmati rice (351, 8.1), 2 tbsp olive
-oil (30 ml × 0.92 = 27.6 g at 899, protein a trace), a 400 g tin of chopped tomatoes (19, 1.1).
+oil (30 ml at USDA's 90.7 g per 100 ml = 27.21 g, at 899), a 400 g tin of chopped tomatoes (19, 1.1).
 
-| | Energy kcal | Protein g | Fat g | Carbohydrate g | Fibre g |
+| | Energy kcal | Protein g | Fat g | Carbohydrate g (by weight) | Fibre g (AOAC) |
 |---|---|---|---|---|---|
-| Batch | 530 + 1053 + 248.124 + 76 = **1907.124** | 120 + 24.3 + 4.4 = **148.7** (+1 trace) | **34.9724** | **266.3** | **6.5** |
-| Per portion (÷4) | **476.781** → shown 477 | **37.175** → 37 | 8.7431 | 66.575 | 1.625 |
-| ½ portion | 238.3905 | 18.5875 | | | |
-| ¼ portion | 119.19525 | 9.29375 | | | |
-| Cooked for 6 (×6⁄4) | 2860.686, and the portion is unchanged | | | | |
-| You make 6 portions | 317.854 | | | | |
-| You make 4.5 | 1907.124 ÷ 4.5 | | | | |
+| Batch | 530 + 1053 + 244.6179 + 76 = **1903.6179** | **148.7** (+1 trace) | **34.58279** | rice (83.6 ÷ 1.10 + 0.1 ÷ 1.05) × 3 + tomatoes 3.8 ÷ 1.05 × 4 = **5098⁄21 = 242.76** (not 266.3) | **6.5** |
+| Per portion (÷4) | **475.904475** → 476 | **37.175** → 37 | 8.6456975 → 8.6 | 60.69 → 61 | 1.625 → 1.6 |
+| ½ and ¼ portion | 237.9522375; 118.97611875 | 18.5875; 9.29375 | | | |
+| Cooked for 6 (×6⁄4) | 2855.42685, the portion unchanged | | | | |
+| You make 6; 4.5 | 317.26965; 1903.6179 ÷ 4.5 | | | | |
 
 | Case | Input | Expected |
 |---|---|---|
-| Repeated lines | "100g cheddar" under one heading, and twice under another | 3 × 416 = 1248 kcal; keys (0 of 1), (0 of 2), (1 of 2) |
-| Missing ingredient | chicken + "1 jar tikka masala sauce" | 530 kcal counted, 1 to review, no nutrient complete; alone: nothing counted, not 0 |
-| Missing macro | "200g tofu" | 146 kcal complete; fibre unknown (CoFID "N"), not 0 |
-| "N" energy | "10g chicken stock cube" | energy and carbohydrate unknown; protein 1.54 g |
-| Trace | "100g soy sauce" | fat: amount 0, 1 trace, complete |
-| Fibre by NSP | "200g spaghetti" | 7.4 g, marked "at least" |
-| Alternative measure | "2 cups (500ml) semi-skimmed milk" | 500 ml × 1.03 = 515 g → 236.9 kcal, once |
-| | "2 tbsp (30g) butter" | 30 g → 223.2 kcal |
-| Range | "100-200g cheddar" | 150 g → 624 kcal, marked; the list would buy 200 g |
-| Units | "1 lb beef mince" | 453.6 g → 1020.6 kcal |
-| | "8 oz cheddar" | 226.8 g → 943.488 kcal |
-| | "50ml rapeseed oil" | 46 g → 413.54 kcal |
-| | "1 cup semi-skimmed milk" | US 240 ml → 113.712 kcal; metric 250 ml → 118.45 |
-| Raw and cooked | "200g basmati rice" / "200g cooked basmati rice" | 702 / 234 kcal |
-| | "300g chicken" / "300g cooked chicken" | 324 / 531 kcal |
-| | "300g cooked chicken thighs" | asked: no cooked row |
+| Repeated lines | "100g cheddar" once under one heading, twice under another | 1248 kcal; keys (0 of 1), (0 of 2), (1 of 2) |
+| Missing ingredient | chicken + "1 jar tikka masala sauce" | 530 kcal counted, 1 to review, `PARTIAL`; alone: `NONE`, not 0 |
+| Unknown, not zero | "200g tofu" | 146 kcal complete; fibre unknown ("N") |
+| | "10g chicken stock cube" | energy and carbohydrate unknown; protein 1.54 g |
+| | "10g paprika" alone | energy `NONE`; protein 1.41 g; with cheddar: energy `PARTIAL`, protein `COMPLETE` |
+| Trace | "100g soy sauce" | fat: 0 known, 1 trace, complete |
+| Carbohydrate basis | white sugar | 105.0 ÷ 1.05 = 100 g per 100 g |
+| | 100 g sugar + 300 g basmati + a label's 8 g per 100 g on 350 g | 100 + 228 2⁄7 + 28 = 356 2⁄7 g |
+| | "20g curry powder" (no starch figure) | carbohydrate unknown, total partial; its 46.6 kcal counted |
+| Fibre basis | "200g spaghetti" (NSP 3.7, no AOAC) + wholewheat (AOAC 11.7) | 11.7 g known, 1 unknown, `PARTIAL`; spaghetti alone: `NONE` |
+| Alternative measure | "2 cups (500ml) semi-skimmed milk" | 515 g by CoFID's 1.03 → 236.9 kcal, once |
+| Range | "100-200g cheddar" | 150 g → 624 kcal, marked; the list buys 200 g |
+| Units | "1 lb beef mince"; "8 oz cheddar"; "50ml rapeseed oil" | 1020.6; 943.488; 45.45 g → 408.5955 kcal |
+| Raw and cooked | basmati 200 g dry / cooked; chicken 300 g raw / cooked | 702 / 234; 324 / 531 kcal; cooked thighs asked |
 | Pulses | "200g chickpeas" | asked, three candidates; dried 640, cooked 258 kcal |
-| Drained tins | "1 x 400g tin chickpeas, drained" | 400 × 0.62 = 248 g → 319.92 kcal, 20.832 g protein, marked |
-| | "2 x 400g tins kidney beans" | 800 × 0.66 = 528 g → 528 kcal |
-| | "240g chickpeas (drained weight)" | 240 g, no fraction |
-| | "1 x 160g can tuna in brine, drained" | 99.2 g → 108.128 kcal |
-| | "1 tin chickpeas, drained", "2 tins chopped tomatoes" | needs a weight: no tin size assumed |
-| | "2 x 400g tins chopped tomatoes" | 800 g whole contents → 152 kcal |
-| Oils | "2 tbsp olive oil" / "20g olive oil" | 248.124 / 179.8 kcal |
-| | "oil, for frying" | no amount: asked |
-| | "1 tbsp coconut oil", "1 tbsp honey", "1 cup basmati rice" | needs a weight: no measured density |
-| Counts | "2 chicken breasts", "1 onion", "3 eggs", "2 onions" | needs a weight; the catalogue's `gramsEach` for onion is not read |
-| Edible grams | "1 butternut squash (about 800g), peeled" | 800 × 0.82 = 656 g → 236.16 kcal, marked |
-| | "2 bananas (about 150g each)" | 300 g against "weighed with skin" → 153 kcal |
-| | "2 chicken breasts (about 300g)" | asked: each or both? "(150g each)" and "2 x 150g" → 318 kcal |
-| | "1.5kg whole chicken" | weighed with bone → 1965 kcal |
-| | "1kg chicken thighs, bone in" | asked; with 650 g of meat given → 708.5 kcal |
-| Juice and fruit | "2 tbsp lemon juice" | lemon juice, not lemon; needs a weight; 30 g given → 2.1 kcal |
-| Left out | salt and pepper to taste, 1 tsp cumin, garlic cloves, a pinch of salt, 500 ml water, optional parmesan, coriander to serve | none a gap; 100 g cheddar beside them is complete at 416 kcal |
-| | optional parmesan, "count it" | 50 g → +207.5 kcal |
-| Flags | "200g butter or margarine" | asked (one of two); butter chosen → 1488 kcal |
-| | "2 heaped tbsp plain flour", "500kg plain flour" | asked |
-| | an amount the reader guessed | counted, and counted among the estimated |
-| Variants | "500g lean beef mince (5% fat)" | asked; plain 1125, extra lean 650 kcal |
-| | "300ml milk", tuna "in spring water", "200g prawns", "light olive oil", "smoked salmon" | asked |
-| | "400g Heinz baked beans" | not a food in the table |
-| Unknown yield | servings null, 0 or −2 | a batch and no portion |
-| Corrections | prawns → cooked; chicken 340 g; a label per 100 g on 350 g (95 kcal, 1.5 P, 6 F, 8 C, 1.2 fibre); a label per portion × 2 (180 kcal, 3 P) | 136 + 360.4 + 332.5 + 360 + 416 = 1604.9 kcal; 150.65 g protein; fat short by the label that gave none |
-| | exclude the cheddar | 1188.9 kcal, still complete |
-| Corrections and edits | "2 chicken breasts" weighed, then: same lines again; another line changed; lines reordered | still applies |
-| | "3 chicken breasts", "2 chicken thighs", "2 cooked…", "…, skin on", "2 large…"; US locale; under a heading | does not apply; kept unused |
-| | two identical lines, one corrected, one removed | neither keeps it |
-| Bad values | −5, NaN, Infinity, 1e3, "12,5", empty; 950 kcal/100 g; 110 g of macros in 100 g; 20 kcal with 50 g fat; 800 kcal with 10 P 5 F 10 C; portions 0 or 101; grams 0, −1, 100001 | each refused with its reason; a bad correction in storage is ignored and the sum is unchanged |
+| Drained tins | "1 x 400g tin chickpeas, drained" | 248 g → 319.92 kcal; "(240g drained weight)" → 240 g; no size → asked |
+| **Typical count** | "2 onions" | 2 × 143 g = 286 g → 100.1 kcal, FDC 790646, marked |
+| | "2 large onions"; "1 small onion"; "1 red onion"; "1/2 onion" | 300; 70; 197; 71.5 g |
+| | "2 carrots"; "2 large carrots"; "1 red pepper"; "2 sticks celery" | 122 (medium); 144; 119; 80 g |
+| | "2-3 garlic cloves" | 2.5 × 3 = 7.5 g, range and typical weight |
+| | "juice of 1 lemon"; "1 lime juiced" | lemon juice 48 g; lime juice 44 g |
+| | "1 small tomato" | asked: the source has no small one |
+| | "3 eggs", "2 large eggs" | UK: asked. US: 150.9 g; 100 g; "2 extra large" 112 g |
+| | chicken breasts, thighs, potatoes, salmon fillets, a tin with no size, a lemon | asked |
+| **Typical volume, UK and US** | "1 cup plain flour" | US: 125 g → 440 kcal. Metric: 250 × 125 ÷ 236.5882 = 132.1 g |
+| | "2 tbsp butter"; "1 tsp sugar" (US) | US 28.4 g, metric 28.81 g; 4 g |
+| | "1 tbsp vegetable oil" | 13.635 g in either |
+| | "100ml double cream" | CoFID's 0.94 first |
+| | coconut oil, tahini, basmati by the cup, brown sugar, grated cheddar | asked |
+| **Explicit weight first** | "1 onion (about 200g)" | 200 × 0.90 = 180 g, not 143 |
+| | "2 tbsp (30g) butter"; "1 cup (120g) plain flour" | 30 g; 120 g |
+| | your 310 g for "2 onions" | 310 g, yours |
+| **No double deduction** | "2 onions" (CoFID edible 0.90); "2 carrots" (0.71) | 286; 122 g exactly |
+| | "1 avocado"; "2 bananas" | flesh rows, 136 g; 236 g; the recipe's own "(150g each)" still uses the with-skin row |
+| **Left out** | 12 lines: seasonings, optional parmesan, "to serve", salt, water, garlic cloves, cheddar | 423.35 kcal; 8 left out, 2 settled; `SO_FAR`; agreed → `COMPLETE`, same sum; recipe changed → `SO_FAR` again; with a gap → `PARTIAL` whatever was agreed |
+| | parmesan "count it"; cumin "count it" | +207.5 kcal; needs a weight |
+| | optional line left out by you | settled without the agreement |
+| Flags, variants, yield, corrections, bad values | as before | unchanged: "butter or margarine" asked → butter 1488 kcal; lean mince asked; no servings → no portion; corrections 1604.9 kcal; duplicates never guessed across; impossible values refused |
 
-Persistence, in `NutritionStoreTest` (`:data`, Robolectric, real Room):
+Persistence (`NutritionStoreTest`, `:data`, real Room under Robolectric):
 
 | Case | Expected |
 |---|---|
-| Onions weighed 300 g, 5 portions made | 2012.124 kcal batch, 402.4248 a portion; the list's tables and `listRev` identical before and after |
+| Potatoes weighed 300 g, 5 portions, left-out lines agreed | 2149.6179 kcal batch, 429.92358 a portion; list tables and `listRev` identical |
 | On the list; servings doubled; ticked; unticked; trip finished; on the list twice; taken off | the estimate equal at every step |
-| "Add to list" (a new copy, new ids) | corrections apply; rice edited: onions' still applies, portions fall back; onions edited to 3: not applied, kept; put back: applies again |
-| "Set servings" 4 → 6 | same batch, ÷ 6; a recipe with no servings: no portion |
-| Delete recipe, Undo | corrections back; deleted for good: gone with the note after the keep period |
-| Impossible corrections, an unsaved recipe | not kept; a damaged row reads as nothing said |
-| Schema 20 → 21 | every note as it was, `nutrition` null |
-| Backup | carried; restored on "another phone" with the same estimate; a file without the key restores with nothing said; seven bad payloads refused, nothing changed |
+| "Add to list" (new copy); rice edited; potatoes edited; put back | applies; applies, portions and agreement fall back; not applied, kept; applies again |
+| Delete and Undo; gone for good | back; gone with the note |
+| Schema 20 → 21 | every note as it was |
+| Backup | carried, agreement included; older file restores with nothing said; eight bad payloads refused |
 
-The app, in `NutritionCardTest` and `NutritionJourneyTest` (`:app`, Robolectric, Compose):
+The app (`NutritionCardTest`, `NutritionJourneyTest`, `:app`, Compose under Robolectric):
 
 | Case | Expected |
 |---|---|
-| The card | "About 477 kcal · 37 g protein"; no review button; details hidden until tapped: 8.7 g, 67 g, 1.6 g, "The recipe serves 4", the source line |
-| Gaps | "At least 477 kcal · 37 g protein", "Review 2 ingredients", no "About" anywhere |
-| Nothing counted | "Not worked out yet"; no "0 kcal" |
-| No portions | "Nutrition for the whole recipe", "About 1,907 kcal · 149 g protein", "Set portions" |
-| Confirmed portions | "About 318 kcal · 25 g protein", "You make 6 portions" |
-| Review | a weight, a food chosen of three, a line left out, a label typed (and 950 kcal refused, a minus sign not typed) |
-| Screen reader | one node: "Estimated nutrition per portion: about 477 kilocalories, about 37 grams of protein." and what is still to do |
-| 320 dp wide, text at 200% | card, review and editor all reachable; every control at least 48 dp |
-| **Through the app** | Recipes tab → the recipe → "At least 477 kcal · 37 g protein", "Review 1 ingredient" → 300 g → "About 503 kcal · 38 g protein" → 5 portions → "About 402 kcal · 30 g protein"; with the recipe on the list and one item bought, the list, its ticks, revs and the week's plan identical at the end; the recipe's lines and "serves 4" unchanged |
-
-## Coverage on real recipes
-
-`stage-4a-coverage.md`: the fifteen recipes of `testdata/eval/basket-2026.json`, unaided.
-
-- 186 lines: **36 counted, 63 left out on purpose, 87 asked about. No recipe complete without a correction.**
-- Asked: 40 need a weight (counts, spoons of butter or sugar, cups), 20 are foods the table doesn't have, 10 are "A or
-  B", 7 have no amount, 5 are "which one?", 4 the reader flagged, 1 is eggs "in shell".
-- Left out: 42 seasonings, 10 salt or water, 5 optional, 5 to serve, 1 pinch.
-
-This is the honest state of the slice. The table is not the limit; what an onion weighs is. KNOWN_ISSUES 72.
+| Complete | "About 476 kcal · 37 g protein"; details 8.6 g, 61 g, 1.6 g; source line names CoFID and FoodData Central |
+| A gap | "Partial estimate: 476 kcal · 37 g protein", "Review 2 ingredients", "1 left out"; no "At least", no "About" |
+| Lines left out | "Estimated so far: …", "2 left out", no review button; review lists them apart from salt; one tap agrees; then "About …" and "Left out: 1 seasoning, 1 optional (agreed)" |
+| No figure | "Partial estimate: energy not known · 0.4 g protein"; no "0 kcal" |
+| Nothing counted | "Not worked out yet" |
+| Typical weight | "Onions, raw · 286 g · 100 kcal · typical weight"; the line's page shows "USDA FoodData Central 790646: Onions, yellow, raw, Onion Edible, 143 g" |
+| No portions; your portions | whole recipe "About 1,904 kcal · 149 g protein", "Set portions"; "About 317 kcal · 25 g protein" |
+| Screen reader | one node: "Estimated nutrition per portion: partial estimate, 476 kilocalories, 37 grams of protein. 2 ingredients to review. 1 left out." |
+| 320 dp wide, text at 200% | all reachable, every control at least 48 dp |
+| **Through the app** | Recipes → the recipe → "Partial estimate: 476 kcal · 37 g protein", "Review 1 ingredient" → potatoes 300 g → "About 537 kcal · 39 g protein" → 5 portions → "About 430 kcal · 31 g protein"; the list, its ticks, revs and the week's plan identical at the end |
 
 ## What was run
 
@@ -140,50 +175,63 @@ On this container, on the final tree, `HYPERSHOP_SKIP_WATCH=1 tools/verify.sh`: 
 | Step | Result |
 |---|---|
 | `ktlintCheck --rerun-tasks` | pass |
-| `:core:test` | 429 tests, 0 failed (42 of them new) |
+| `:core:test` | 436 tests, 0 failed (49 of them Stage 4A's) |
 | `:extract:test` | 69, 0 failed |
 | `:claude:test` | 50, 0 failed, 3 skipped (the live-API tests: no key, no call made) |
-| `:data:testDebugUnitTest` | 212, 0 failed (8 new) |
-| `:app:testDebugUnitTest` | 726, 0 failed (12 new) |
+| `:data:testDebugUnitTest` | 212, 0 failed (8 Stage 4A's) |
+| `:app:testDebugUnitTest` | 729, 0 failed (15 Stage 4A's) |
 | `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease` | built (release unsigned, R8) |
 | Release promotion guards | 7 tests OK |
 | Catalogue | 543 rows, fresh |
-| Nutrition reference | `cofid2021-fd88fb60286a`: 212 foods, 400 names, fresh |
+| Nutrition reference | `cofid2021-394c726d4862`: 224 foods, 102 portions, 425 names, fresh |
 | Merged manifest, debug and release | OK: no permission added |
 | Secrets scan, golden checksum, collectors on main | OK |
 | Protocol parity | OK, 30 shared constants: unchanged |
 | Sync model | 0 violations |
 | Watch app | argument limits OK; **compile skipped**: no Connect IQ SDK on this container. `garmin/` has no change |
 
-Only the final tree had the whole gate. The four commits were each tested at their own modules as they were written.
+1,496 tests in all.
+
+**One failure on the way, said plainly.** The first full run of the follow-up failed one test of 729 in `:app`:
+`DiscoveryTest.theSortPickedIsKeptForNextTime`, with `FileNotFoundException …/settings.preferences_pb`. It is an
+older test of the Recipes tab's sort order; it reads a DataStore setting straight after writing it. It passed three
+times of three run on its own, and in the second full run, which is the one reported above. Nothing it touches was
+changed. KNOWN_ISSUES 75.
+
+The first four commits were each built and tested on their own. `[4A-5]` is one commit: its three changes meet in the
+same files.
 
 Maven Central refused this container (HTTP 429) for Robolectric's runtime; a Gradle init script outside the repository
-pointed it at Google's mirror of Maven Central. Nothing about the build in the repository changed.
+points it at Google's mirror of Maven Central. Nothing about the build in the repository changed.
 
 No GitHub Actions run was started: every commit says `[skip ci]`.
 
 ## What was not verified
 
 - **No phone.** Everything ran on the JVM under Robolectric. Not seen: TalkBack reading the card, a real keyboard over
-  the correction screen, dark theme and rotation on a device, the bottom sheet's drag with the card inside it.
-- **No watch compile** here. The watch app is unchanged, and the parity check passed.
-- **CI** did not run, as asked.
-- The instrumented tests (`androidTest`) were built, not run.
-- Whether an estimate is *close* for a real cooked dish was not measured, and cannot be from here: the tests show the
-  arithmetic and the table are right, not that a table of typical foods describes your chicken.
+  the correction screen, dark theme and rotation on a device.
+- **No watch compile** here (no Connect IQ SDK). The watch app is unchanged, and the parity check passed.
+- **CI** did not run, as asked. Instrumented tests were built, not run.
+- Whether an estimate is *close* for a real cooked dish. The tests show the arithmetic and the tables are right, and
+  that a typical weight is the source's; not that your onion weighs 143 g.
 
-## Limits, plainly
+## Limits, by kind
 
-- Most recipes need a few answers first, mainly weights for things given by count (above).
-- A correction is of one recipe; nothing is learned for the next.
-- Seasonings are not counted unless weighed: a small, stated underestimate.
-- Cooking is not modelled. Wine and spirits are not in the table.
-- Carbohydrate is CoFID's "available, as monosaccharide", a few per cent above a UK label's.
-- Two densities rest on a source without an open licence (KNOWN_ISSUES 71).
+- **Typical weights are typical**, and American-measured: an onion is 143 g, a medium carrot 61 g. Marked, sourced
+  and overruled by yours. A US cup of flour is exact for a US recipe; a metric one is converted by volume.
+- **Still asked on purpose**: chicken and fish by the piece, potatoes, UK eggs, anything by the cup that depends on
+  how it was cut, brown sugar by the spoon.
+- **Not in the table**: vegetable stock, pastes and bottled sauces, tortillas by the each, alcohol.
+- **The recipe's to answer**: "A or B", no amount, "milk".
+- **Judgements in the mapping** (KNOWN_ISSUES 74): vegetable oil as canola, caster sugar as granulated, which FDC row
+  for whole milk and for an unsized onion.
+- **Partial by nature**: fibre for 30 foods with no AOAC figure; carbohydrate by weight approximate (sugars up to 5%
+  under); seasonings with no weight left out, a small underestimate even once agreed.
+- **Not modelled**: cooking losses, fat left in the pan.
+- **A correction is of one recipe.** Nothing is remembered for the next.
 
 ## Next slice
 
-The choice that most changes how useful this is comes before 4B: **where typical weights come from** ("an onion", "an
-egg", "a chicken breast"). Options: a published table of portion weights with a licence that allows it; weights you
-give once per food and the app remembers; or leave it as it is. Then 4B as designed: a portion eaten in one tap, from an
-immutable batch snapshot.
+Before any logging: **remember a weight you give** for a food, size and measure ("my eggs are 58 g", "a chicken breast
+is 170 g"), shown wherever it is used and reset in one place. That is what would let a UK recipe with eggs or chicken
+come out with nothing asked. Then 4B as designed.

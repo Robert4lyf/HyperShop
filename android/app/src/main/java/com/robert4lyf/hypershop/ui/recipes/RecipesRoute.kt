@@ -239,6 +239,7 @@ fun RecipesRoute(
                     onClear = { vm.clearNutrition(d.row.key, it) },
                     onPortions = { vm.setPortionsMade(d.row.key, it) },
                     search = vm::searchFoods,
+                    onOmitted = { vm.agreeOmitted(d.row.key, it) },
                 ),
         )
     }

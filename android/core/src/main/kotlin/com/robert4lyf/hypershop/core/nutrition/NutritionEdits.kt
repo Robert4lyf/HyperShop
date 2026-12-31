@@ -224,8 +224,14 @@ data class NutritionEdits(
     val v: Int = VERSION,
     val lines: List<LineEdit> = emptyList(),
     val portions: PortionsEdit? = null,
+    /**
+     * You looked at what the app left out of this recipe (seasonings, optional things, "to serve") and said that is
+     * right: the [RecipeIdentity.recipeHash] of the recipe as it was then. Said once for all of them, and not of a
+     * recipe that has changed since.
+     */
+    val omitted: String? = null,
 ) {
-    val isEmpty: Boolean get() = lines.isEmpty() && portions == null
+    val isEmpty: Boolean get() = lines.isEmpty() && portions == null && omitted == null
 
     /** Why this can't be kept, or null. A backup with one that can't is refused; the app never writes one. */
     fun problem(): String? =
@@ -233,6 +239,7 @@ data class NutritionEdits(
             v != VERSION -> "A version this app doesn't know"
             lines.size > LineEdit.MAX_LINES -> "Too many lines"
             lines.map { it.line to it.nth }.toSet().size != lines.size -> "A line corrected twice"
+            omitted != null && omitted.length != RecipeIdentity.HASH_BYTES * 2 -> "A recipe that isn't one"
             else -> lines.firstNotNullOfOrNull { it.problem() } ?: portions?.problem()
         }
 

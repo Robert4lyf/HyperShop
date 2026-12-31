@@ -6,7 +6,6 @@ import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.parse.RuleParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -54,41 +53,44 @@ class NutritionCalculatorTest {
     @Test
     fun aRecipeWorkedByHand() {
         val n = estimate(chickenAndRice)
-        // Chicken 106 x 5 = 530; rice 351 x 3 = 1053; oil 30 ml x 0.92 = 27.6 g, 899 x 0.276 = 248.124; tomatoes 19 x 4 = 76.
-        assertEquals(x("1907.124"), n.batch[Nutrient.ENERGY].amount)
+        // Chicken 106 x 5 = 530; rice 351 x 3 = 1053; oil 30 ml at 90.7 g per 100 ml = 27.21 g, 899 x 0.2721 = 244.6179;
+        // tomatoes 19 x 4 = 76.
+        assertEquals(x("1903.6179"), n.batch[Nutrient.ENERGY].amount)
         // 120 + 24.3 + 4.4, and a trace in the oil.
         assertEquals(x("148.7"), n.batch[Nutrient.PROTEIN].amount)
         assertEquals(1, n.batch[Nutrient.PROTEIN].traces)
-        // 5.5 + 1.5 + 27.5724 + 0.4
-        assertEquals(x("34.9724"), n.batch[Nutrient.FAT].amount)
-        // 251.1 + 15.2
-        assertEquals(x("266.3"), n.batch[Nutrient.CARBOHYDRATE].amount)
-        // 3.3 + 3.2
+        // 5.5 + 1.5 + 99.9 x 0.2721 + 0.4
+        assertEquals(Exact.of(3_458_279, 100_000), n.batch[Nutrient.FAT].amount)
+        // By weight: rice (83.6 / 1.10 + 0.1 / 1.05) x 3 = 228 2/7; tomatoes 3.8 / 1.05 x 4 = 14 10/21. Not 251.1 + 15.2.
+        assertEquals(Exact.of(5098, 21), n.batch[Nutrient.CARBOHYDRATE].amount)
+        assertEquals("242.76", n.batch[Nutrient.CARBOHYDRATE].amount.rounded(2).toPlainString())
+        // 3.3 + 3.2, both AOAC.
         assertEquals(x("6.5"), n.batch[Nutrient.FIBRE].amount)
-        assertFalse(n.batch.fibreAtLeast)
         assertEquals(PortionsFrom.RECIPE, n.portionsFrom)
         val portion = n.perPortion!!
-        assertEquals(x("476.781"), portion[Nutrient.ENERGY].amount)
+        assertEquals(Exact.of(475_904_475, 1_000_000), portion[Nutrient.ENERGY].amount)
         assertEquals(x("37.175"), portion[Nutrient.PROTEIN].amount)
-        assertEquals(x("8.7431"), portion[Nutrient.FAT].amount)
-        assertEquals(x("66.575"), portion[Nutrient.CARBOHYDRATE].amount)
+        assertEquals(Exact.of(86_456_975, 10_000_000), portion[Nutrient.FAT].amount)
+        assertEquals(Exact.of(2549, 42), portion[Nutrient.CARBOHYDRATE].amount)
         assertEquals(x("1.625"), portion[Nutrient.FIBRE].amount)
-        for (nutrient in Nutrient.entries) assertTrue(n.complete(nutrient), nutrient.name)
+        for (nutrient in Nutrient.entries) assertEquals(Coverage.COMPLETE, n.coverage(nutrient), nutrient.name)
         assertEquals(emptyList<LineNutrition>(), n.toReview)
+        assertEquals(emptyList<LineNutrition>(), n.omitted)
         // Only shown rounded.
-        assertEquals("477", portion[Nutrient.ENERGY].amount.rounded().toPlainString())
+        assertEquals("476", portion[Nutrient.ENERGY].amount.rounded().toPlainString())
         assertEquals("37", portion[Nutrient.PROTEIN].amount.rounded().toPlainString())
+        assertEquals("61", portion[Nutrient.CARBOHYDRATE].amount.rounded().toPlainString())
     }
 
     @Test
     fun halfAndAQuarterOfAPortionAndTheWholeBatch() {
         val portion = estimate(chickenAndRice).perPortion!!
-        assertEquals(x("238.3905"), (portion * Exact.of(1, 2))[Nutrient.ENERGY].amount)
-        assertEquals(Exact.of(11_919_525, 100_000), (portion * Exact.of(1, 4))[Nutrient.ENERGY].amount)
+        assertEquals(Exact.of(2_379_522_375, 10_000_000), (portion * Exact.of(1, 2))[Nutrient.ENERGY].amount)
+        assertEquals(Exact.of(11_897_611_875, 100_000_000), (portion * Exact.of(1, 4))[Nutrient.ENERGY].amount)
         assertEquals(x("18.5875"), (portion * Exact.of(1, 2))[Nutrient.PROTEIN].amount)
         assertEquals(Exact.of(929_375, 100_000), (portion * Exact.of(1, 4))[Nutrient.PROTEIN].amount)
         // Four portions are the batch again, to the last digit.
-        assertEquals(x("1907.124"), (portion * Exact.of(4))[Nutrient.ENERGY].amount)
+        assertEquals(x("1903.6179"), (portion * Exact.of(4))[Nutrient.ENERGY].amount)
     }
 
     @Test
@@ -97,7 +99,7 @@ class NutritionCalculatorTest {
         // Cooked for 6 where it is written for 4: half as much again of everything, and of the portions.
         val by = Exact.of(6, 4)
         val bigger = n.batch * by
-        assertEquals(x("2860.686"), bigger[Nutrient.ENERGY].amount)
+        assertEquals(Exact.of(285_542_685, 100_000), bigger[Nutrient.ENERGY].amount)
         assertEquals(n.perPortion!![Nutrient.ENERGY].amount, (bigger / (n.portions!! * by))[Nutrient.ENERGY].amount)
         // A third is exact too.
         val third = n.batch * Exact.of(1, 3)
@@ -152,12 +154,34 @@ class NutritionCalculatorTest {
     }
 
     @Test
-    fun fibreByTheOlderMethodIsAtLeastThatMuch() {
-        val n = estimate(lines("200g spaghetti", "100g cheddar"))
-        // Pasta has no AOAC figure: NSP 3.7 per 100 g.
-        assertEquals(x("7.4"), n.batch[Nutrient.FIBRE].amount)
-        assertTrue(n.batch.fibreAtLeast)
-        assertTrue(n.perPortion!!.fibreAtLeast)
+    fun fibreWithOnlyAnNspFigureIsUnknownNotAddedToLabelFibre() {
+        // Pasta has no AOAC figure, and NSP 3.7: a different measure of fibre, so the fibre is short of the pasta.
+        val n = estimate(lines("200g spaghetti", "100g wholewheat spaghetti"))
+        // Wholewheat has AOAC 11.7.
+        assertEquals(NutrientTotal(x("11.7"), unknown = 1, traces = 0, known = 1), n.batch[Nutrient.FIBRE])
+        assertEquals(Coverage.PARTIAL, n.coverage(Nutrient.FIBRE))
+        assertEquals(Coverage.COMPLETE, n.coverage(Nutrient.ENERGY))
+        // On its own there is no fibre figure at all: none, and not nought.
+        assertEquals(Coverage.NONE, estimate(lines("200g spaghetti")).coverage(Nutrient.FIBRE))
+    }
+
+    @Test
+    fun carbohydrateIsAddedByWeightFromTheTableAndFromALabelAlike() {
+        // Sugar is 105.0 "as monosaccharide" in CoFID: 100 g of it is 100 g of carbohydrate, not 105.
+        val recipe = lines("100g white sugar", "300g basmati rice", "350g tikka masala sauce")
+        val asked = estimate(recipe)
+        assertEquals(Exact.of(100) + Exact.of(228) + Exact.of(2, 7), asked.batch[Nutrient.CARBOHYDRATE].amount)
+        // A label's carbohydrate is by weight already: 8 g per 100 g of 350 g is 28 g more, as typed.
+        val label = edit(asked, 2) { it.copy(label = LabelEdit(LabelBasis.PER_100G, "95", "1.5", "6", "8")) }
+        val told = estimate(recipe, edits = NutritionEdits(lines = listOf(label)))
+        assertEquals(Exact.of(356) + Exact.of(2, 7), told.batch[Nutrient.CARBOHYDRATE].amount)
+        assertEquals(Coverage.COMPLETE, told.coverage(Nutrient.CARBOHYDRATE))
+        // A food whose starch nobody measured has no weight of carbohydrate: unknown, and the total short of it.
+        val spiced = estimate(lines("300g basmati rice", "20g curry powder"))
+        assertEquals(1, spiced.batch[Nutrient.CARBOHYDRATE].unknown)
+        assertEquals(Coverage.PARTIAL, spiced.coverage(Nutrient.CARBOHYDRATE))
+        // 46.6 kcal of curry powder is known all the same.
+        assertEquals(x("1099.6"), spiced.batch[Nutrient.ENERGY].amount)
     }
 
     @Test
@@ -190,14 +214,49 @@ class NutritionCalculatorTest {
         assertEquals(x("943.488"), kcal("8 oz cheddar"))
         assertEquals(x("1060"), kcal("1kg chicken breast"))
         assertEquals(x("236.9"), kcal("0.5 litre semi-skimmed milk"))
-        // 46 g x 8.99
-        assertEquals(x("413.54"), kcal("50ml rapeseed oil"))
+        // 50 ml at 90.9 g per 100 ml = 45.45 g; x 8.99
+        assertEquals(x("408.5955"), kcal("50ml rapeseed oil"))
 
-        // A cup is 240 ml in an American recipe and 250 in a metric one: 247.2 g and 257.5 g of milk.
+        // A cup is 240 ml in an American recipe and 250 in a metric one: 247.2 g and 257.5 g of milk by CoFID's 1.03.
         fun cup(locale: UnitLocale) =
             ((one("1 cup semi-skimmed milk", locale) as Outcome.Counted).shares.getValue(Nutrient.ENERGY) as Share.Known).amount
         assertEquals(x("113.712"), cup(UnitLocale.US))
         assertEquals(x("118.45"), cup(UnitLocale.METRIC))
+    }
+
+    @Test
+    fun aCupOrSpoonIsWeighedByAUsdaPortionOfThatFoodInItsOwnMeasure() {
+        fun counted(
+            text: String,
+            locale: UnitLocale,
+        ) = one(text, locale) as Outcome.Counted
+        // An American cup of flour is the cup USDA weighed: 125 g. 352 x 1.25.
+        val us = counted("1 cup plain flour", UnitLocale.US)
+        assertEquals(x("125"), us.grams)
+        assertEquals(setOf(Caveat.PORTION), us.caveats)
+        val flour = us.portion!!
+        assertEquals("169761", flour.fdcId)
+        assertEquals(listOf("Wheat flour, white, all-purpose, unenriched", "cup"), listOf(flour.fdcDescription, flour.wording))
+        assertEquals(x("440"), (us.shares.getValue(Nutrient.ENERGY) as Share.Known).amount)
+        // A metric cup is 250 ml against that cup's 236.59: more flour, by exactly that much.
+        val metric = counted("1 cup plain flour", UnitLocale.METRIC)
+        assertEquals(Exact.of(250) * Exact.of(125) / Measure.CUP.ml!!, metric.grams)
+        assertEquals("132.1", metric.grams!!.rounded(1).toPlainString())
+        // Two American tablespoons of butter: 2 x 14.2 g. Two 15 ml spoons: a little more.
+        assertEquals(x("28.4"), counted("2 tbsp butter", UnitLocale.US).grams)
+        assertEquals("28.81", counted("2 tbsp butter", UnitLocale.METRIC).grams!!.rounded(2).toPlainString())
+        assertEquals(x("4"), counted("1 tsp sugar", UnitLocale.US).grams)
+        // Millilitres go by the same measure: a 400 ml tin of coconut milk at 226 g a cup.
+        assertEquals("382.1", counted("400ml tin coconut milk", UnitLocale.METRIC).grams!!.rounded(1).toPlainString())
+        // Measured by the millilitre in the source: the same in any recipe. 15 ml at 0.909.
+        assertEquals(x("13.635"), counted("1 tbsp vegetable oil", UnitLocale.US).grams)
+        assertEquals(x("13.635"), counted("1 tbsp vegetable oil", UnitLocale.METRIC).grams)
+        // CoFID's own specific gravity comes before any of it.
+        assertEquals(setOf(Caveat.DENSITY), counted("100ml double cream", UnitLocale.METRIC).caveats)
+        // And with no figure for that food, there is no weight.
+        for (line in listOf("1 tbsp coconut oil", "1 tbsp tahini", "1 cup basmati rice", "2 tbsp brown sugar", "1 cup grated cheddar")) {
+            assertEquals(Gap.NEEDS_WEIGHT, gap(line), line)
+        }
     }
 
     @Test
@@ -249,33 +308,102 @@ class NutritionCalculatorTest {
     }
 
     @Test
-    fun oilIsWeighedByAMeasuredDensityOrNotAtAll() {
-        assertEquals(x("248.124"), kcal("2 tbsp olive oil"))
+    fun oilIsWeighedByAMeasuredFigureOrNotAtAll() {
+        assertEquals(x("244.6179"), kcal("2 tbsp olive oil"))
         assertEquals(x("179.8"), kcal("20g olive oil"))
-        assertEquals(x("248.124"), kcal("2 tbsp extra virgin olive oil, plus extra to serve"))
+        assertEquals(x("244.6179"), kcal("2 tbsp extra virgin olive oil, plus extra to serve"))
         // No amount: it matters, and it is not guessed.
         assertEquals(Gap.NO_AMOUNT, gap("oil, for frying"))
-        // Solid at room temperature, no density in the sources: not turned into grams.
+        // Solid at room temperature, and no one figure for it in the sources: not turned into grams.
         assertEquals(Gap.NEEDS_WEIGHT, gap("1 tbsp coconut oil"))
-        assertEquals(Gap.NEEDS_WEIGHT, gap("1 tbsp honey"))
-        assertEquals(Gap.NEEDS_WEIGHT, gap("1 cup basmati rice"))
-        assertEquals(Gap.NEEDS_WEIGHT, gap("400ml tin coconut milk"))
     }
 
     @Test
-    fun soManyOfSomethingIsNotWeighedByGuess() {
-        for (line in listOf(
-            "2 chicken breasts",
-            "1 onion, finely chopped",
-            "3 eggs",
-            "1 red pepper, deseeded and sliced",
-            "2 fillets salmon",
-        )) {
+    fun soManyOfSomethingIsWeighedByAUsdaPortionOfThatFoodAndSizeOrNotAtAll() {
+        fun counted(
+            text: String,
+            locale: UnitLocale = UnitLocale.METRIC,
+        ) = one(text, locale) as Outcome.Counted
+        // An onion of no stated size: 143 g of edible onion (Foundation Foods), so two are 286 g at 35 kcal.
+        val onions = counted("2 onions")
+        assertEquals(x("286"), onions.grams)
+        assertEquals(setOf(Caveat.PORTION), onions.caveats)
+        val by = onions.portion!!
+        assertEquals(listOf("790646", "foundation", "Onions, yellow, raw"), listOf(by.fdcId, by.fdcDataset, by.fdcDescription))
+        assertEquals(x("100.1"), kcal("2 onions"))
+        assertEquals(1, estimate(lines("2 onions")).estimatedAmounts)
+        // A size the line gives is that size, from the same source.
+        assertEquals(x("300"), counted("2 large onions").grams)
+        assertEquals(x("70"), counted("1 small onion").grams)
+        assertEquals(x("197"), counted("1 red onion").grams)
+        assertEquals(x("71.5"), counted("1/2 onion").grams)
+        // No unsized carrot in the source: a medium one, 61 g.
+        assertEquals(x("122"), counted("2 carrots").grams)
+        assertEquals(x("144"), counted("2 large carrots").grams)
+        assertEquals(x("119"), counted("1 red pepper, deseeded and sliced").grams)
+        assertEquals(x("80"), counted("2 sticks celery").grams)
+        // A range, half way: 2.5 cloves at 3 g.
+        val garlic = counted("2-3 garlic cloves, crushed")
+        assertEquals(x("7.5"), garlic.grams)
+        assertEquals(setOf(Caveat.RANGE, Caveat.PORTION), garlic.caveats)
+        // The juice of a lemon is what one yields: 48 g.
+        assertEquals(listOf("lemon_juice", x("48")), counted("juice of 1 lemon").let { listOf(it.food!!.id, it.grams) })
+        assertEquals(listOf("lime_juice", x("44")), counted("1 lime juiced").let { listOf(it.food!!.id, it.grams) })
+        // A size the source doesn't have is not the nearest one.
+        assertEquals(Gap.NEEDS_WEIGHT, gap("1 small tomato"))
+        // An egg's sizes are US grades: for an American recipe, and no other.
+        assertEquals(Gap.NEEDS_WEIGHT, gap("3 eggs"))
+        assertEquals(Gap.NEEDS_WEIGHT, gap("2 large eggs"))
+        assertEquals(x("150.9"), counted("3 eggs", UnitLocale.US).grams)
+        assertEquals(x("100"), counted("2 large eggs", UnitLocale.US).grams)
+        assertEquals(x("112"), counted("2 extra large eggs", UnitLocale.US).grams)
+        // Nothing says what these weigh, and nothing is made up: a chicken breast least of all.
+        val unweighed =
+            listOf("2 chicken breasts", "2 chicken thighs", "2 potatoes", "2 fillets salmon", "1 tin chickpeas, drained", "1 lemon")
+        for (line in unweighed) {
             assertEquals(Gap.NEEDS_WEIGHT, gap(line), line)
         }
-        // The shopping catalogue says what an onion weighs, for buying them. That is not read here.
-        assertNotNull(CatalogLoader.default.lookup("onion")!!.gramsEach)
-        assertEquals(Gap.NEEDS_WEIGHT, gap("2 onions"))
+        // The shopping catalogue says an onion is 150 g, for buying them. That is not what was read.
+        assertEquals(150.0, CatalogLoader.default.lookup("onion")!!.gramsEach!!.toDouble())
+    }
+
+    @Test
+    fun aWeightTheRecipeGivesComesBeforeAnyTypicalOne() {
+        // The recipe weighed its onion: 200 g as it comes, 0.90 of it edible (CoFID). Not USDA's 143 g.
+        val onion = one("1 onion (about 200g)") as Outcome.Counted
+        assertEquals(x("180"), onion.grams)
+        assertEquals(setOf(Caveat.EDIBLE_PART), onion.caveats)
+        assertNull(onion.portion)
+        // Grams beside the spoons or the cup are the amount.
+        val butter = one("2 tbsp (30g) butter") as Outcome.Counted
+        assertEquals(x("30"), butter.grams)
+        assertEquals(emptySet<Caveat>(), butter.caveats)
+        assertEquals(x("120"), (one("1 cup (120g) plain flour", UnitLocale.US) as Outcome.Counted).grams)
+        assertEquals(x("200"), (one("200g cherry tomatoes") as Outcome.Counted).grams)
+        assertEquals(x("204"), (one("12 cherry tomatoes") as Outcome.Counted).grams)
+        // And a weight you give comes before both.
+        val recipe = lines("2 onions")
+        val told = estimate(recipe, edits = NutritionEdits(lines = listOf(edit(estimate(recipe), 0) { it.copy(grams = "310") })))
+        val yours = told.lines[0].outcome as Outcome.Counted
+        assertEquals(x("310"), yours.grams)
+        assertEquals(setOf(Caveat.CORRECTED), yours.caveats)
+        assertNull(yours.portion)
+    }
+
+    @Test
+    fun aTypicalWeightIsAlreadyTheEdiblePartAndNothingIsTakenOffItAgain() {
+        // CoFID's edible proportion of an onion is 0.90 and of a carrot 0.71. USDA's weights are of the edible part.
+        assertEquals(Figure.parse("0.90"), NutritionReferenceLoader.default.food("onion")!!.edibleProportion)
+        assertEquals(x("286"), (one("2 onions") as Outcome.Counted).grams)
+        assertEquals(Figure.parse("0.71"), NutritionReferenceLoader.default.food("carrot")!!.edibleProportion)
+        assertEquals(x("122"), (one("2 carrots") as Outcome.Counted).grams)
+        // Flesh only, against the flesh-only row: not the row weighed with skin and stone.
+        val avocado = one("1 avocado") as Outcome.Counted
+        assertEquals(listOf("avocado", x("136")), listOf(avocado.food!!.id, avocado.grams))
+        assertEquals("banana", (one("2 bananas") as Outcome.Counted).food!!.id)
+        // The recipe's own weight of whole things still is: bananas weighed in their skins, a squash with its peel.
+        assertEquals("banana_with_skin", (one("2 bananas (about 150g each)") as Outcome.Counted).food!!.id)
+        assertEquals(x("656"), (one("1 butternut squash (about 800g), peeled") as Outcome.Counted).grams)
     }
 
     @Test
@@ -321,64 +449,111 @@ class NutritionCalculatorTest {
 
     @Test
     fun lemonJuiceIsNotALemonWhateverTheShoppingListBuys() {
-        // On the list "lemon juice" is lemons. Eaten, it is juice: 30 g x 0.07.
-        val juice = lines("2 tbsp lemon juice")
-        val asked = estimate(juice)
-        assertEquals(Gap.NEEDS_WEIGHT, (asked.lines[0].outcome as Outcome.Unresolved).why)
-        val told = estimate(juice, edits = NutritionEdits(lines = listOf(edit(asked, 0) { it.copy(grams = "30") })))
-        assertEquals("lemon_juice", (told.lines[0].outcome as Outcome.Counted).food!!.id)
-        assertEquals(x("2.1"), told.batch[Nutrient.ENERGY].amount)
-        assertEquals(listOf("lemon_juice"), (one("juice of 1 lemon") as Outcome.Unresolved).candidates.map { it.id })
-        // The zest is not the fruit, and orange juice is not an orange.
+        // On the list "lemon juice" is lemons. Eaten, it is juice: 30 ml at 244 g a cup, 7 kcal per 100 g.
+        val juice = one("2 tbsp lemon juice") as Outcome.Counted
+        assertEquals("lemon_juice", juice.food!!.id)
+        assertEquals(setOf(Caveat.PORTION), juice.caveats)
+        assertEquals("30.94", juice.grams!!.rounded(2).toPlainString())
+        // The parser flags "juice of" for the shopping list. Read as juice, there is nothing left to ask.
+        assertTrue(parser.parse("juice of 1 lemon").check)
+        assertEquals(x("3.36"), kcal("juice of 1 lemon"))
+        // The fruit itself has no typical weight here; the zest is not the fruit; orange juice is not an orange.
+        assertEquals(Gap.NEEDS_WEIGHT, gap("1 lemon"))
         assertEquals(emptyList<Food>(), (one("zest of 1 lemon") as Outcome.Unresolved).candidates)
         assertEquals(Gap.UNKNOWN_FOOD, gap("200ml orange juice"))
     }
 
     @Test
-    fun seasoningsOptionalAndToServeAreLeftOutAndAreNotGaps() {
-        val n =
-            estimate(
-                lines(
-                    "salt and pepper, to taste",
-                    "1 tsp ground cumin",
-                    "2-3 garlic cloves, crushed",
-                    "a pinch of salt",
-                    "500ml water",
-                    "50g parmesan, grated (optional)",
-                    "handful of fresh coriander, to serve",
-                    "crusty bread, to serve",
-                    "1 thumb-sized piece ginger",
-                    "sea salt and freshly ground black pepper",
-                    "2 tsp paprika",
-                    "100g cheddar",
-                ),
+    fun whatIsLeftOutIsListedAndIsNotCalledCompleteUntilYouSaySo() {
+        val recipe =
+            lines(
+                "salt and pepper, to taste",
+                "1 tsp ground cumin",
+                "2-3 garlic cloves, crushed",
+                "a pinch of salt",
+                "500ml water",
+                "50g parmesan, grated (optional)",
+                "handful of fresh coriander, to serve",
+                "crusty bread, to serve",
+                "1 thumb-sized piece ginger",
+                "sea salt and freshly ground black pepper",
+                "2 tsp paprika",
+                "100g cheddar",
             )
+        val n = estimate(recipe)
         val why = n.lines.map { (it.outcome as? Outcome.NotCounted)?.why }
         assertEquals(
             listOf(
-                Skip.SEASONING, Skip.SEASONING, Skip.SEASONING, Skip.NOTHING_IN_IT, Skip.NOTHING_IN_IT, Skip.OPTIONAL, Skip.TO_SERVE,
+                Skip.SEASONING, Skip.SEASONING, null, Skip.NOTHING_IN_IT, Skip.NOTHING_IN_IT, Skip.OPTIONAL, Skip.TO_SERVE,
                 Skip.TO_SERVE, Skip.SEASONING, Skip.SEASONING, Skip.SEASONING, null,
             ),
             why,
         )
+        // Garlic by the clove has a weight now: 7.5 g, 7.35 kcal. With the cheddar's 416.
+        assertEquals(x("423.35"), n.batch[Nutrient.ENERGY].amount)
         assertEquals(emptyList<LineNutrition>(), n.toReview)
-        assertTrue(n.complete(Nutrient.ENERGY))
-        assertEquals(x("416"), n.batch[Nutrient.ENERGY].amount)
-        // Weighed, a seasoning with a figure is counted: 20 g of ginger at 44.
+        // Eight lines left out by the app. Salt and water are not among them: they are settled, being nothing.
+        assertEquals(listOf(0, 1, 5, 6, 7, 8, 9, 10), n.omitted.map { it.index })
+        assertEquals(listOf(3, 4), n.notCounted.filter { (it.outcome as Outcome.NotCounted).settled }.map { it.index })
+        // So it is an estimate so far, and not a complete one: the bread alone could be half of it.
+        assertEquals(Coverage.SO_FAR, n.coverage(Nutrient.ENERGY))
+        assertFalse(n.complete(Nutrient.ENERGY))
+        // One confirmation for all of them, said of this recipe as it is.
+        val ok = NutritionEdits(omitted = n.recipe)
+        val confirmed = estimate(recipe, edits = ok)
+        assertTrue(confirmed.omittedConfirmed)
+        assertEquals(emptyList<LineNutrition>(), confirmed.omitted)
+        assertEquals(Coverage.COMPLETE, confirmed.coverage(Nutrient.ENERGY))
+        assertEquals(n.batch, confirmed.batch)
+        assertEquals(10, confirmed.notCounted.size)
+        // The recipe changed: what was confirmed was another recipe's list.
+        val changed = estimate(recipe.dropLast(1) + lines("150g cheddar"), edits = ok)
+        assertFalse(changed.omittedConfirmed)
+        assertEquals(Coverage.SO_FAR, changed.coverage(Nutrient.ENERGY))
+        // A gap is a gap whatever was confirmed.
+        val gap = recipe + lines("2 chicken breasts")
+        assertEquals(Coverage.PARTIAL, estimate(gap, edits = NutritionEdits(omitted = estimate(gap).recipe)).coverage(Nutrient.ENERGY))
+        // "Count it": the optional parmesan, 50 g x 4.15.
+        val counted = estimate(recipe, edits = NutritionEdits(lines = listOf(edit(n, 5) { it.copy(include = true) })))
+        assertEquals(x("630.85"), counted.batch[Nutrient.ENERGY].amount)
+        // And a spice asked to be counted needs its weight like anything else.
+        val cumin = estimate(recipe, edits = NutritionEdits(lines = listOf(edit(n, 1) { it.copy(include = true) })))
+        assertEquals(Gap.NEEDS_WEIGHT, (cumin.lines[1].outcome as Outcome.Unresolved).why)
+        // Each left out by you, one by one, is settled too, with nothing said about the rest.
+        val one = estimate(lines("100g cheddar", "50g parmesan (optional)"))
+        assertEquals(Coverage.SO_FAR, one.coverage(Nutrient.ENERGY))
+        val notEaten = NutritionEdits(lines = listOf(edit(one, 1) { it.copy(excluded = true) }))
+        val excluded = estimate(one.lines.map { it.line }, edits = notEaten)
+        assertEquals(Coverage.COMPLETE, excluded.coverage(Nutrient.ENERGY))
+    }
+
+    @Test
+    fun aSeasoningThatIsWeighedIsCountedAndAFigureItLacksIsUnknownNotSkipped() {
+        // Weighed, and the table has its energy: 20 g of ginger at 44.
         assertEquals(x("8.8"), kcal("20g fresh ginger, grated"))
-        // Paprika's energy is "N" in the table: weighed or not, it is left out rather than make a gap of a spice.
-        assertEquals(Skip.SEASONING, skip("10g paprika"))
-        // A pinch of anything is too little to weigh; bicarbonate of soda is all noughts in the table.
+        // Paprika's energy is "N". Weighed, it is counted: its protein is known, and its energy is a gap.
+        val paprika = estimate(lines("10g paprika", "100g cheddar"))
+        val line = paprika.lines[0].outcome as Outcome.Counted
+        assertEquals(Share.Unknown, line.shares.getValue(Nutrient.ENERGY))
+        assertEquals(x("1.41"), (line.shares.getValue(Nutrient.PROTEIN) as Share.Known).amount)
+        assertEquals(Coverage.PARTIAL, paprika.coverage(Nutrient.ENERGY))
+        assertEquals(Coverage.COMPLETE, paprika.coverage(Nutrient.PROTEIN))
+        // Alone, there is no energy figure at all: none, which is not the same as nought.
+        val alone = estimate(lines("10g paprika"))
+        assertEquals(Coverage.NONE, alone.coverage(Nutrient.ENERGY))
+        assertEquals(NutrientTotal(Exact.ZERO, unknown = 1, traces = 0, known = 0), alone.batch[Nutrient.ENERGY])
+        // A trace is something known: soy sauce's fat.
+        val soy = estimate(lines("100g soy sauce"))
+        assertEquals(NutrientTotal(Exact.ZERO, unknown = 0, traces = 1, known = 0), soy.batch[Nutrient.FAT])
+        assertEquals(Coverage.COMPLETE, soy.coverage(Nutrient.FAT))
+        // Not weighed, a spice is left out and listed; a pinch of anything too; bicarbonate of soda is all noughts.
+        assertEquals(Skip.SEASONING, skip("2 tsp paprika"))
         assertEquals(Skip.A_PINCH, skip("1 pinch of sugar"))
+        assertFalse(Skip.A_PINCH.settled || Skip.SEASONING.settled || Skip.OPTIONAL.settled || Skip.TO_SERVE.settled)
         assertEquals(Skip.NOTHING_IN_IT, skip("1 tsp bicarbonate of soda"))
+        assertTrue(Skip.NOTHING_IN_IT.settled && Skip.EXCLUDED.settled)
         // "No need to peel" is not the peel.
         assertEquals(x("204"), kcal("600g carrots washed and coarsely grated (no need to peel)"))
-        // "Count it": the optional parmesan, 50 g x 4.15.
-        val counted = estimate(n.lines.map { it.line }, edits = NutritionEdits(lines = listOf(edit(n, 5) { it.copy(include = true) })))
-        assertEquals(x("623.5"), counted.batch[Nutrient.ENERGY].amount)
-        // And a spice asked to be counted needs its weight like anything else.
-        val cumin = estimate(n.lines.map { it.line }, edits = NutritionEdits(lines = listOf(edit(n, 1) { it.copy(include = true) })))
-        assertEquals(Gap.NEEDS_WEIGHT, (cumin.lines[1].outcome as Outcome.Unresolved).why)
     }
 
     @Test
@@ -431,7 +606,7 @@ class NutritionCalculatorTest {
         assertEquals(PortionsFrom.UNKNOWN, n.portionsFrom)
         assertNull(n.portions)
         assertNull(n.perPortion)
-        assertEquals(x("1907.124"), n.batch[Nutrient.ENERGY].amount)
+        assertEquals(x("1903.6179"), n.batch[Nutrient.ENERGY].amount)
         // A number of servings that isn't one is not a default of 1 either.
         assertNull(estimate(chickenAndRice, servings = 0).perPortion)
         assertNull(estimate(chickenAndRice, servings = -2).perPortion)
@@ -443,11 +618,13 @@ class NutritionCalculatorTest {
         val six = NutritionEdits(portions = PortionsEdit(n.recipe, "6"))
         val confirmed = estimate(chickenAndRice, edits = six)
         assertEquals(PortionsFrom.CONFIRMED, confirmed.portionsFrom)
-        assertEquals(x("317.854"), confirmed.perPortion!![Nutrient.ENERGY].amount)
+        // 1903.6179 / 6
+        assertEquals(Exact.of(31_726_965, 100_000), confirmed.perPortion!![Nutrient.ENERGY].amount)
         // The batch is the same: it is not a scaling of the recipe.
         assertEquals(n.batch, confirmed.batch)
         // It stands where the recipe says nothing, and half portions are portions.
-        assertEquals(x("317.854"), estimate(chickenAndRice, servings = null, edits = six).perPortion!![Nutrient.ENERGY].amount)
+        val unsaid = estimate(chickenAndRice, servings = null, edits = six)
+        assertEquals(Exact.of(31_726_965, 100_000), unsaid.perPortion!![Nutrient.ENERGY].amount)
         val five = estimate(chickenAndRice, edits = NutritionEdits(portions = PortionsEdit(n.recipe, "4.5")))
         assertEquals(n.batch[Nutrient.ENERGY].amount / x("4.5"), five.perPortion!![Nutrient.ENERGY].amount)
         // Of this recipe as it is: with a line changed, it is the recipe's own number again.
@@ -654,6 +831,7 @@ class NutritionCalculatorTest {
                         edit(asked, 3) { it.copy(grams = "400", label = LabelEdit(LabelBasis.PER_100G, "21", "1.2", "0.1", "3.9", "0.9")) },
                     ),
                 portions = PortionsEdit(asked.recipe, "5"),
+                omitted = asked.recipe,
             )
         assertEquals(edits, NutritionEdits.decode(edits.encode()))
         assertEquals(estimate(chickenAndRice, edits = edits), estimate(chickenAndRice, edits = NutritionEdits.decode(edits.encode())!!))
@@ -674,16 +852,8 @@ class NutritionCalculatorTest {
         // A key a later version adds is not a reason to lose the rest.
         assertEquals(NutritionEdits.NONE, NutritionEdits.decode("""{"v":1,"somethingNew":true}"""))
         // An empty correction is no correction.
-        assertEquals(
-            NutritionEdits.NONE,
-            edits.copy(
-                portions = null,
-            ).without(asked.lines[0].key).without(asked.lines[2].key).with(
-                edit(asked, 3) {
-                    it
-                },
-            ),
-        )
+        val bare = edits.copy(portions = null, omitted = null).without(asked.lines[0].key).without(asked.lines[2].key)
+        assertEquals(NutritionEdits.NONE, bare.with(edit(asked, 3) { it }))
     }
 
     @Test
