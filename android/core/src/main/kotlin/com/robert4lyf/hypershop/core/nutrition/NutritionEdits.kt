@@ -79,7 +79,7 @@ object RecipeIdentity {
                 .joinToString(SEP),
         )
 
-    private fun sha(text: String): String =
+    internal fun sha(text: String): String =
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).take(HASH_BYTES)
             .joinToString("") { "%02x".format(it) }
 
@@ -203,9 +203,15 @@ data class LineEdit(
             else -> label?.problem()
         }
 
+    /** As text, for a screen to hold on to exactly what it showed ([decode] reads it back). */
+    fun encode(): String = JSON.encodeToString(serializer(), this)
+
     companion object {
         private val HASH = Regex("[0-9a-f]{${RecipeIdentity.HASH_BYTES * 2}}")
         private const val MAX_ID = 100
+        private val JSON = Json { ignoreUnknownKeys = true }
+
+        fun decode(text: String?): LineEdit? = text?.let { runCatching { JSON.decodeFromString(serializer(), it) }.getOrNull() }
 
         /** As many lines as a recipe is kept with. */
         const val MAX_LINES = 300

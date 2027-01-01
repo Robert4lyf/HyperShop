@@ -165,7 +165,8 @@ class NutritionJourneyTest {
             assertEquals(0, n.edits.lines.size)
             val calc = NutritionCalculator()
             val asked = calc.estimate(n.lines, n.locale, n.servings, n.edits)
-            vm.correctNutrition(key, asked.lines[4].key.let { LineEdit(it.hash, it.nth, it.of, grams = "300") }).join()
+            val potatoes = asked.lines[4].key.let { LineEdit(it.hash, it.nth, it.of, grams = "300") }
+            vm.correctNutrition(key, LineSaid(asked.recipe, null, potatoes)).join()
             vm.setPortionsMade(key, "5").join()
             // Something impossible is not kept, and what was there stays.
             vm.setPortionsMade(key, "0").join()

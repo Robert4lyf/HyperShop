@@ -1614,3 +1614,64 @@ Stage 4 (later: portions eaten, Health Connect, BangGym, the watch). Design and 
   - The fifteen recipes are unchanged: 78 counted, 41 left out, 10 nothing in it, 57 asked.
   - Check: `NutritionCalculatorTest` (38), `NutritionTextTest` (4, new), `NutritionCardTest` (15),
     `NutritionJourneyTest`, `NutritionStoreTest`.
+
+## Stage 4A follow-up: remembered ingredient corrections (`claude/relaxed-allen-xbo2ev`, from 5cfed0f)
+
+Asked for by the owner after the review of Stage 4A (merged as 5cfed0f): fewer repeated questions before any meal is
+logged, without guessing. Design: `docs/design/nutrition.md`, "Remembered for other recipes". What was run and what was
+not: `docs/reports/stage-4a-remembered.md`. Not started: 4B, 4C, 4D. Nothing of the shopping parser, the catalogue, the
+watch, the protocol, Health Connect or BangGym is touched.
+
+- [x] [4A-7] A correction can be remembered for other recipes, only when "Remember for other recipes" is ticked on it
+  (off each time): which food a name means, or what one of something weighs.
+  - **What is kept** (`UsualEntry`, `core/nutrition/Usual.kt`): "“milk” is Milk, whole, pasteurised, average"; "1 medium
+    egg = 58 g", the edible part of one, looked at in a field of its own. Never a recipe's total, a label, portions, an
+    exclusion or the agreement to what is left out.
+  - **Where it applies** (`Said`, `LineReader.said`): a line with the same name, the same other words (every word not on
+    a short list of words that say nothing: "mini", "oat", "cooked", "skin" each make another line), the same region;
+    for a weight also the same food (id, CoFID row, state), unit, size, and for a cup or spoon the same cut. Nothing
+    nearly. After a weight in the recipe and after what was said about that recipe; before a typical weight.
+  - **Where it never does**: optional, a pinch, "A or B"; tins, jars, packets; with bone, skin, shell or peel;
+    seasonings, salt, water. A range or a guessed amount is counted half way and marked, and nothing is learnt from
+    it. A line the reader flagged, or one with a weight of its own that can't be used ("2 chicken breasts (about
+    300g)"), is offered it with one tap and is still asked.
+  - **Said to be yours**: "your usual weight" on the line, "Your usual weight: 1 medium egg = 58 g. Not weighed for this
+    recipe." on its page, with "Change for every recipe" beside the field that changes this recipe only.
+  - **Kept** in `NutritionUsual` (schema v22, a new table and nothing else; at most 500), saved with its correction in
+    one transaction or not at all. Every saved recipe is worked out with it the next time it is read. Changed,
+    forgotten (with Undo) and reset in Settings › Ingredients › Your usual foods; a screen that is behind changes
+    nothing and says so. Forgetting leaves each recipe's own corrections as they were.
+  - **Stale**: an entry for a food a later table drops or re-points is not used. The agreement to what is left out
+    is to the list as it is: a line that joins it by something remembered makes it another list, asked again.
+  - **Backup**: `BackupData.nutritionUsual`; a file with one that can't be read, is impossible, is under another's key,
+    is there twice, or with more than 500, is refused before a row is written. An older file restores with none.
+  - **The fifteen recipes**, unaided: unchanged (78 counted, 41 left out, 10 nothing in it, 57 asked). With eight
+    simulated answers ticked: 49 asked, every one of the eight on the line it was given on; **repeat questions
+    avoided among the fifteen: 0**, because no two of them say the same thing the same way. Seven lines written for the
+    test that say the same things in other amounts: 7 of 7 answered; thirteen that only look the same: none touched
+    (`docs/reports/stage-4a-remembered-coverage.md`). It is the next recipe that gains, not these.
+  - Check: `NutritionUsualTest` (17), `NutritionCoverageTest` (2) (`:core`); `NutritionUsualStoreTest` (7),
+    `MigrationTest` (`:data`); `NutritionRememberTest` (11, also at 320 dp wide with text at 200%, and dark),
+    `NutritionUsualJourneyTest` (2, through the app's own shell) (`:app`). Screenshots: `docs/screenshots/nutrition-remember-*.png`,
+    `nutrition-usual-line-light.png`, `recipe-nutrition-usual-light.png`, `settings-usual-row-light.png`,
+    `usual-foods-*.png`.
+  - Not run on a phone, and limits: KNOWN_ISSUES 76. Maven Central refusing this container: KNOWN_ISSUES 77.
+- [x] [4A-8] The review of `fb330f6`: four gaps, each reproduced by a failing test first. No new feature.
+  - **A save is of what its page showed, in one transaction.** The view model read, checked, read again and wrote;
+    another screen's correction in between was lost, and a remembered value could be written over unseen. Now
+    `ListRepository.changeNutrition` reads, decides and writes together, against what the page showed (`LineSaid`: the
+    recipe, what was kept about the line, and for each thing ticked what was remembered for the same thing, or that
+    nothing was). Anything else, and nothing is written, the correction included: "That has changed since. Look again."
+    Ticking over something remembered says "In place of 1 medium egg = 61 g" first.
+  - **A page is of what it was opened on.** The page for one remembered thing found its entry by key each time it was
+    drawn; changed underneath, Save and Forget named the new one. It now holds the entry it opened on, "Forget all"
+    the list it was asked about, and a line's page the line and what was kept about it (and closes if the line goes).
+  - **What is offered is one food's.** "Use your usual" is not shown with another food chosen on the page, and a
+    weight it put in goes when the food does.
+  - **So many parts are not so many whole ones.** "2 chicken breasts (halves)", "4 pieces": no scope at all. Another
+    amount on the line ("3 if small") is a doubt. Real fractions ("½", "half a", "half a dozen"), things cut afterwards
+    ("halved", "cut into 8 strips") and a part in the name ("chicken breast halves") are as they were.
+  - The fifteen recipes are unchanged, and so is "0 repeat questions avoided among them"; one line ("¾ cup … (from 1
+    small yellow onion)") is now in doubt, and moved between two groups of what is still asked.
+  - Check: `NutritionUsualTest` (18), `NutritionUsualStoreTest` (9), `NutritionRememberTest` (18),
+    `NutritionUsualJourneyTest` (2). What was found and how each was reproduced: `docs/reports/stage-4a-remembered.md`.

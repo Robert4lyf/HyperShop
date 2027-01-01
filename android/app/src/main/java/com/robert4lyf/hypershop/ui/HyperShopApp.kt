@@ -74,6 +74,7 @@ import com.robert4lyf.hypershop.ui.library.LibraryRoute
 import com.robert4lyf.hypershop.ui.list.ListRoute
 import com.robert4lyf.hypershop.ui.list.show
 import com.robert4lyf.hypershop.ui.recipes.RecipesRoute
+import com.robert4lyf.hypershop.ui.recipes.UsualRoute
 import com.robert4lyf.hypershop.ui.review.ReviewRoute
 import com.robert4lyf.hypershop.ui.settings.AislesRoute
 import com.robert4lyf.hypershop.ui.settings.SettingsRoute
@@ -94,6 +95,9 @@ object Routes {
     const val DEBUG = "debug"
     const val LIBRARY = "library"
     const val AISLES = "aisles"
+
+    /** Settings › Ingredients › Your usual foods: what is remembered for recipe nutrition. */
+    const val USUAL = "usual"
     const val FREEZER = "freezer"
     const val VOICE_TEST = "voice-test"
 
@@ -324,6 +328,7 @@ private fun AppShell(
                             onDebug = debugScreen?.let { { nav.navigate(Routes.DEBUG) } },
                             onLibrary = { nav.navigate(Routes.LIBRARY) { launchSingleTop = true } },
                             onAisles = { nav.navigate(Routes.AISLES) { launchSingleTop = true } },
+                            onUsual = { nav.navigate(Routes.USUAL) { launchSingleTop = true } },
                             // A developer harness with a microphone service: not in a release until voice mode exists.
                             onVoiceTest = if (BuildConfig.DEBUG) ({ nav.navigate(Routes.VOICE_TEST) { launchSingleTop = true } }) else null,
                             snackbar = snackbar,
@@ -333,6 +338,7 @@ private fun AppShell(
                     composable(Routes.VOICE_TEST) { e -> VoiceTestRoute(onBack = { back(e) }) }
                     composable(Routes.LIBRARY) { e -> LibraryRoute(container, snackbar, onBack = { back(e) }) }
                     composable(Routes.AISLES) { e -> AislesRoute(container, onBack = { back(e) }) }
+                    composable(Routes.USUAL) { e -> UsualRoute(container, onBack = { back(e) }, snackbar = snackbar) }
                     composable(Routes.REVIEW, arguments = listOf(navArgument("job") { type = NavType.LongType })) { e ->
                         ReviewRoute(
                             container,

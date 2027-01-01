@@ -161,6 +161,8 @@ data class SettingsActions(
     val onDebugLog: (Boolean) -> Unit = {},
     val onRefreshLog: () -> Unit = {},
     val onLibrary: () -> Unit = {},
+    /** Nutrition › Your usual foods: what was asked to be remembered for every recipe. */
+    val onUsual: () -> Unit = {},
     /** Aisles › Walking order: its own screen (UX review 22). */
     val onAisles: () -> Unit = {},
     /** Advanced › Voice test: a developer harness, offered in debug builds only (null hides it). */
@@ -185,6 +187,7 @@ fun SettingsRoute(
     onDebug: (() -> Unit)?,
     onLibrary: () -> Unit = {},
     onAisles: () -> Unit = {},
+    onUsual: () -> Unit = {},
     onVoiceTest: (() -> Unit)? = null,
     /** The app's snackbar host; without one the screen shows its own. */
     snackbar: SnackbarHostState? = null,
@@ -229,6 +232,7 @@ fun SettingsRoute(
             onRefreshLog = { vm.refreshLog() },
             onDebug = onDebug,
             onLibrary = onLibrary,
+            onUsual = onUsual,
             onAisles = onAisles,
             onVoiceTest = onVoiceTest,
             onBackup = { createBackup.launch(BackupManager.suggestedName(container.clock())) },
@@ -281,7 +285,11 @@ fun SettingsScreen(
                 card("Aisles", Icons.Rounded.Route, hue = 30f) { AislesRow(actions) }
                 card("Appearance", Icons.Rounded.Palette, hue = 300f) { AppearanceGroup(ui, actions) }
                 card("List", Icons.Rounded.Tune, hue = 140f) { ListGroup(ui, actions) }
-                card("Ingredients", Icons.Rounded.LocalDining, hue = 95f) { IngredientsGroup(actions) }
+                card("Ingredients", Icons.Rounded.LocalDining, hue = 95f) {
+                    IngredientsGroup(actions)
+                    EdgeDivider()
+                    UsualRow(actions)
+                }
                 card("Watch", Icons.Rounded.Watch, hue = 205f) { WatchGroup(ui, actions) }
                 card("Claude", Icons.Rounded.AutoAwesome, hue = 265f) {
                     KeySection(ui, actions)
@@ -407,6 +415,29 @@ private fun IngredientsGroup(actions: SettingsActions) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Ingredient library", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The way to what was asked to be remembered for recipe nutrition: a list of its own, to change, forget or reset. */
+@Composable
+private fun UsualRow(actions: SettingsActions) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClick = actions.onUsual)
+            .testTag("open-usual"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Your usual foods", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "Foods and weights remembered for recipe nutrition.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

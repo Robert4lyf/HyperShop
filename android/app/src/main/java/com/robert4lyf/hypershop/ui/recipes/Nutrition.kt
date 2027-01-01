@@ -34,7 +34,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -61,10 +63,31 @@ import com.robert4lyf.hypershop.core.nutrition.Outcome
 import com.robert4lyf.hypershop.core.nutrition.PortionsEdit
 import com.robert4lyf.hypershop.core.nutrition.PortionsFrom
 import com.robert4lyf.hypershop.core.nutrition.RecipeNutrition
+import com.robert4lyf.hypershop.core.nutrition.Usual
+import com.robert4lyf.hypershop.core.nutrition.UsualChange
+import com.robert4lyf.hypershop.core.nutrition.UsualEntry
+
+/**
+ * What was said on a line's page, with what the page showed when it was opened: which recipe ([recipe], its
+ * [RecipeNutrition.recipe]), what was then kept about the line ([was]), and, for each thing ticked "Remember for other
+ * recipes", what was then remembered for the same thing ([UsualChange.was]). It is kept only against exactly that.
+ */
+data class LineSaid(
+    val recipe: String,
+    val was: LineEdit?,
+    val edit: LineEdit,
+    val remember: List<UsualChange> = emptyList(),
+)
 
 /** What the nutrition card and its review can change: what you say about a line, and how many portions it makes. */
 data class NutritionActions(
-    val onLine: (LineEdit) -> Unit = {},
+    /** What was said about a line, for this recipe, and with it what was ticked "Remember for other recipes" (nothing unless ticked). */
+    val onLine: (LineSaid) -> Unit = {},
+    /** The table's food by its id, for saying what would be remembered of it. */
+    val food: (String) -> Food? = { null },
+    /** What one of something usually weighs, changed for every recipe; and one remembered thing forgotten. */
+    val onUsualWeight: (UsualEntry, String) -> Unit = { _, _ -> },
+    val onUsualForget: (UsualEntry) -> Unit = {},
     /** Back to what the app works out by itself for that line. */
     val onClear: (LineKey) -> Unit = {},
     /** How many portions it really makes; null for the recipe's own number again. */
@@ -170,9 +193,12 @@ private fun NutritionReview(
     onClose: () -> Unit,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        // By its place in the recipe: the line itself is replaced as soon as something is said about it.
-        var editing by rememberSaveable { mutableStateOf<Int?>(null) }
-        editing?.let { i -> n.lines.getOrNull(i)?.let { LineEditor(it, actions) { editing = null } } }
+        // By what the line is known by, not its place: if the recipe changes underneath, the page is of the line that was
+        // opened or it closes, and what was typed on it is never said of whichever line took its place.
+        var editing by rememberSaveable { mutableStateOf<String?>(null) }
+        val open = editing?.let { key -> n.lines.firstOrNull { lineTag(it.key) == key } }
+        SideEffect { if (editing != null && open == null) editing = null }
+        open?.let { l -> key(editing) { LineEditor(l, n.recipe, n.remembered, actions) { editing = null } } }
         val s = remember(n) { NutritionText.summary(n) }
         Surface(Modifier.fillMaxSize().testTag("nutrition-review-screen"), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -235,7 +261,7 @@ private fun LazyListScope.section(
     heading: String,
     lines: List<LineNutrition>,
     after: (@Composable () -> Unit)? = null,
-    onOpen: (Int) -> Unit,
+    onOpen: (String) -> Unit,
 ) {
     if (lines.isEmpty()) return
     item(key = "h-$heading") {
@@ -250,7 +276,7 @@ private fun LazyListScope.section(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .clickable(onClickLabel = "Correct", role = Role.Button) { onOpen(l.index) }
+                .clickable(onClickLabel = "Correct", role = Role.Button) { onOpen(lineTag(l.key)) }
                 .padding(vertical = 8.dp)
                 .testTag("nutrition-line-${l.index}"),
             verticalArrangement = Arrangement.Center,
@@ -267,6 +293,8 @@ private fun LazyListScope.section(
     after?.let { item(key = "after-$heading") { it() } }
 }
 
+private fun lineTag(k: LineKey) = "${k.hash}:${k.nth}:${k.of}"
+
 /** A weight, a figure from a label: digits and one point, as [Exact.parseDecimal] reads them. A comma typed for the point is one. */
 private fun decimal(text: String): String {
     val t = text.replace(',', '.').filter { it.isDigit() || it == '.' }
@@ -275,7 +303,7 @@ private fun decimal(text: String): String {
 }
 
 @Composable
-private fun NumberField(
+internal fun NumberField(
     value: String,
     onChange: (String) -> Unit,
     label: String,
@@ -299,10 +327,15 @@ private fun NumberField(
 @Composable
 private fun LineEditor(
     l: LineNutrition,
+    /** The recipe the line is of, and what was remembered for every recipe, as the review showed them. */
+    recipe: String,
+    kept: Usual,
     actions: NutritionActions,
     onDismiss: () -> Unit,
 ) {
-    val was = l.edit
+    // What was kept about the line when its page was opened: what the fields start from, and what a Save is a change of.
+    val shown by rememberSaveable { mutableStateOf(l.edit?.encode()) }
+    val was = LineEdit.decode(shown)
     val counted = l.outcome as? Outcome.Counted
     val asked = l.outcome as? Outcome.Unresolved
     val candidates = asked?.candidates.orEmpty()
@@ -321,6 +354,33 @@ private fun LineEditor(
     var carbohydrate by rememberSaveable { mutableStateOf(was?.label?.carbohydrate.orEmpty()) }
     var fibre by rememberSaveable { mutableStateOf(was?.label?.fibre.orEmpty()) }
     var used by rememberSaveable { mutableStateOf(was?.label?.portions ?: "1") }
+    // Off unless it is ticked, each time: a correction is of this recipe, and nothing is learnt from saving one.
+    var remember by rememberSaveable { mutableStateOf(false) }
+    // What one weighs, once it is typed over; until then, the weight above shared among as many as the line says.
+    var eachTyped by rememberSaveable { mutableStateOf<String?>(null) }
+    // The entry itself, as it was when its page was opened: not whatever is kept under its key by the time Save is tapped.
+    var changing by rememberSaveable { mutableStateOf<String?>(null) }
+    // A weight the "Use your usual" shortcut put in, while it is still what is in the field.
+    var offered by rememberSaveable { mutableStateOf<String?>(null) }
+    val memory = l.memory
+    UsualEntry.decode(changing)?.let { e ->
+        UsualDialog(e, onChange = { actions.onUsualWeight(e, it) }, onForget = { actions.onUsualForget(e) }) { changing = null }
+    }
+
+    /** Another food: a weight the shortcut put in was of the other one, and what was ticked to be remembered was too. */
+    fun choose(
+        id: String?,
+        name: String?,
+    ) {
+        if (id != food) {
+            if (offered != null && grams == offered) grams = ""
+            offered = null
+            remember = false
+            eachTyped = null
+        }
+        food = id
+        foodLabel = name
+    }
     val edit =
         LineEdit(
             line = l.key.hash,
@@ -349,6 +409,22 @@ private fun LineEditor(
     val unfinished = label && !excluded && (kcal.isBlank() || protein.isBlank())
     val problem = if (unfinished) null else edit.problem()
     val leftOut = l.outcome is Outcome.NotCounted && !excluded
+    // What could be remembered of what is being said: the food chosen here, for a name the table doesn't know; and
+    // what one weighs, for so many of a thing. Only what the line itself allows ([LineMemory]), and only if ticked.
+    val plain = !excluded && !label && !include
+    val chosen = food?.takeIf { plain }?.let(actions.food)
+    val foodEntry = chosen?.let { f -> memory.food?.let { UsualEntry.food(it, f) } }
+    val weighs = chosen ?: known?.takeIf { plain && food == null }
+    val weightScope = memory.weight?.takeIf { plain && it.learnable && grams.isNotBlank() && weighs?.let(UsualEntry::weighable) == true }
+    val each = eachTyped ?: weightScope?.let { NutritionText.each(grams, it.count) }.orEmpty()
+    val weightEntry = weightScope?.let { UsualEntry.weight(it, weighs!!, each) }
+    val canRemember = foodEntry != null || weightScope != null
+    // Each with what the review saw kept for the same thing, or that it saw nothing: kept only against that.
+    val remembered =
+        if (remember && canRemember) listOfNotNull(foodEntry, weightEntry).map { UsualChange(it, kept.under(it.key)) } else emptyList()
+    // The food the page now stands at: chosen here, or the one the line was read as.
+    val effective = food ?: known?.id
+    val eachProblem = "What one weighs is out of range".takeIf { remember && weightScope != null && weightEntry == null }
     val countedAs = counted?.grams?.let { "Counted as ${NutritionText.plain(it)} g. " }.orEmpty()
     val typical = counted?.portion?.let(NutritionText::source)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -374,12 +450,46 @@ private fun LineEditor(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                // Counted by something remembered: whose it is, that nothing was weighed today, and the way to change it
+                // for every recipe. A weight typed below is for this recipe only.
+                for (e in listOfNotNull(memory.usedFood, memory.usedWeight)) {
+                    val kind = e.kind.name.lowercase()
+                    Column(Modifier.testTag("nutrition-usual-$kind")) {
+                        Text(NutritionText.usualUsed(e), style = MaterialTheme.typography.bodyMedium)
+                        TextButton(
+                            onClick = { changing = e.encode() },
+                            modifier = Modifier.offset(x = (-12).dp).heightIn(min = 48.dp).testTag("nutrition-usual-change-$kind"),
+                        ) { Text("Change for every recipe") }
+                    }
+                }
+                // Remembered for a line that says this, and not used by itself because something about this line is in
+                // doubt: one tap puts it in, for this recipe, to be looked at and saved.
+                if (!excluded && !label) {
+                    memory.offeredFood?.takeIf { food != it.food }?.let { e ->
+                        FilledTonalButton(
+                            onClick = { choose(e.food, e.foodName) },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-offer-food"),
+                        ) { Text("Use your usual: ${e.foodName}") }
+                    }
+                    // One of a food weighs what one of that food weighs: with another food chosen here, it is not offered.
+                    memory.offeredWeight?.takeIf { it.food == effective }?.let { e ->
+                        val total = memory.weight?.count?.let { n -> e.gramsValue?.let { NutritionText.plain(n * it) } }
+                        if (total != null && grams != total) {
+                            FilledTonalButton(
+                                onClick = {
+                                    grams = total
+                                    offered = total
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-offer-weight"),
+                            ) { Text("Use your usual: ${e.grams} g each, $total g") }
+                        }
+                    }
+                }
                 if (!excluded) {
                     // The food and its weight first: most lines that are asked about only need the weight.
                     if (!label) {
                         FoodChooser(food, foodLabel ?: known?.label, candidates, query, { query = it }, actions.search) {
-                            food = it?.id
-                            foodLabel = it?.label
+                            choose(it?.id, it?.label)
                         }
                     }
                     if (!(label && perPortion)) {
@@ -390,6 +500,45 @@ private fun LineEditor(
                             "nutrition-grams",
                             supporting = countedAs + "Without bone, skin or peel",
                         )
+                    }
+                    // One tap, and off by default: this recipe only unless it is ticked. Ticked, it says exactly what will be
+                    // remembered, and what one weighs is there to be looked at and put right before it is.
+                    if (canRemember) {
+                        Toggle("Remember for other recipes", remember, "nutrition-remember") { remember = it }
+                        if (remember) {
+                            if (weightScope != null) {
+                                NumberField(
+                                    each,
+                                    { eachTyped = it },
+                                    "One weighs, g",
+                                    "nutrition-each",
+                                    supporting = "Without shell, bone, skin or peel",
+                                )
+                            }
+                            Column(Modifier.testTag("nutrition-remember-preview")) {
+                                for ((e, before) in remembered) {
+                                    Text(NutritionText.usualTitle(e), style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        NutritionText.usualDetail(e),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    // Something else is remembered for the same thing: said, so that it is not replaced unseen.
+                                    if (before != null && before != e) {
+                                        Text(
+                                            "In place of ${NutritionText.usualTitle(before)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.testTag("nutrition-remember-replaces"),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    NutritionText.USUAL_SCOPE,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                     Toggle("Use the figures on its pack", label, "nutrition-label") { label = it }
                     if (label) {
@@ -425,12 +574,14 @@ private fun LineEditor(
                     if (leftOut) Toggle("Count it", include, "nutrition-include") { include = it }
                 }
                 Toggle("Not eaten: leave it out", excluded, "nutrition-exclude") { excluded = it }
-                problem?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("nutrition-problem")) }
+                (problem ?: eachProblem)?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("nutrition-problem"))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(
-                        enabled = problem == null && !unfinished,
+                        enabled = problem == null && eachProblem == null && !unfinished,
                         onClick = {
-                            if (edit.isEmpty) actions.onClear(l.key) else actions.onLine(edit)
+                            if (edit.isEmpty) actions.onClear(l.key) else actions.onLine(LineSaid(recipe, was, edit, remembered))
                             onDismiss()
                         },
                         modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-save"),

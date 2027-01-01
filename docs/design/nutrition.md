@@ -13,7 +13,9 @@ This note is the design of Stage 4A, which is built, and the seams it leaves for
 | The food table: 211 CoFID 2021 foods, 428 names for them, 102 USDA portion weights, provenance | `nutrition/`, `tools/nutrition/`, `nutrition/SOURCES.md` |
 | The calculator: pure Kotlin, exact arithmetic, no Android | `android/core/.../core/nutrition/` |
 | What you said about a recipe, kept | `RecipeNote.nutrition` (schema v21), `ListRepository.nutritionSource` / `setNutritionEdits` |
+| What you asked to be remembered for every recipe | `core/nutrition/Usual.kt`, table `NutritionUsual` (schema v22), `ListRepository.rememberUsual` and friends |
 | The card and the review | `android/app/.../ui/recipes/Nutrition.kt`, `NutritionText.kt` |
+| Settings › Ingredients › Your usual foods | `android/app/.../ui/recipes/UsualFoods.kt` |
 
 ### What it reads, and what it never reads
 
@@ -144,6 +146,80 @@ there were (`LineKey`). So:
 
 Nothing derived is stored, so a new food table changes the estimate without a migration.
 
+### Remembered for other recipes
+
+A correction is of one recipe, and stays so by default. Two kinds of correction can also be remembered, each only
+because "Remember for other recipes" was ticked on it (off every time the page opens), and each shown for exactly
+what it is before it is kept:
+
+- **Which food a name means**: "“milk” is Milk, whole, pasteurised, average". Only for a line whose name the table
+  does not settle by itself (unknown, or one of several).
+- **What one of something weighs**: "1 medium egg = 58 g", "1 chicken breast = 150 g", "1 cup chopped green onion =
+  50 g". The edible part, of one; typed or looked at in a field of its own ("One weighs, g", the weight above shared
+  among as many as the line says). Never the recipe's total.
+
+They are `UsualEntry`s, in a table of their own (`NutritionUsual`, at most 500). They hold no result, name no recipe
+and touch nothing of the list. Every saved recipe's estimate is worked out with them the next time it is read, the
+ones saved long before included: that is what "Used in every saved recipe that says this, now and later" says.
+
+**What a line has to say** for an entry to apply (`Said`, `LineReader.said`): the same name, word for word after
+case, accents and plurals (its size aside); the same *marks*, which are every other word on the line not known to
+say nothing about the food (its amount, its unit, how it was cut, "the", "of"); and the same region (an American
+recipe, or any other). The list of words that say nothing is the short one; a word the reader has never seen
+("mini", "oat", "smoked", "skin", "duck", "organic") is part of what the line says, and a line with it is another
+line. For a weight, also the same food (its id, CoFID row and state, so raw is not cooked), the same unit as written
+("each", "fillet", "cup"), the same size ("large" is not "medium", and neither is no size), and for a cup or a spoon
+the same cut and packing ("chopped" is not "finely sliced"). Nothing is matched nearly; there are no aliases.
+
+**Order.** A weight in the recipe; then what you said about this recipe's line; then what is remembered; then the
+table's own reading and its typical weights. So what is remembered fills in where the reader has no answer or only a
+typical one ("an onion is 143 g until you say"), and never overrules the recipe or a correction of yours.
+
+**Never learnt from, never applied to**: a line that is optional, a pinch, or "A or B"; one left out by the app or
+"not eaten"; a label (per 100 g or per portion); portions; the agreement to what is left out; a tin, jar or packet
+(what a pack holds is the shop's); anything weighed with its bone, skin, shell or peel; a seasoning, salt or water;
+and a count of parts, not whole things ("2 chicken breasts (halves)", "4 pieces": nobody can say how many whole
+ones; `LineReader.countsParts`). A real fraction is a count ("½ lemon", "1 1/2 chicken breasts", "half a dozen eggs"),
+whole things cut up afterwards are still whole ("halved", "cut into 8 wedges"), and a part in the food's own name
+("chicken breast halves") is another thing by name.
+**Applied but not learnt from**: a range ("1-2 eggs", counted half way and marked) and an amount the reader guessed.
+**Offered, never applied**: a line the reader flagged, one where the recipe gives a weight of its own that could not
+be used ("2 chicken breasts (about 300g)"), and one with another amount on it ("2 onions (3 if small)"). The line
+is still asked; one tap puts the remembered figure in, for that recipe, to be looked at and saved. What is offered is
+one food's: with another food chosen on the page it is not offered, and a weight it put in goes with the food it was
+for.
+
+**Said to be yours.** A line counted this way says "your usual weight" or "your usual food", its page says "Your
+usual weight: 1 medium egg = 58 g. Not weighed for this recipe.", and it counts among the amounts "estimated from the
+recipe". From that page it is changed "for every recipe" (the entry) or for this one (a weight typed there).
+
+**Changed, forgotten, reset** in Settings › Ingredients › Your usual foods, and from a line it was used on. Every
+change is of the entry as the screen showed it when its page was opened: one changed or forgotten meanwhile is left
+alone and it says "That has changed since. Look again." Forgetting one, or all, puts lines back to the table's own rules; what was said about
+any one recipe stays with that recipe. Both have an Undo.
+
+**Stale.** An entry names its food by id, CoFID row and state. A later table without that food, or with another food
+under that id, does not use it: the line is a question again. A later table that has learnt the name reads it itself.
+**A save is of what its page showed.** Every change to what is kept about a recipe's nutrition is read, decided and
+written in one transaction (`ListRepository.changeNutrition`), so two changes made close together are both kept. A
+line's page says what it showed when it was opened (`LineSaid`): the recipe, what was then kept about the line, and
+for each thing ticked what was then remembered for the same thing, or that nothing was. In the transaction the
+line is worked out again from the recipe as saved. If something else was said about the line meanwhile, the recipe
+is not the one shown, the line no longer allows exactly that entry, or what is remembered for the same thing is not
+what the page saw, nothing is written, the correction included, and it says "That has changed since. Look again."
+Where ticking would replace something remembered, the page says so first ("In place of 1 medium egg = 61 g"). The page
+for one remembered thing, and "Forget all", hold the entry and the list they were opened on in the same way: whatever
+is kept under the same key by the time Save is tapped is not what they showed, and is left alone.
+
+**The agreement to what is left out** is untouched in its logic. What is remembered can move a line into or out of
+what is left out ("pepper" remembered as black pepper is a seasoning with no weight): that is another list, with
+another token, and it is asked again.
+
+**Backup.** `BackupData.nutritionUsual`. A file is refused whole, before a row is written, if any entry does not read
+back, says something impossible, sits under a key that is not its own, is there twice, or there are more than 500.
+An older file has none, and restores with nothing remembered (a restore replaces what this phone had, as it does
+everything else). An older app reading a newer file ignores them.
+
 ### Limits of 4A
 
 - The estimate is of the ingredients. Cooking losses, fat left in the pan, water boiled off and what is left on a plate
@@ -157,10 +233,16 @@ Nothing derived is stored, so a new food table changes the estimate without a mi
 - A typical weight is typical. An onion is 143 g here whatever yours weighed, until you say.
 - Thirty foods have no AOAC fibre in CoFID (dried pulses, dried pasta, spinach, kale): a recipe with one has a partial
   fibre figure. Carbohydrate by weight is approximate (sugars up to 5% under).
-- A correction is of one recipe. It does not teach the next recipe that your onions are 180 g. Remembering a weight
-  you give for a food, size and measure, visibly and resettably, is designed for and deferred: it needs a table of its
-  own, a place to see and reset it, and backup; it is the next thing to do for UK eggs and chicken.
-- 211 foods. A food outside them is typed from its label, per recipe; there is no library of your own foods yet.
+- What is remembered matches exactly or not at all. "4 eggs, beaten" and "2 eggs" are the same thing; "2 large eggs",
+  "2 free-range eggs" and "2 eggs, hard-boiled" are each another, and are asked once each. On the fifteen audit
+  recipes no two lines asked about say the same thing, so nothing there is saved by it
+  (`docs/reports/stage-4a-remembered-coverage.md`): it saves the question the next time a recipe says it.
+- A word in a note that makes it another food and is on the short list of words that say nothing would be missed.
+  The list is cuts, packing, temperatures and joining words (`LineReader.SAYS_NOTHING`); it has no food words in it.
+- A metric recipe and a British imperial one are one region; an Australian 20 ml tablespoon is not told apart from 15.
+- A food choice cannot be edited, only forgotten and chosen again on a recipe. A label is never remembered, so a food
+  outside the table is still typed per recipe: there is no library of your own foods yet.
+- 211 foods. A food outside them is typed from its label, per recipe.
 - Wine and spirits are not in the table (CoFID gives them per 100 ml, and what is left after cooking is unknown).
 - The review has no Undo snackbar; "Undo my changes" on a line puts it back to automatic.
 

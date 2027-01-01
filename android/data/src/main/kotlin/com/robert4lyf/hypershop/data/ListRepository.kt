@@ -34,6 +34,10 @@ import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
+import com.robert4lyf.hypershop.core.nutrition.Usual
+import com.robert4lyf.hypershop.core.nutrition.UsualChange
+import com.robert4lyf.hypershop.core.nutrition.UsualEntry
+import com.robert4lyf.hypershop.core.nutrition.UsualKind
 import com.robert4lyf.hypershop.core.parse.Normaliser
 import com.robert4lyf.hypershop.core.plan.Week
 import com.robert4lyf.hypershop.core.sync.OpResult
@@ -73,7 +77,29 @@ data class NutritionSource(
     /** What the recipe says it serves, or null. */
     val servings: Int?,
     val edits: NutritionEdits,
+    /** What you asked to be remembered for every recipe, read with the rest. */
+    val usual: Usual = Usual.NONE,
 )
+
+/**
+ * What to keep about a saved recipe's nutrition, decided from what is kept now ([ListRepository.changeNutrition]): all
+ * that is said about the recipe, and what was ticked "Remember for other recipes" with it.
+ */
+data class NutritionWrite(
+    val edits: NutritionEdits,
+    val remember: List<UsualChange> = emptyList(),
+)
+
+/** What became of a [NutritionWrite]. Anything but [KEPT] wrote nothing at all. */
+enum class NutritionKept {
+    KEPT,
+
+    /** What is kept is no longer what the screen that asked had seen: the recipe, the line, or something remembered. */
+    STALE,
+
+    /** It says something impossible, the recipe isn't saved, or there is no room. */
+    REFUSED,
+}
 
 /** A named group of saved recipes: what fills it ([ingredients]: "chicken, tofu"), and what was put in or kept out by hand. */
 data class RecipeCollection(
@@ -816,13 +842,15 @@ class ListRepository(
             val lines = dao.lines(recipe.id).map { json.decodeFromString(ParsedIngredient.serializer(), it.parsedJson) }
             // Kept by an older or a damaged row: read as nothing said, never as a reason not to open the recipe.
             val edits = NutritionEdits.decode(dao.recipeNote(key)?.nutrition) ?: NutritionEdits.NONE
-            NutritionSource(recipe.id, lines, UnitLocale.valueOf(recipe.unitLocale), recipe.servingsOriginal, edits)
+            NutritionSource(recipe.id, lines, UnitLocale.valueOf(recipe.unitLocale), recipe.servingsOriginal, edits, usual())
         }
 
     /**
      * What you said about a saved recipe's nutrition, in place of what was kept; nothing said clears it. It is the
      * library entry's, like its stars: the recipe's lines and everything on the list are left exactly as they were, and
      * no rev moves. False, and nothing written, when it says something impossible or the recipe isn't saved.
+     *
+     * It puts [edits] in place of whatever is kept, unread: a screen changes what is kept with [changeNutrition].
      */
     suspend fun setNutritionEdits(
         key: String,
@@ -834,6 +862,127 @@ class ListRepository(
             if (text != null && text.length > NutritionEdits.MAX_JSON) return@withTransaction false
             changeNote(key) { it.copy(nutrition = text) }
             true
+        }
+
+    /**
+     * A change to what is kept about a saved recipe's nutrition, read, decided and written in one transaction. [change]
+     * is given the recipe and everything kept as they are at that moment, and answers what to keep, or null when that is
+     * not what the screen asking had seen (the line gone, something else said about it meanwhile). So a correction made
+     * on another screen between a screen's look and its save is neither lost nor written over.
+     *
+     * What is to be remembered with it ([NutritionWrite.remember]) names, for each entry, what the screen saw kept for
+     * the same thing, or that it saw nothing: if that is not what is kept now, nothing is written, the correction
+     * included. The correction and what is remembered with it are kept together or not at all.
+     */
+    suspend fun changeNutrition(
+        key: String,
+        change: (NutritionSource) -> NutritionWrite?,
+    ): NutritionKept =
+        db.withTransaction {
+            val source = nutritionSource(key) ?: return@withTransaction NutritionKept.REFUSED
+            val write = change(source) ?: return@withTransaction NutritionKept.STALE
+            if (write.edits.problem() != null) return@withTransaction NutritionKept.REFUSED
+            val text = write.edits.takeUnless { it.isEmpty }?.encode()
+            if (text != null && text.length > NutritionEdits.MAX_JSON) return@withTransaction NutritionKept.REFUSED
+            if (write.remember.any { it.was != keptUsual(it.entry.key) }) return@withTransaction NutritionKept.STALE
+            if (!canRemember(write.remember.map { it.entry })) return@withTransaction NutritionKept.REFUSED
+            changeNote(key) { it.copy(nutrition = text) }
+            write.remember.forEach { keepUsual(it.entry) }
+            NutritionKept.KEPT
+        }
+
+    // ---- nutrition: what is remembered for every recipe -------------------------------------
+
+    /**
+     * What you asked to be remembered: which food a name means, what one of something weighs. A row that can't be
+     * read, or sits under a key that isn't its own, is not in it: it is never a reason for a recipe not to open.
+     */
+    fun observeUsual(): Flow<Usual> = dao.observeNutritionUsual().map(::usualOf).distinctUntilChanged()
+
+    suspend fun usual(): Usual = usualOf(dao.nutritionUsual())
+
+    private fun usualOf(rows: List<NutritionUsualEntity>): Usual = Usual(rows.mapNotNull(::soundUsual))
+
+    private fun soundUsual(row: NutritionUsualEntity): UsualEntry? = UsualEntry.decode(row.entry)?.takeIf { it.key == row.key }
+
+    /** Every one of [entries] can be kept: each says something possible, no two are the same thing, and there is room. */
+    private suspend fun canRemember(entries: List<UsualEntry>): Boolean {
+        if (entries.isEmpty()) return true
+        if (entries.any { it.problem() != null || it.encode().length > UsualEntry.MAX_JSON }) return false
+        val keys = entries.map { it.key }
+        if (keys.toSet().size != keys.size) return false
+        return dao.countNutritionUsual() + keys.count { dao.nutritionUsual(it) == null } <= UsualEntry.MAX_ENTRIES
+    }
+
+    /** What is kept for the same thing as [key] now; null for nothing, or for a row that is nobody's. */
+    private suspend fun keptUsual(key: String): UsualEntry? = dao.nutritionUsual(key)?.let(::soundUsual)
+
+    private suspend fun keepUsual(e: UsualEntry) = dao.putNutritionUsual(NutritionUsualEntity(e.key, e.encode(), clock()))
+
+    /**
+     * Remembers [entry] for every recipe, in place of [was]: what the asker saw kept for the same thing, or null for
+     * nothing. No recipe is written to and no rev moves: each saved recipe's estimate is worked out again from it the
+     * next time it is read. False, and nothing kept, when [was] is not what is kept now, it says something impossible,
+     * or there are already as many as are kept.
+     */
+    suspend fun rememberUsual(
+        entry: UsualEntry,
+        was: UsualEntry?,
+    ): Boolean =
+        db.withTransaction {
+            if (was != keptUsual(entry.key) || !canRemember(listOf(entry))) return@withTransaction false
+            keepUsual(entry)
+            true
+        }
+
+    /**
+     * What one of [was] weighs, changed for every recipe. [was] is the entry as the screen showed it: false, and nothing
+     * changed, when that is no longer what is kept (changed or forgotten meanwhile), or the weight can't be one.
+     */
+    suspend fun changeUsualWeight(
+        was: UsualEntry,
+        grams: String,
+    ): Boolean =
+        db.withTransaction {
+            val now = was.copy(grams = grams.trim())
+            if (was.kind != UsualKind.WEIGHT || now.problem() != null) return@withTransaction false
+            if (keptUsual(was.key) != was) return@withTransaction false
+            keepUsual(now)
+            true
+        }
+
+    /**
+     * Forgets [was], as the screen showed it: from now on a line that says this is read by the table's own rules again.
+     * What was said about any one recipe stays with that recipe. True when it is gone (already gone is gone); false,
+     * and nothing forgotten, when what is kept for the same thing is no longer [was].
+     */
+    suspend fun forgetUsual(was: UsualEntry): Boolean =
+        db.withTransaction {
+            val row = dao.nutritionUsual(was.key) ?: return@withTransaction true
+            if (soundUsual(row) != was) return@withTransaction false
+            dao.deleteNutritionUsual(was.key)
+            true
+        }
+
+    /**
+     * Forgets everything remembered, and says what it was, for [restoreUsual]. Recipes' own corrections are not touched.
+     * [shown] is the list the asker was looking at: null, and nothing forgotten, when that is not what is kept now, so
+     * that nothing goes that was never seen.
+     */
+    suspend fun forgetAllUsual(shown: List<UsualEntry>): List<UsualEntry>? =
+        db.withTransaction {
+            val all = usual().entries
+            if (all.toSet() != shown.toSet()) return@withTransaction null
+            dao.clearNutritionUsual()
+            all
+        }
+
+    /** Undo of [forgetUsual] and [forgetAllUsual]: each of [entries] back, unless something was remembered for the same thing since. */
+    suspend fun restoreUsual(entries: List<UsualEntry>) =
+        db.withTransaction {
+            for (e in entries) {
+                if (dao.nutritionUsual(e.key) == null && canRemember(listOf(e))) keepUsual(e)
+            }
         }
 
     // ---- ready to cook --------------------------------------------------------------------
@@ -2507,6 +2656,8 @@ class ListRepository(
                 collections = dao.collections(),
                 collectionRecipes = dao.collectionRecipes(),
                 freezer = dao.freezer(),
+                // As a restore would accept it: a row that can't be read is nobody's usual anything, and is left behind.
+                nutritionUsual = dao.nutritionUsual().filter { soundUsual(it) != null },
                 arrangementVersion = 1,
             ).withKnownStores()
         }
@@ -2539,6 +2690,7 @@ class ListRepository(
             dao.clearRecipeNotes()
             dao.clearCollections()
             dao.clearFreezer()
+            dao.clearNutritionUsual()
             dao.clearStorePacks()
             dao.clearShelfRanks()
             shelfCache = null
@@ -2591,6 +2743,7 @@ class ListRepository(
             dao.insertRecipeNotes(b.recipeNotes)
             dao.insertCollections(b.collections)
             dao.insertFreezer(b.freezer)
+            dao.insertNutritionUsual(b.nutritionUsual)
             dao.putCollectionRecipes(b.collectionRecipes)
             val ranks =
                 if (b.arrangementVersion == 0) {

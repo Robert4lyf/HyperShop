@@ -15,17 +15,20 @@ import com.robert4lyf.hypershop.core.nutrition.Food
 import com.robert4lyf.hypershop.core.nutrition.LineEdit
 import com.robert4lyf.hypershop.core.nutrition.LineKey
 import com.robert4lyf.hypershop.core.nutrition.NutritionCalculator
-import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
 import com.robert4lyf.hypershop.core.nutrition.NutritionReferenceLoader
 import com.robert4lyf.hypershop.core.nutrition.PortionsEdit
 import com.robert4lyf.hypershop.core.nutrition.RecipeIdentity
 import com.robert4lyf.hypershop.core.nutrition.RecipeNutrition
+import com.robert4lyf.hypershop.core.nutrition.UsualEntry
 import com.robert4lyf.hypershop.core.search.CollectionRule
 import com.robert4lyf.hypershop.core.search.RecipeSearch
 import com.robert4lyf.hypershop.data.AddedToList
 import com.robert4lyf.hypershop.data.BeforeCooked
 import com.robert4lyf.hypershop.data.FrozenFood
 import com.robert4lyf.hypershop.data.LibraryRecipe
+import com.robert4lyf.hypershop.data.NutritionKept
+import com.robert4lyf.hypershop.data.NutritionSource
+import com.robert4lyf.hypershop.data.NutritionWrite
 import com.robert4lyf.hypershop.data.RecipeCollection
 import com.robert4lyf.hypershop.data.UseSummary
 import com.robert4lyf.hypershop.data.bookRef
@@ -758,76 +761,118 @@ class RecipesViewModel(
             }.distinctUntilChanged(),
             c.repository.observeRecipeNotes(),
             c.repository.observeLibrary(),
-        ) { key, _, _ -> key }
+            // What is remembered for every recipe: changed or forgotten anywhere, the open recipe is worked out again.
+            c.repository.observeUsual(),
+        ) { key, _, _, _ -> key }
             .mapLatest { key -> key?.let { k -> estimate(k)?.let { k to it } } }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private suspend fun estimate(key: String): RecipeNutrition? =
-        c.repository.nutritionSource(key)?.let { nutritionCalculator.estimate(it.lines, it.locale, it.servings, it.edits) }
+        c.repository.nutritionSource(key)?.let { nutritionCalculator.estimate(it.lines, it.locale, it.servings, it.edits, it.usual) }
 
     /** Foods in the table for what was typed into the correction's search. */
     fun searchFoods(query: String): List<Food> = NutritionReferenceLoader.default.search(query)
 
-    /** What you say about one line: for nutrition only. Neither the recipe nor the list changes. */
+    fun food(id: String): Food? = NutritionReferenceLoader.default.food(id)
+
+    /**
+     * What you say about one line: for nutrition only. Neither the recipe nor the list changes.
+     *
+     * [said] is what the line's page showed when it was opened and what was said on it. It is read against what is kept
+     * and written in one transaction ([ListRepository.changeNutrition]): if something else was said about the line
+     * meanwhile, nothing is kept. What was ticked "Remember for other recipes" is kept only if the recipe is still the
+     * one the page showed, the line with this correction still lets exactly that be remembered, and what is remembered
+     * for the same thing is still what the page saw (or still nothing). Otherwise nothing at all is kept, the correction
+     * included, and it says so.
+     */
     fun correctNutrition(
         key: String,
-        edit: LineEdit,
-    ) = changeNutrition(key) { it.with(edit) }
+        said: LineSaid,
+    ) = c.applicationScope.launch {
+        keepNutrition(key) { source ->
+            val edit = said.edit
+            if (source.edits.lines.firstOrNull { it.problem() == null && it.key == edit.key } != said.was) return@keepNutrition null
+            if (said.remember.isNotEmpty()) {
+                if (RecipeIdentity.recipeHash(source.lines, source.locale) != said.recipe) return@keepNutrition null
+                val with = nutritionCalculator.estimate(source.lines, source.locale, source.servings, source.edits.with(edit), source.usual)
+                val line = with.lines.firstOrNull { it.key == edit.key } ?: return@keepNutrition null
+                if (said.remember.any { !nutritionCalculator.mayRemember(line, it.entry) }) return@keepNutrition null
+            }
+            NutritionWrite(source.edits.with(edit), said.remember)
+        }
+    }
+
+    /** What one of something usually weighs, changed for every recipe; [was] is the entry the screen showed. */
+    fun changeUsualWeight(
+        was: UsualEntry,
+        grams: String,
+    ) = c.applicationScope.launch { UsualFoods.change(c, messages, was, grams) }
+
+    /** One remembered thing forgotten: lines that say it go by the table's own rules again. Each recipe's own corrections stay. */
+    fun forgetUsual(was: UsualEntry) = c.applicationScope.launch { UsualFoods.forget(c, messages, was) }
 
     /** Back to what the app works out by itself for that line. */
     fun clearNutrition(
         key: String,
         line: LineKey,
-    ) = changeNutrition(key) { it.without(line) }
+    ) = c.applicationScope.launch { keepNutrition(key) { NutritionWrite(it.edits.without(line)) } }
 
     /** How many portions it really makes ([portions] as typed), or null for what the recipe says again. */
     fun setPortionsMade(
         key: String,
         portions: String?,
     ) = c.applicationScope.launch {
-        val recipe = estimate(key)?.recipe ?: return@launch
-        keepNutrition(key) { it.copy(portions = portions?.let { p -> PortionsEdit(recipe, p) }) }
+        keepNutrition(key) { source ->
+            val recipe = RecipeIdentity.recipeHash(source.lines, source.locale)
+            NutritionWrite(source.edits.copy(portions = portions?.let { p -> PortionsEdit(recipe, p) }))
+        }
     }
 
     /**
      * "These are fine to leave out": the lines the app left out, agreed to at once. [shown] is the list that was on the
      * screen ([RecipeNutrition.omittedToken]). If what is left out is no longer that list (a correction, an edit, a new
-     * food table since), nothing is agreed to and it says so: an agreement is only ever to what was seen. Null takes
-     * the agreement back.
+     * food table, something remembered since), nothing is agreed to and it says so: an agreement is only ever to what
+     * was seen. Null takes the agreement back.
      */
     fun agreeOmitted(
         key: String,
         shown: String?,
     ) = c.applicationScope.launch {
-        if (shown != null && estimate(key)?.omittedToken != shown) {
-            messages.send(UiMessage("What is left out has changed. Look again."))
-            return@launch
+        keepNutrition(key, stale = "What is left out has changed. Look again.") { source ->
+            val now = nutritionCalculator.estimate(source.lines, source.locale, source.servings, source.edits, source.usual)
+            if (shown != null && now.omittedToken != shown) null else NutritionWrite(source.edits.copy(agreed = shown))
         }
-        keepNutrition(key) { it.copy(agreed = shown) }
     }
 
-    private fun changeNutrition(
-        key: String,
-        change: (NutritionEdits) -> NutritionEdits,
-    ) = c.applicationScope.launch { keepNutrition(key, change) }
-
     /**
-     * What was said about lines the recipe no longer has as they were is kept, unused: an edit put back finds it again.
-     * Only past what a recipe can hold do the unused ones go, oldest first.
+     * One change to what is kept about a recipe's nutrition, decided from what is kept at the moment it is written, so
+     * that two changes made close together are both kept. What was said about lines the recipe no longer has as they
+     * were is kept, unused: an edit put back finds it again. Only past what a recipe can hold do the unused ones go,
+     * oldest first.
      */
     private suspend fun keepNutrition(
         key: String,
-        change: (NutritionEdits) -> NutritionEdits,
+        stale: String = UsualFoods.CHANGED,
+        change: (NutritionSource) -> NutritionWrite?,
     ) {
-        val source = c.repository.nutritionSource(key) ?: return
-        var next = change(source.edits)
-        if (next.lines.size > LineEdit.MAX_LINES) {
-            val live = RecipeIdentity.keys(source.lines, source.locale).toSet()
-            val (used, unused) = next.lines.partition { it.key in live }
-            next = next.copy(lines = used + unused.takeLast((LineEdit.MAX_LINES - used.size).coerceAtLeast(0)))
+        val kept =
+            c.repository.changeNutrition(key) { source ->
+                change(source)?.let { write ->
+                    var next = write.edits
+                    if (next.lines.size > LineEdit.MAX_LINES) {
+                        val live = RecipeIdentity.keys(source.lines, source.locale).toSet()
+                        val (used, unused) = next.lines.partition { it.key in live }
+                        next = next.copy(lines = used + unused.takeLast((LineEdit.MAX_LINES - used.size).coerceAtLeast(0)))
+                    }
+                    write.copy(edits = next)
+                }
+            }
+        when (kept) {
+            NutritionKept.KEPT -> Unit
+            NutritionKept.STALE -> messages.send(UiMessage(stale))
+            NutritionKept.REFUSED -> messages.send(UiMessage("Couldn't keep that"))
         }
-        if (!c.repository.setNutritionEdits(key, next)) messages.send(UiMessage("Couldn't keep that"))
     }
 
     /** The recipe's own actions, shared with the Shopping tab's recipe view ([UseActions]). */

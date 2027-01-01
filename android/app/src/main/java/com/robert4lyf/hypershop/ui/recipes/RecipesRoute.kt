@@ -236,6 +236,9 @@ fun RecipesRoute(
             onNutrition =
                 NutritionActions(
                     onLine = { vm.correctNutrition(d.row.key, it) },
+                    food = vm::food,
+                    onUsualWeight = { was, grams -> vm.changeUsualWeight(was, grams) },
+                    onUsualForget = { vm.forgetUsual(it) },
                     onClear = { vm.clearNutrition(d.row.key, it) },
                     onPortions = { vm.setPortionsMade(d.row.key, it) },
                     search = vm::searchFoods,
