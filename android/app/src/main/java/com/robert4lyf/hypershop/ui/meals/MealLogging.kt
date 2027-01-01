@@ -123,7 +123,14 @@ class MealLogging(
         c.awaitReady()
         val result = c.meals.log(request)
         when (result) {
-            is LogResult.Logged -> say(UiMessage(MealLogText.logged(result.meal, result.takenOut), undo = { c.meals.undo(result) }))
+            is LogResult.Logged ->
+                say(
+                    UiMessage(
+                        MealLogText.logged(result.meal, result.takenOut),
+                        // Whole, or nothing and why: an Undo that could only half undo does neither half.
+                        undo = { MealLogText.notUndone(c.meals.undo(result))?.let { say(UiMessage(it)) } },
+                    ),
+                )
             LogResult.Already -> Unit
             LogResult.Stale -> say(UiMessage(MealLogText.CHANGED))
             LogResult.Refused -> say(UiMessage("Couldn't log that"))

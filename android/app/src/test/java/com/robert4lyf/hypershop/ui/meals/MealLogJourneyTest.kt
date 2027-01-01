@@ -6,6 +6,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -39,8 +40,12 @@ import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
 import com.robert4lyf.hypershop.core.nutrition.PortionsEdit
 import com.robert4lyf.hypershop.core.parse.RuleParser
 import com.robert4lyf.hypershop.data.FreezerEntryEntity
+import com.robert4lyf.hypershop.data.LogRequest
+import com.robert4lyf.hypershop.data.LogResult
+import com.robert4lyf.hypershop.data.MealEdit
 import com.robert4lyf.hypershop.data.MealLog
 import com.robert4lyf.hypershop.data.MealLogEntity
+import com.robert4lyf.hypershop.data.MealSource
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.testutil.Shots
 import com.robert4lyf.hypershop.testutil.TestContainer
@@ -48,7 +53,6 @@ import com.robert4lyf.hypershop.testutil.ticking
 import com.robert4lyf.hypershop.ui.HyperShopApp
 import com.robert4lyf.hypershop.ui.Routes
 import com.robert4lyf.hypershop.ui.theme.HyperShopTheme
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -116,7 +120,8 @@ class MealLogJourneyTest {
 
     private fun live(c: AppContainer) = rows(c).filter { it.deletedAt == null }.mapNotNull(MealLog::read)
 
-    private fun frozen(c: AppContainer) = runBlocking { c.repository.observeFreezer().first() }
+    /** The freezer's lines, oldest first, read straight from the table: nothing is subscribed to for a look. */
+    private fun frozen(c: AppContainer) = runBlocking { c.db.dao().freezer() }
 
     /** The list's own tables, how far its revs have got, the week's plan, and what is marked ready or cooked. */
     private fun everythingElse(c: AppContainer): String =
@@ -372,6 +377,89 @@ class MealLogJourneyTest {
         assertNotNull(runBlocking { c.db.dao().recipeNote(cake) }!!.lastCookedAt)
     }
 
+    // Review of 36fde40, (3), through the app and the store: a page open on a meal that is changed behind it.
+    @Test
+    fun aMealsPageOpenWhileTheMealChangesBehindItIsNeverSavedOverTheChange() {
+        val c = saved()
+        val meal =
+            runBlocking {
+                val source = MealSource.Recipe(cake)
+                (c.meals.log(LogRequest("journey-0001", source, c.now(), Exact.ONE, c.meals.preview(source)!!)) as LogResult.Logged).meal
+            }
+        launch(c)
+        toRecipes()
+        compose.onNodeWithTag("meals").performClick()
+        wait("meal-${meal.id}")
+        compose.onNodeWithTag("meal-${meal.id}").performClick()
+        wait("edit-meal-form")
+        compose.onNodeWithTag("eaten-2").performClick()
+        // Behind the open page, as another screen would: half a portion.
+        val behind = runBlocking { c.meals.edit(meal.id, meal.version, MealEdit(meal.at, Exact.of(1, 2))) }!!
+        waitGone("edit-meal-form")
+        waitText(MealLogText.CHANGED)
+        assertEquals(behind, live(c).single())
+        // What the page would have saved is refused by the store as well, whoever asks.
+        assertEquals(null, runBlocking { c.meals.edit(meal.id, meal.version, MealEdit(meal.at, Exact.of(2))) })
+        assertEquals(null, runBlocking { c.meals.delete(meal.id, meal.version) })
+        assertEquals(behind, live(c).single())
+        // Opened again, it is the meal as it is, and is changed from there.
+        waitText("½ portion · About ", substring = true)
+        compose.onNodeWithTag("meal-${meal.id}").performClick()
+        wait("edit-meal-form")
+        compose.onNodeWithTag("eaten-1.5").performClick()
+        compose.onNodeWithTag("meal-save").performClick()
+        waitFor { live(c).single().portions == Exact.of(3, 2) }
+        assertEquals(behind.version + 1, live(c).single().version)
+    }
+
+    // Review of 36fde40, (2): an Undo that cannot put the portion back does neither half, and says so.
+    @Test
+    fun anUndoWithNoRoomLeftOnTheFreezerLineUndoesNothingAndSaysSo() {
+        val c = saved()
+        val line = runBlocking { c.repository.putInFreezer("Cake", 99, today, cake)!! }
+        launch(c)
+        toRecipes()
+        compose.onNodeWithTag("freezer").performClick()
+        wait("log-$line")
+        compose.onNodeWithTag("log-$line").performClick()
+        wait("log-figures")
+        compose.onNodeWithTag("log-take-out").performClick()
+        compose.onNodeWithTag("log-confirm").performClick()
+        waitText("Logged 1 portion of Cake · 1 out of the freezer")
+        waitFor { frozen(c).single().portions == 98 }
+        // Filled again behind the message.
+        runBlocking { c.repository.setPortions(line, 99) }
+        compose.onNodeWithText("Undo").performClick()
+        waitText("Not undone: no room on that freezer line")
+        assertEquals(1, live(c).size)
+        assertEquals(99, frozen(c).single().portions)
+    }
+
+    // Review of 36fde40, (4): later today is still to come.
+    @Test
+    fun aTimeLaterTodayIsNotLoggedFromTheApp() {
+        val c = saved()
+        launch(c)
+        toRecipes()
+        openCake()
+        openReviewFromRecipe()
+        compose.onNodeWithTag("log-time").performClick()
+        compose.onNodeWithTag("log-hour").performTextReplacement("23")
+        compose.onNodeWithTag("log-minute").performTextReplacement("30")
+        compose.onNodeWithTag("log-time-ok").performClick()
+        compose.onNodeWithTag("log-to-come").assertTextEquals(MealLogText.TO_COME)
+        compose.onNodeWithTag("log-confirm").assertIsNotEnabled()
+        assertEquals(emptyList<MealLogEntity>(), rows(c))
+        // Breakfast, though, was eaten.
+        compose.onNodeWithTag("log-time").performClick()
+        compose.onNodeWithTag("log-hour").performTextReplacement("07")
+        compose.onNodeWithTag("log-time-ok").performClick()
+        compose.onNodeWithTag("log-confirm").performClick()
+        waitFor { rows(c).isNotEmpty() }
+        assertEquals(7 * 60 + 30, live(c).single().at.minute)
+        assertEquals(today, live(c).single().at.date)
+    }
+
     /** The cooking view's own list is the only scrolling thing in it. */
     private fun scrollCooking(tag: String): Boolean =
         runCatching {
@@ -424,7 +512,20 @@ class MealLogJourneyTest {
         // The message before it has gone: its Undo, fading out, is not the one to tap.
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("Logged 1 portion of Cake")).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Undo").performClick()
-        waitFor { live(c).size == 1 && frozen(c).map { it.portions } == listOf(2, 3) }
+        // Seen to fail once, in one whole-gate run and never again (KNOWN_ISSUES 82): if it does, say what was there.
+        runCatching { waitFor { live(c).size == 1 && frozen(c).map { it.portions } == listOf(2, 3) } }.onFailure {
+            val onScreen =
+                listOf("Not undone", "Logged", "Undo").associateWith { w ->
+                    compose.onAllNodes(hasText(w, substring = true), useUnmergedTree = true).fetchSemanticsNodes().size
+                }
+            val log = rows(c).map { r -> Triple(r.id.take(4), r.version, r.deletedAt) }
+            error(
+                "Undo of a meal with a freezer portion did not happen: log=$log freezer=${frozen(c).map {
+                        f ->
+                    f.portions
+                }} on screen=$onScreen",
+            )
+        }
         // The stepper takes a portion out and logs nothing.
         compose.onNodeWithTag("portions-$batch-fewer").performClick()
         waitFor { frozen(c).map { it.portions } == listOf(2, 2) }

@@ -34,7 +34,7 @@ class MealLogBackupFileTest {
     private suspend fun AppContainer.log(
         source: MealSource,
         portions: Exact = Exact.ONE,
-    ) = meals.log(LogRequest("file-test-${ids++}", source, now(), portions, meals.preview(source)!!.snapshot)) as LogResult.Logged
+    ) = meals.log(LogRequest("file-test-${ids++}", source, now(), portions, meals.preview(source)!!)) as LogResult.Logged
 
     private fun eaten(): AppContainer {
         val c = TestContainer.create()

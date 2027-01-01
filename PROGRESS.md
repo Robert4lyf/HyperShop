@@ -1702,3 +1702,19 @@ touched; no permission, dependency or network call is added.
     the app's own shell), `MealLogBackupFileTest` (2) (`:app`). Screenshots: `docs/screenshots/meal-log-*.png`,
     `log-meal-*.png`, `freezer-log-meal-light.png`.
   - Not run on a phone, and limits: KNOWN_ISSUES 78 to 80.
+- [x] [4B-3] The review of `36fde40`: five findings, each reproduced by a failing test first. No new feature.
+  - **A log that is not written changes nothing.** `log` took portions out of the freezer and could then still refuse
+    the meal. Every check now comes before the first write; portions leave only as the whole portions eaten, from the
+    stock the review showed.
+  - **A meal is of the very thing reviewed.** Only the figures were compared, so another freezer line under the same
+    id, or a recipe renamed, was logged under the old review. Now the kind, name, recipe, figures, freezer line and
+    batch are (`MealPreview.isWhatWasShown`).
+  - **Undo is whole or nothing, and says which.** It deleted the meal and then could fail to return the portion, or
+    return it to another line. Now `UndoResult`: undone; or nothing changed because the meal changed, the line is
+    another line, there is no room, or a backup was restored since.
+  - **A meal's page is of the version it opened on.** It followed the live meal with its old fields; changed
+    elsewhere, it now closes and says so.
+  - **Nothing is eaten at a time still to come**, to the minute, in the store and said in the review. The review shows
+    the time that will be logged (02:30 for a skipped 01:30), and a time not changed keeps its moment.
+  - Check: `MealLogReviewTest` (12, `:data`; 9 failed before the fix); `MealLogScreenTest` (+7), `MealLogJourneyTest`
+    (+3) (`:app`). What was found and how each was reproduced: `docs/reports/stage-4b.md`.

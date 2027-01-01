@@ -85,7 +85,7 @@ class MealLogStoreTest {
         portions: Exact = Exact.ONE,
         at: EatenAt = at(),
         id: String = id(),
-    ): LogResult = meals.log(LogRequest(id, source, at, portions, meals.preview(source)!!.snapshot))
+    ): LogResult = meals.log(LogRequest(id, source, at, portions, meals.preview(source)!!))
 
     private suspend fun logged(
         source: MealSource,
@@ -163,7 +163,7 @@ class MealLogStoreTest {
         runBlocking {
             val key = r.save("Cake", *cake)
             val source = MealSource.Recipe(key)
-            val shown = meals.preview(source)!!.snapshot
+            val shown = meals.preview(source)!!
             val request = LogRequest(id(), source, at(), Exact.ONE, shown)
             val first = meals.log(request)
             assertTrue(first is LogResult.Logged)
@@ -172,7 +172,7 @@ class MealLogStoreTest {
             assertEquals(LogResult.Already, meals.log(request.copy(portions = Exact.of(2))))
             assertEquals(1, live().size)
             // Lunch and supper of the same thing are asked for twice, and are two meals.
-            assertTrue(meals.log(request.copy(id = id(), at = at(time = LocalTime.of(19, 0)))) is LogResult.Logged)
+            assertTrue(meals.log(request.copy(id = id(), at = at(time = LocalTime.of(8, 0)))) is LogResult.Logged)
             assertEquals(2, live().size)
             // A deleted meal's id is still its own: a stale retry does not bring it back.
             val meal = (first as LogResult.Logged).meal
@@ -187,7 +187,7 @@ class MealLogStoreTest {
         runBlocking {
             val key = r.save("Cake", *cake)
             val source = MealSource.Recipe(key)
-            val shown = meals.preview(source)!!.snapshot
+            val shown = meals.preview(source)!!
             val same = LogRequest(id(), source, at(), Exact.ONE, shown)
             val results =
                 (1..12).map { i ->
@@ -205,7 +205,7 @@ class MealLogStoreTest {
         runBlocking {
             val key = r.save("Cake", *cake)
             val source = MealSource.Recipe(key)
-            val shown = meals.preview(source)!!.snapshot
+            val shown = meals.preview(source)!!
             val ok = LogRequest(id(), source, at(), Exact.ONE, shown)
             val bad =
                 listOf(
@@ -217,8 +217,9 @@ class MealLogStoreTest {
                     ok.copy(portions = Exact.of(1, 101)),
                     ok.copy(at = ok.at.copy(minute = 1440)),
                     ok.copy(at = ok.at.copy(zone = "")),
-                    // The day after tomorrow has not been eaten in.
-                    ok.copy(at = at(today.plusDays(2))),
+                    // Tomorrow has not been eaten in, and nor has this evening.
+                    ok.copy(at = at(today.plusDays(1))),
+                    ok.copy(at = at(time = LocalTime.of(23, 59))),
                     ok.copy(source = MealSource.Other("  ")),
                     ok.copy(source = MealSource.Other("Cake", mapOf(Nutrient.ENERGY to Exact.of(10_001)))),
                 )
@@ -229,10 +230,10 @@ class MealLogStoreTest {
             assertEquals(LogResult.Stale, meals.log(ok.copy(source = MealSource.Recipe("https://example.com/nothing"))))
             assertEquals(LogResult.Stale, meals.log(ok.copy(source = MealSource.Frozen(99))))
             assertEquals(emptyList<MealLogEntity>(), rows())
-            // Yesterday, last year and later today are all times something was eaten.
+            // Yesterday, last year and this very minute are all times something was eaten.
             assertTrue(meals.log(ok.copy(id = id(), at = at(today.minusDays(1)))) is LogResult.Logged)
             assertTrue(meals.log(ok.copy(id = id(), at = at(today.minusYears(1)))) is LogResult.Logged)
-            assertTrue(meals.log(ok.copy(id = id(), at = at(time = LocalTime.of(23, 59)))) is LogResult.Logged)
+            assertTrue(meals.log(ok.copy(id = id(), at = at(time = LocalTime.of(13, 0)))) is LogResult.Logged)
         }
 
     @Test
@@ -240,17 +241,17 @@ class MealLogStoreTest {
         runBlocking {
             val key = r.save("Cake", *cake)
             val source = MealSource.Recipe(key)
-            val shown = meals.preview(source)!!.snapshot
+            val shown = meals.preview(source)!!
             // Corrected on another screen between the review being drawn and "Log" being tapped.
             portionsMade(key, "8")
             val request = LogRequest(id(), source, at(), Exact.ONE, shown)
             assertEquals(LogResult.Stale, meals.log(request))
             assertEquals(emptyList<MealLogEntity>(), rows())
             // Looked at again, it is what is there now, and is logged as that.
-            val now = meals.preview(source)!!.snapshot
-            assertEquals("8", now.portionsMade)
+            val now = meals.preview(source)!!
+            assertEquals("8", now.snapshot.portionsMade)
             assertTrue(meals.log(request.copy(shown = now)) is LogResult.Logged)
-            assertEquals(now.copy(takenAt = 0), MealSnapshot.decode(rows().single().snapshot)!!.copy(takenAt = 0))
+            assertEquals(now.snapshot.copy(takenAt = 0), MealSnapshot.decode(rows().single().snapshot)!!.copy(takenAt = 0))
         }
 
     // ---- what a portion held, kept --------------------------------------------------------
@@ -407,8 +408,10 @@ class MealLogStoreTest {
 
             suspend fun left() = r.repo.observeFreezer().first().sumOf { it.portions }
             // More than are there: nothing is written, and nothing leaves.
-            assertEquals(LogResult.Stale, log(MealSource.Frozen(frozen, takeOut = 3)))
-            assertEquals(LogResult.Stale, log(MealSource.Frozen(frozen, takeOut = -1)))
+            assertEquals(LogResult.Stale, log(MealSource.Frozen(frozen, takeOut = 3), Exact.of(3)))
+            // Or another number than was eaten: that is no request the review can make.
+            assertEquals(LogResult.Refused, log(MealSource.Frozen(frozen, takeOut = 2)))
+            assertEquals(LogResult.Refused, log(MealSource.Frozen(frozen, takeOut = -1)))
             assertEquals(2, left())
             assertEquals(emptyList<MealLogEntity>(), rows())
             val one = log(MealSource.Frozen(frozen, takeOut = 1)) as LogResult.Logged
@@ -524,6 +527,8 @@ class MealLogStoreTest {
     fun aDayIsTheLocalDayEatenOnEarliestFirst() =
         runBlocking {
             val key = r.save("Cake", *cake)
+            // Looked back on from the end of the day.
+            r.now = today.atTime(23, 59, 30).atZone(london).toInstant().toEpochMilli()
             val supper = logged(MealSource.Recipe(key), at = at(time = LocalTime.of(19, 30))).meal
             val breakfast = logged(MealSource.Other("Toast"), at = at(time = LocalTime.of(7, 5))).meal
             val lateLastNight = logged(MealSource.Other("Crisps"), at = at(today.minusDays(1), LocalTime.of(23, 59))).meal
@@ -626,7 +631,7 @@ class MealLogStoreTest {
             val other = DbRule().also { it.open() }
             val theirs = MealLog(other.repo)
             other.now = r.now
-            theirs.log(LogRequest("theirs-0001", MealSource.Other("Theirs"), at(), Exact.ONE, MealSnapshot.unknown(null)))
+            theirs.log(LogRequest("theirs-0001", MealSource.Other("Theirs"), at(), Exact.ONE, theirs.preview(MealSource.Other("Theirs"))!!))
             assertEquals(emptyList<String>(), other.repo.restoreBackup(file, marker()))
             // The same meals under the same ids and versions, the deleted one still deleted; what was there has gone.
             assertEquals(was, other.db.dao().allMealLog())
@@ -724,7 +729,7 @@ class MealLogStoreTest {
             val theirs = MealLog(other.repo)
             val mine = other.save("Mine", "2 onions")
             other.repo.putInFreezer("Mine", 2, today, mine)
-            theirs.log(LogRequest("theirs-0001", MealSource.Other("Theirs"), at(), Exact.ONE, MealSnapshot.unknown(null)))
+            theirs.log(LogRequest("theirs-0001", MealSource.Other("Theirs"), at(), Exact.ONE, theirs.preview(MealSource.Other("Theirs"))!!))
             val before = other.dump() + other.db.dao().allMealLog()
             for ((i, file) in bad.withIndex()) {
                 assertTrue("bad file $i passed", BackupValidator.validate(file).isNotEmpty())

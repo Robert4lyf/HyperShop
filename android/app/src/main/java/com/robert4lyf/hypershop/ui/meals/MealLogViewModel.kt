@@ -115,6 +115,9 @@ class MealLogViewModel(
         if (c.meals.edit(meal.id, meal.version, change) == null) messages.send(UiMessage(MealLogText.CHANGED))
     }
 
+    /** A meal's page was closed under it because the meal changed elsewhere: say so, once. */
+    fun changed() = viewModelScope.launch { messages.send(UiMessage(MealLogText.CHANGED)) }
+
     /** Off the log, with Undo. */
     fun delete(meal: LoggedMeal) =
         c.applicationScope.launch {

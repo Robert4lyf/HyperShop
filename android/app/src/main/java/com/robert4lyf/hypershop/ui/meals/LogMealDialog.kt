@@ -32,9 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimeInput
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -44,7 +42,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -111,9 +108,7 @@ internal fun LogMealDialog(
     actions: MealActions,
     onDismiss: () -> Unit,
 ) {
-    val opened = remember { actions.now() }
-    var day by rememberSaveable { mutableLongStateOf(opened.day) }
-    var minute by rememberSaveable { mutableIntStateOf(opened.minute) }
+    val eatenAt = rememberWhen(actions.now())
     val portions = rememberPortions(Exact.ONE)
     var asRecipeNow by rememberSaveable { mutableStateOf(false) }
     var takeOut by rememberSaveable { mutableStateOf(false) }
@@ -134,7 +129,14 @@ internal fun LogMealDialog(
     val frozen = preview?.frozen
     // Whole portions that are there to take: the only amount the tick can be about.
     val toTake = eaten?.takeIf { it.den == BigInteger.ONE }?.num?.toInt()?.takeIf { frozen != null && it <= frozen.portions }
-    val today = actions.today
+    val now = actions.now()
+    val today = now.date
+    val zone = actions.zone()
+    // The time that will be logged, which is the time shown: nothing is eaten at a time still to come.
+    val at = eatenAt.at(zone)
+    val toCome = at.instant > now.instant
+    // The very thing shown, which "Log" is then of: its name, its recipe, its figures, and for the freezer its line.
+    val shown = if (other) snapshot?.let { MealPreview(MealKind.OTHER, name, it) } else preview
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag("log-meal-form"),
@@ -154,11 +156,19 @@ internal fun LogMealDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                WhenRow(day, minute, today, onDay = { day = it }, onMinute = { minute = it })
+                WhenRow(at, zone, today, toCome, onDay = eatenAt::onDay, onMinute = eatenAt::onMinute)
                 PortionsRow(portions)
                 if (other) TypedFields(typed)
                 if (preview?.recipeNow != null) {
                     CheckRow("Use the recipe as saved today", asRecipeNow, "log-recipe-now") { asRecipeNow = it }
+                    if (asRecipeNow) {
+                        Text(
+                            MealLogText.RECIPE_NOT_BATCH,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("log-recipe-now-note"),
+                        )
+                    }
                 }
                 if (frozen != null && toTake != null) {
                     CheckRow("Take $toTake out of the freezer", takeOut, "log-take-out") { takeOut = it }
@@ -169,17 +179,16 @@ internal fun LogMealDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val at = EatenAt.of(LocalDate.ofEpochDay(day), LocalTime.ofSecondOfDay(minute * 60L), actions.zone())
                     val what =
                         when (target) {
                             is LogTarget.Recipe -> MealSource.Recipe(target.libraryKey)
                             is LogTarget.Frozen -> MealSource.Frozen(target.freezerId, asRecipeNow, if (takeOut) toTake ?: 0 else 0)
                             LogTarget.Other -> MealSource.Other(name, typed.read().orEmpty())
                         }
-                    actions.log(LogRequest(id, what, at, eaten!!, snapshot!!))
+                    actions.log(LogRequest(id, what, at, eaten!!, shown!!))
                     onDismiss()
                 },
-                enabled = eaten != null && snapshot != null && name.isNotEmpty(),
+                enabled = eaten != null && shown != null && name.isNotEmpty() && !toCome,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("log-confirm"),
             ) { Text("Log") }
         },
@@ -199,14 +208,20 @@ internal fun LogMealDialog(
 @Composable
 internal fun EditMealDialog(
     meal: LoggedMeal,
-    today: LocalDate,
-    zone: ZoneId,
+    actions: MealActions,
     onSave: (MealEdit) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var day by rememberSaveable { mutableLongStateOf(meal.at.day) }
-    var minute by rememberSaveable { mutableIntStateOf(meal.at.minute) }
+    // Its own time until another is chosen: the second 01:30 of the night the clocks go back stays the second.
+    val eatenAt = rememberWhen(meal.at)
+    val now = actions.now()
+    val today = now.date
+    // The zone it was eaten in, while this phone still knows it.
+    val zone = runCatching { ZoneId.of(meal.at.zone) }.getOrDefault(actions.zone())
+    val at = eatenAt.at(zone)
+    // Its own time stands; a time it is moved to must have come.
+    val toCome = at != meal.at && at.instant > now.instant
     val portions = rememberPortions(meal.portions)
     val other = meal.kind == MealKind.OTHER
     val typed =
@@ -231,7 +246,7 @@ internal fun EditMealDialog(
                 MealLogText.from(meal)?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                WhenRow(day, minute, today, onDay = { day = it }, onMinute = { minute = it })
+                WhenRow(at, zone, today, toCome, onDay = eatenAt::onDay, onMinute = eatenAt::onMinute)
                 PortionsRow(portions)
                 if (other) TypedFields(typed)
                 if (eaten != null && snapshot != null) WillLog(snapshot, eaten)
@@ -244,17 +259,8 @@ internal fun EditMealDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = {
-                    // The zone it was eaten in, while this phone still knows it.
-                    val eatenIn = runCatching { ZoneId.of(meal.at.zone) }.getOrDefault(zone)
-                    val at = EatenAt.of(LocalDate.ofEpochDay(day), LocalTime.ofSecondOfDay(minute * 60L), eatenIn)
-                    // Untouched, it is the moment it was: the second 01:30 of the night the clocks go back stays the second.
-                    val same = day == meal.at.day && minute == meal.at.minute
-                    onSave(
-                        MealEdit(if (same) meal.at else at, eaten!!, if (other) MealSource.Other(name, typed.read().orEmpty()) else null),
-                    )
-                },
-                enabled = eaten != null && snapshot != null && name.isNotEmpty(),
+                onClick = { onSave(MealEdit(at, eaten!!, if (other) MealSource.Other(name, typed.read().orEmpty()) else null)) },
+                enabled = eaten != null && snapshot != null && name.isNotEmpty() && !toCome,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("meal-save"),
             ) { Text("Save") }
         },
@@ -308,46 +314,118 @@ private fun CheckRow(
     }
 }
 
-/** When it was eaten: the day and the time, each a chip that opens its picker. */
+/**
+ * When it was eaten, as a review holds it: the moment it opened on ([first]: now, or a logged meal's own time) until
+ * another day or time is chosen. While the day and minute are [first]'s, the time is [first] itself, offset and all.
+ */
+@Stable
+internal class WhenState(
+    val first: EatenAt,
+    day: Long,
+    minute: Int,
+) {
+    var day by mutableLongStateOf(day)
+        private set
+    var minute by mutableIntStateOf(minute)
+        private set
+
+    fun onDay(d: Long) {
+        day = d
+    }
+
+    fun onMinute(m: Int) {
+        minute = m
+    }
+
+    /**
+     * The time that is shown and will be logged. Unchanged, the moment it was. Chosen, that wall time in [zone] as the
+     * clocks really showed it: one they skipped is the time they showed instead, one they showed twice is the first.
+     */
+    fun at(zone: ZoneId): EatenAt =
+        if (day == first.day && minute == first.minute) {
+            first
+        } else {
+            EatenAt.of(LocalDate.ofEpochDay(day), LocalTime.ofSecondOfDay(minute * 60L), zone)
+        }
+
+    companion object {
+        val Saver =
+            listSaver<WhenState, String>(
+                save = {
+                    listOf(
+                        "${it.first.day}",
+                        "${it.first.minute}",
+                        "${it.first.offsetSeconds}",
+                        it.first.zone,
+                        "${it.day}",
+                        "${it.minute}",
+                    )
+                },
+                restore = { WhenState(EatenAt(it[0].toLong(), it[1].toInt(), it[2].toInt(), it[3]), it[4].toLong(), it[5].toInt()) },
+            )
+    }
+}
+
+@Composable
+internal fun rememberWhen(first: EatenAt): WhenState =
+    rememberSaveable(saver = WhenState.Saver) { WhenState(first, first.day, first.minute) }
+
+/**
+ * When it was eaten: the day and the time that will be logged, each a chip that opens its picker. [toCome]: that time
+ * has not happened yet, said under them; the buttons that would log it are off.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WhenRow(
-    day: Long,
-    minute: Int,
+    at: EatenAt,
+    zone: ZoneId,
     today: LocalDate,
+    toCome: Boolean,
     onDay: (Long) -> Unit,
     onMinute: (Int) -> Unit,
 ) {
     var pickingDay by rememberSaveable { mutableStateOf(false) }
     var pickingTime by rememberSaveable { mutableStateOf(false) }
-    val date = LocalDate.ofEpochDay(day)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val said = MealLogText.day(date, today)
-        AssistChip(
-            onClick = { pickingDay = true },
-            label = { Text(said) },
-            leadingIcon = { Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Eaten $said. Change the day" }.testTag("log-day"),
-        )
-        val at = MealLogText.time(minute)
-        AssistChip(
-            onClick = { pickingTime = true },
-            label = { Text(at) },
-            leadingIcon = { Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            modifier =
-                Modifier.heightIn(
-                    min = 48.dp,
-                ).semantics { contentDescription = "Eaten at $at. Change the time" }.testTag("log-time"),
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val said = MealLogText.day(at.date, today)
+            AssistChip(
+                onClick = { pickingDay = true },
+                label = { Text(said) },
+                leadingIcon = { Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier =
+                    Modifier.heightIn(
+                        min = 48.dp,
+                    ).semantics { contentDescription = "Eaten $said. Change the day" }.testTag("log-day"),
+            )
+            val time = MealLogText.time(at, zone)
+            AssistChip(
+                onClick = { pickingTime = true },
+                label = { Text(time) },
+                leadingIcon = { Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier =
+                    Modifier.heightIn(
+                        min = 48.dp,
+                    ).semantics { contentDescription = "Eaten at $time. Change the time" }.testTag("log-time"),
+            )
+        }
+        if (toCome) {
+            Text(
+                MealLogText.TO_COME,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("log-to-come"),
+            )
+        }
     }
     if (pickingDay) {
-        DayPicker(date, today, onDismiss = { pickingDay = false }) {
+        DayPicker(at.date, today, onDismiss = { pickingDay = false }) {
             onDay(it.toEpochDay())
             pickingDay = false
         }
     }
     if (pickingTime) {
-        TimePicker(minute, onDismiss = { pickingTime = false }) {
+        TimePicker(at.minute, onDismiss = { pickingTime = false }) {
             onMinute(it)
             pickingTime = false
         }
@@ -388,29 +466,54 @@ internal fun DayPicker(
     }
 }
 
-/** The time it was eaten, typed: two small fields, which fit where a clock face would not. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The time it was eaten, typed: an hour and a minute, which fit where a clock face would not. */
 @Composable
 private fun TimePicker(
     minute: Int,
     onDismiss: () -> Unit,
     onPick: (Int) -> Unit,
 ) {
-    val state = rememberTimePickerState(initialHour = minute / 60, initialMinute = minute % 60, is24Hour = true)
+    var hour by rememberSaveable { mutableStateOf("%02d".format(minute / 60)) }
+    var min by rememberSaveable { mutableStateOf("%02d".format(minute % 60)) }
+    val h = hour.toIntOrNull()?.takeIf { hour.length <= 2 && it in 0..23 }
+    val m = min.toIntOrNull()?.takeIf { min.length <= 2 && it in 0..59 }
+    val digits: (String) -> String = { text -> text.filter(Char::isDigit).take(2) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("log-time-form"),
+        // As the freezer's form: with a text field, a platform-width dialog never goes idle in tests of this screen size.
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag("log-time-form"),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         title = { Text("Eaten at") },
-        text = { TimeInput(state) },
-        confirmButton = {
-            TextButton(
-                onClick = { onPick(state.hour * 60 + state.minute) },
-                modifier = Modifier.heightIn(min = 48.dp).testTag("log-time-ok"),
-            ) {
-                Text("OK")
+        text = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = hour,
+                    onValueChange = { hour = digits(it) },
+                    label = { Text("Hour") },
+                    isError = h == null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                    modifier = Modifier.weight(1f).testTag("log-hour"),
+                )
+                OutlinedTextField(
+                    value = min,
+                    onValueChange = { min = digits(it) },
+                    label = { Text("Minute") },
+                    isError = m == null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    modifier = Modifier.weight(1f).testTag("log-minute"),
+                )
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = {
+            TextButton(
+                onClick = { onPick(h!! * 60 + m!!) },
+                enabled = h != null && m != null,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("log-time-ok"),
+            ) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") } },
     )
 }
 

@@ -35,6 +35,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -68,6 +70,8 @@ data class MealLogActions(
     val onDay: (LocalDate) -> Unit = {},
     val onEdit: (LoggedMeal, MealEdit) -> Unit = { _, _ -> },
     val onDelete: (LoggedMeal) -> Unit = {},
+    /** A meal's open page was closed under it because the meal was changed somewhere else. */
+    val onChanged: () -> Unit = {},
 )
 
 /** The meal log, from the knife and fork on the Recipes tab. */
@@ -82,7 +86,13 @@ fun MealLogRoute(
     LaunchedEffect(vm) { onMain { vm.events.collect { show(container, snackbar, it) } } }
     MealLogScreen(
         ui,
-        actions = MealLogActions(onDay = vm::show, onEdit = { meal, change -> vm.edit(meal, change) }, onDelete = { vm.delete(it) }),
+        actions =
+            MealLogActions(
+                onDay = vm::show,
+                onEdit = { meal, change -> vm.edit(meal, change) },
+                onDelete = { vm.delete(it) },
+                onChanged = { vm.changed() },
+            ),
         meals = vm.logging.actions,
         onBack = onBack,
     )
@@ -99,8 +109,10 @@ fun MealLogScreen(
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
     var pickingDay by rememberSaveable { mutableStateOf(false) }
-    // By id, so it survives a rotation; gone from the day (deleted, moved to another), its page closes.
+    // The meal whose page is open, by id and by the version the page opened on, so it survives a rotation. The page
+    // is of that version and no other: changed anywhere else, it closes and says so, and is never saved over the change.
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingVersion by rememberSaveable { mutableIntStateOf(0) }
     val logging = rememberLogMeal()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
@@ -114,7 +126,12 @@ fun MealLogScreen(
                 if (ui.loaded) {
                     item(key = "day") { DayBar(ui.day, ui.today, onDay = actions.onDay, onPick = { pickingDay = true }) }
                     item(key = "logged") { Logged(ui) }
-                    items(ui.meals, key = { it.id }) { meal -> MealCard(meal, onOpen = { editing = meal.id }) }
+                    items(ui.meals, key = { it.id }) { meal ->
+                        MealCard(meal, onOpen = {
+                            editingVersion = meal.version
+                            editing = meal.id
+                        })
+                    }
                 }
             }
             FloatingActionButton(
@@ -141,21 +158,32 @@ fun MealLogScreen(
         }
     }
     LogMealHost(logging, meals)
-    ui.meals.firstOrNull { it.id == editing }?.let { meal ->
-        EditMealDialog(
-            meal,
-            ui.today,
-            meals.zone(),
-            onSave = {
-                editing = null
-                actions.onEdit(meal, it)
-            },
-            onDelete = {
-                editing = null
-                actions.onDelete(meal)
-            },
-            onDismiss = { editing = null },
-        )
+    val opened = ui.meals.firstOrNull { it.id == editing }
+    if (editing != null && ui.loaded && opened?.version != editingVersion) {
+        // Not the meal this page opened on any more: deleted, moved to another day, or changed on another screen.
+        val changed = opened != null
+        LaunchedEffect(editing, editingVersion) {
+            editing = null
+            if (changed) actions.onChanged()
+        }
+    }
+    opened?.takeIf { it.version == editingVersion }?.let { meal ->
+        // What the page's buttons act on is the meal its fields were filled from.
+        key(meal.id, meal.version) {
+            EditMealDialog(
+                meal,
+                meals,
+                onSave = {
+                    editing = null
+                    actions.onEdit(meal, it)
+                },
+                onDelete = {
+                    editing = null
+                    actions.onDelete(meal)
+                },
+                onDismiss = { editing = null },
+            )
+        }
     }
 }
 

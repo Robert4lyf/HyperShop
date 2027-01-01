@@ -11,6 +11,7 @@ import com.robert4lyf.hypershop.core.nutrition.NoFigures
 import com.robert4lyf.hypershop.core.nutrition.Nutrient
 import com.robert4lyf.hypershop.core.nutrition.PortionCount
 import com.robert4lyf.hypershop.data.LoggedMeal
+import com.robert4lyf.hypershop.data.UndoResult
 import com.robert4lyf.hypershop.ui.recipes.NutritionText
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -21,6 +22,15 @@ internal object MealLogText {
     const val LOG_MEAL = "Log meal"
     const val NOT_KNOWN = "Nutrition not known"
     const val CHANGED = "That has changed since. Look again."
+
+    /** Under a day and time that have not happened: nothing is eaten at a time still to come. */
+    const val TO_COME = "That time hasn't come yet."
+
+    /** On a logged frozen portion whose figures are the recipe's of the day it was logged: never read as the batch's. */
+    const val FROZEN_BY_RECIPE = "From the freezer · by the recipe as it was when logged, not the batch's own figures"
+
+    /** Under the tick that values an old freezer batch by today's recipe: what the figures then are, and are not. */
+    const val RECIPE_NOT_BATCH = "An estimate from the recipe as it is today. Not what this batch held."
 
     /** One line under the day's figures, only when one of them is short: what "partial" and "not known" mean here. */
     const val SHORT = "Partial or not known: a logged meal has no figure for it, or an unfinished one."
@@ -85,7 +95,7 @@ internal object MealLogText {
     fun from(meal: LoggedMeal): String? =
         when {
             meal.kind != MealKind.FROZEN -> null
-            meal.snapshot.source == FigureSource.RECIPE -> "From the freezer, by the recipe as it was when logged"
+            meal.snapshot.source == FigureSource.RECIPE -> FROZEN_BY_RECIPE
             else -> "From the freezer"
         }
 
@@ -118,6 +128,35 @@ internal object MealLogText {
         }
 
     fun meals(n: Int) = if (n == 1) "1 meal" else "$n meals"
+
+    /** Why an Undo of a logged meal did nothing, where there is something to say. Undone, or undone already: nothing. */
+    fun notUndone(result: UndoResult): String? =
+        when (result) {
+            UndoResult.UNDONE, UndoResult.ALREADY -> null
+            UndoResult.CHANGED -> "Not undone: the meal was changed since"
+            UndoResult.FREEZER_CHANGED -> "Not undone: that freezer line has changed"
+            UndoResult.NO_ROOM -> "Not undone: no room on that freezer line"
+            UndoResult.RESTORED -> "Not undone: a backup was restored since"
+        }
+
+    /**
+     * "13:05"; and on the night the clocks go back, where that wall time came twice, which of the two: "01:30 (UTC+1)",
+     * "01:30 (UTC)".
+     */
+    fun time(
+        at: EatenAt,
+        zone: java.time.ZoneId,
+    ): String {
+        val twice = zone.rules.getValidOffsets(java.time.LocalDateTime.of(at.date, at.time)).size > 1
+        return if (twice) "${time(at)} (${offset(at.offsetSeconds)})" else time(at)
+    }
+
+    private fun offset(seconds: Int): String {
+        if (seconds == 0) return "UTC"
+        val sign = if (seconds < 0) "−" else "+"
+        val minutes = kotlin.math.abs(seconds) / 60
+        return "UTC$sign${minutes / 60}" + if (minutes % 60 != 0) ":%02d".format(minutes % 60) else ""
+    }
 
     fun time(at: EatenAt): String = String.format(Locale.UK, "%02d:%02d", at.minute / 60, at.minute % 60)
 

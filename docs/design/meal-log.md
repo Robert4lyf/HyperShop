@@ -22,7 +22,8 @@ Android only. Nothing of the watch, the protocol, Health Connect, BangGym or any
 
 1. "Log meal" on a recipe's page, at the end of the cooking view, on a freezer line, or "+" on the Meal log
    (this week's meals, the freezer, saved recipes by name, or "Something else").
-2. The review: when (today and now, each changeable; not a day to come), how many portions (½, 1, 1½, 2, or "Other":
+2. The review: when (today and now, each changeable; never a time still to come, to the minute: "That time hasn't
+   come yet." and no "Log"), how many portions (½, 1, 1½, 2, or "Other":
    "1.25", "3/4", "1 1/2"; more than none, at most 20), and what will be logged, in the card's own words ("About 476
    kcal · 37 g protein", "Partial estimate: …", "Nutrition not known: portions not set").
 3. "Log". One meal is written. A message with Undo.
@@ -36,8 +37,10 @@ and figures) or to delete it, with Undo.
 known; a typed 0 is nought.
 
 **From the freezer**: the review says which batch ("Frozen 4 Dec") and has one tick, off each time: "Take 1 out of the
-freezer". Unticked, the freezer is not touched. Ticked, the meal and the portion leaving are one transaction, and Undo
-puts both back.
+freezer", offered only for whole portions that are there. Unticked, the freezer is not touched. Ticked, the meal and
+the portions leaving are one transaction, and exactly as many leave as were eaten. Undo puts both back, or neither:
+if the meal was changed since, the line is another line now, it has no room, or a backup was restored in between,
+nothing is undone and it says which ("Not undone: no room on that freezer line").
 
 ## What is kept
 
@@ -75,12 +78,18 @@ these rules.
    recipe stood that day (`FreezerEntry.batch`); more of the same recipe with other figures is another line. What was
    frozen before v23 has none: it is logged as not known, or, only if you tick "Use the recipe as saved today", with
    today's figures, recorded as `RECIPE`, never as the batch's.
-8. **A meal is of what its review showed.** `log` works the snapshot out again in its transaction; if that is not what
-   the review showed, or the freezer line has gone or has too few portions, nothing is written: "That has changed
-   since. Look again." An edit or a delete is of the `version` the screen showed.
+8. **A meal is of the very thing its review showed.** `log` reads it again in its transaction and compares all of it
+   (`MealPreview.isWhatWasShown`): the kind of meal, its name, its recipe, its figures, and for a freezer line the
+   line itself (id, recipe, name, day and its batch record, which has the moment it was taken) and, when portions
+   leave it, how many were on it. Anything else, and nothing is written: "That has changed since. Look again." An
+   edit or a delete is of the `version` the screen showed, and a meal's open page is of the version it opened on:
+   changed anywhere else, it closes and says so.
+   **Everything is checked before anything is written.** In `log` and in `undo` the last check comes before the first
+   write, so a refusal changes nothing, the freezer included.
 9. **The day is the local day it was eaten on.** Kept as the wall clock's day and minute, the zone and its offset then.
-   A phone in another zone later moves no meal. A time the clocks skipped is the time they showed instead; one they
-   showed twice is the first. Midnight starts the next day.
+   A phone in another zone later moves no meal. A time the clocks skipped is the time they showed instead, and the
+   review shows that time, not the one typed; one they showed twice is the first when chosen, is the moment it is when
+   it is now, and says which ("01:30 (UTC)"). A time not changed is kept as it was. Midnight starts the next day.
 10. **A day's figures are of what was logged.** "Logged", never "total". A nutrient with a meal missing from it or
     short in it says "partial"; with no figure at all, "not known". A day with no meals says "Nothing logged", never 0.
 
@@ -113,3 +122,5 @@ would be left out of a record, not written as 0. No permission, dependency or co
 - A day is midnight to midnight. A meal at 00:30 is the new day's.
 - One day at a time: no week view, no averages, no targets.
 - What was already in the freezer has no batch figures until it is eaten and replaced.
+- On the night the clocks go back, the second of the two 01:30s can be logged as it happens, not chosen afterwards.
+- A review of a recipe renamed meanwhile is refused and has to be opened again. It is strict on purpose.

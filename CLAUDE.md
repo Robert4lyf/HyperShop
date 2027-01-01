@@ -128,6 +128,9 @@ and retry; `verify.sh` already does.
   review's own button with an id the screen made once (the same id again writes nothing). Buying, planning, "ready to
   cook", "Mark as cooked", freezing and taking a portion out of the freezer never log one, and logging one never touches
   the list, the plan, a rev or the freezer, unless the review's "Take N out of the freezer" was ticked (one transaction).
+  In `log` and `undo` every check comes before the first write, so a refusal changes nothing; a meal is of the very thing
+  its review showed (`MealPreview.isWhatWasShown`: name, recipe, figures, freezer line and batch), eaten at a time that
+  has come; portions leave the freezer only as the whole portions eaten; an Undo is whole or does nothing and says why.
 - **A logged meal's figures are a snapshot, never worked out again.** `MealSnapshot` is one portion as it stood when
   logged (or, for a freezer batch, when frozen: `FreezerEntry.batch`); what was eaten is that times the portions,
   exactly. An edit changes portions and time only (and what was typed, for something typed). Nothing known is never 0:

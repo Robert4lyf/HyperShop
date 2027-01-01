@@ -1,5 +1,7 @@
 package com.robert4lyf.hypershop.ui.meals
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -40,6 +42,7 @@ import com.robert4lyf.hypershop.data.LoggedMeal
 import com.robert4lyf.hypershop.data.MealEdit
 import com.robert4lyf.hypershop.data.MealPreview
 import com.robert4lyf.hypershop.data.MealSource
+import com.robert4lyf.hypershop.data.UndoResult
 import com.robert4lyf.hypershop.testutil.Shots
 import com.robert4lyf.hypershop.ui.theme.HyperShopTheme
 import org.junit.Assert.assertEquals
@@ -186,13 +189,17 @@ class MealLogScreenTest {
             is MealSource.Other -> null
         }
 
-    private val meals = MealActions(preview = ::preview, log = { requests += it }, now = { at(13, 5) }, zone = { LONDON })
+    /** The clock on the wall of the faked app; a test about another night moves it. */
+    private var now = at(13, 5)
+
+    private val meals = MealActions(preview = ::preview, log = { requests += it }, now = { now }, zone = { LONDON })
 
     private val actions =
         MealLogActions(
             onDay = { events += "day $it" },
             onEdit = { meal, change -> edits += meal to change },
             onDelete = { events += "delete ${it.id}" },
+            onChanged = { events += "changed" },
         )
 
     private fun show(
@@ -355,7 +362,8 @@ class MealLogScreenTest {
         assertEquals(MealSource.Recipe("k1"), request.source)
         assertEquals(Exact.of(2), request.portions)
         assertEquals(at(13, 5), request.at)
-        assertEquals(CHILLI_PORTION, request.shown)
+        assertEquals(CHILLI_PORTION, request.shown.snapshot)
+        assertEquals("Weeknight chilli", request.shown.name)
         assertTrue(com.robert4lyf.hypershop.data.MealLog.ID.matches(request.id))
     }
 
@@ -381,7 +389,7 @@ class MealLogScreenTest {
         review(LogTarget.Recipe("k4"))
         figures().assertTextEquals("1 portion · Nutrition not known: the recipe's portions aren't set")
         compose.onNodeWithTag("log-confirm").assertIsEnabled().performClick()
-        assertEquals(FigureSource.NONE, requests.single().shown.source)
+        assertEquals(FigureSource.NONE, requests.single().shown.snapshot.source)
     }
 
     @Test
@@ -424,10 +432,12 @@ class MealLogScreenTest {
         figures().assertTextEquals("1 portion · Nutrition not known: frozen before figures were kept")
         compose.onNodeWithTag("log-recipe-now").assertIsOff().performClick()
         figures().assertTextEquals("1 portion · About 300 kcal · 17 g protein")
+        // Said for what it is: today's recipe, not what that batch held.
+        compose.onNodeWithTag("log-recipe-now-note").assertTextEquals(MealLogText.RECIPE_NOT_BATCH)
         compose.onNodeWithTag("log-confirm").performClick()
         val request = requests.single()
         assertEquals(MealSource.Frozen(8, asRecipeNow = true, takeOut = 0), request.source)
-        assertEquals(FigureSource.RECIPE, request.shown.source)
+        assertEquals(FigureSource.RECIPE, request.shown.snapshot.source)
     }
 
     @Test
@@ -453,8 +463,10 @@ class MealLogScreenTest {
         assertEquals(Exact.of(250), source.typed[Nutrient.ENERGY])
         assertEquals(Exact.ZERO, source.typed[Nutrient.PROTEIN])
         assertNull(source.typed[Nutrient.FAT])
-        assertNull(request.shown[Nutrient.FAT].amount)
-        assertEquals("0", request.shown[Nutrient.PROTEIN].amount)
+        assertNull(request.shown.snapshot[Nutrient.FAT].amount)
+        assertEquals("0", request.shown.snapshot[Nutrient.PROTEIN].amount)
+        assertEquals(MealKind.OTHER, request.shown.kind)
+        assertEquals("Flapjack", request.shown.name)
     }
 
     @Test
@@ -466,10 +478,169 @@ class MealLogScreenTest {
         compose.onNodeWithText("OK").performClick()
         compose.onNodeWithTag("log-day").assertTextContains("Yesterday")
         compose.onNodeWithTag("log-time").performClick()
-        compose.onNodeWithTag("log-time-form").assertExists()
-        compose.onNodeWithTag("log-time-ok").performClick()
+        compose.onNodeWithTag("log-hour").performTextReplacement("8")
+        compose.onNodeWithTag("log-minute").performTextReplacement("15")
+        compose.onNodeWithTag("log-time-ok").assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithTag("log-time").assertTextContains("08:15")
         compose.onNodeWithTag("log-confirm").performClick()
-        assertEquals(at(13, 5, TODAY.minusDays(1)), requests.single().at)
+        assertEquals(at(8, 15, TODAY.minusDays(1)), requests.single().at)
+    }
+
+    private fun setTime(
+        hour: String,
+        minute: String,
+    ) {
+        compose.onNodeWithTag("log-time").performClick()
+        compose.onNodeWithTag("log-hour").performTextReplacement(hour)
+        compose.onNodeWithTag("log-minute").performTextReplacement(minute)
+        compose.onNodeWithTag("log-time-ok").performClick()
+    }
+
+    // Review of 36fde40, (4): the day picker stopped at today, and any time of today could be logged.
+    @Test
+    fun aTimeStillToComeIsSaidAndCannotBeLogged() {
+        review(LogTarget.Recipe("k1"))
+        compose.onNodeWithTag("log-to-come").assertDoesNotExist()
+        // A minute from now has not happened.
+        setTime("13", "06")
+        compose.onNodeWithTag("log-to-come").assertTextEquals(MealLogText.TO_COME)
+        compose.onNodeWithTag("log-confirm").assertIsNotEnabled()
+        setTime("23", "59")
+        compose.onNodeWithTag("log-confirm").assertIsNotEnabled()
+        // What is not a time at all is not taken.
+        compose.onNodeWithTag("log-time").performClick()
+        for ((h, m) in listOf("24" to "00", "" to "10", "12" to "60", "12" to "")) {
+            compose.onNodeWithTag("log-hour").performTextReplacement(h)
+            compose.onNodeWithTag("log-minute").performTextReplacement(m)
+            compose.onNodeWithTag("log-time-ok").assertIsNotEnabled()
+        }
+        compose.onNodeWithTag("log-hour").performTextReplacement("13")
+        compose.onNodeWithTag("log-minute").performTextReplacement("05")
+        compose.onNodeWithTag("log-time-ok").performClick()
+        // This minute has come; and 23:59 yesterday came long ago.
+        compose.onNodeWithTag("log-to-come").assertDoesNotExist()
+        compose.onNodeWithTag("log-confirm").assertIsEnabled()
+        setTime("23", "59")
+        compose.onNodeWithTag("log-day").performClick()
+        compose.onNodeWithText("Wednesday, January 13, 2027", substring = true).performClick()
+        compose.onNodeWithText("OK").performClick()
+        compose.onNodeWithTag("log-to-come").assertDoesNotExist()
+        compose.onNodeWithTag("log-confirm").assertIsEnabled().performClick()
+        assertEquals(at(23, 59, TODAY.minusDays(1)), requests.single().at)
+    }
+
+    @Test
+    fun onTheNightTheClocksGoForwardTheTimeShownIsTheTimeLogged() {
+        // 28 March 2027: 01:00 became 02:00. Looked back on at noon.
+        now = at(12, 0, LocalDate.of(2027, 3, 28))
+        review(LogTarget.Recipe("k1"))
+        setTime("01", "30")
+        // No clock showed 01:30 that night; the review shows the 02:30 that will be logged, not the 01:30 typed.
+        compose.onNodeWithTag("log-time").assertTextContains("02:30")
+        compose.onNodeWithTag("log-confirm").performClick()
+        val at = requests.single().at
+        assertEquals(LocalTime.of(2, 30), at.time)
+        assertEquals(3600, at.offsetSeconds)
+        assertEquals(LocalDate.of(2027, 3, 28), at.date)
+    }
+
+    @Test
+    fun onTheNightTheClocksGoBackNowIsTheSecondOfTwoAndATimeChosenIsTheFirst() {
+        // 31 October 2027: 01:30 comes twice. It is the second of them now.
+        val second = java.time.ZonedDateTime.of(2027, 10, 31, 1, 30, 0, 0, LONDON).withLaterOffsetAtOverlap()
+        now = EatenAt.at(second.toInstant().toEpochMilli(), LONDON)
+        assertEquals(0, now.offsetSeconds)
+        review(LogTarget.Recipe("k1"))
+        // Said which of the two, and logged as the moment it is, not an hour before it.
+        compose.onNodeWithTag("log-time").assertTextContains("01:30 (UTC)")
+        compose.onNodeWithTag("log-confirm").performClick()
+        assertEquals(now, requests.single().at)
+        assertEquals(second.toInstant(), requests.single().at.instant)
+    }
+
+    @Test
+    fun aTimeChosenInTheHourThatCameTwiceIsTheFirstAndSaysSo() {
+        val second = java.time.ZonedDateTime.of(2027, 10, 31, 1, 30, 0, 0, LONDON).withLaterOffsetAtOverlap()
+        now = EatenAt.at(second.toInstant().toEpochMilli(), LONDON)
+        review(LogTarget.Recipe("k1"))
+        setTime("01", "10")
+        compose.onNodeWithTag("log-time").assertTextContains("01:10 (UTC+1)")
+        compose.onNodeWithTag("log-to-come").assertDoesNotExist()
+        compose.onNodeWithTag("log-confirm").performClick()
+        assertEquals(3600, requests.single().at.offsetSeconds)
+        assertEquals(LocalTime.of(1, 10), requests.single().at.time)
+    }
+
+    // Review of 36fde40, (3): the open page followed the live meal while its fields stayed as they were first filled.
+    @Test
+    fun aPageOpenOnAMealThatChangesElsewhereClosesAndIsNeverSavedOverTheChange() {
+        var shown by androidx.compose.runtime.mutableStateOf(ui(CHILLI, FLAPJACK))
+        compose.setContent { HyperShopTheme(dynamicColor = false) { MealLogScreen(shown, actions, meals) } }
+        compose.onNodeWithTag("meal-${CHILLI.id}").performClick()
+        compose.onNodeWithTag("eaten-2").performClick()
+        figures().assertTextEquals("2 portions · About 952 kcal · 74 g protein")
+        // Changed on another screen while this page was open: half a portion, and so another version.
+        val elsewhere = CHILLI.copy(portions = Exact.of(1, 2), version = 2)
+        shown = ui(elsewhere, FLAPJACK)
+        compose.waitForIdle()
+        // The page is of the meal it opened on, which is no longer the meal: it closes, says so, and saves nothing.
+        compose.onNodeWithTag("edit-meal-form").assertDoesNotExist()
+        assertEquals(listOf("changed"), events)
+        assertEquals(emptyList<Pair<LoggedMeal, MealEdit>>(), edits)
+        // Opened again it is the meal as it is now, and a change is of that.
+        compose.onNodeWithTag("meal-${CHILLI.id}").performClick()
+        figures().assertTextEquals("½ portion · About 238 kcal · 19 g protein")
+        compose.onNodeWithTag("eaten-1").performClick()
+        compose.onNodeWithTag("meal-save").performClick()
+        assertEquals(listOf(elsewhere to MealEdit(elsewhere.at, Exact.ONE, null)), edits)
+        // The same for a delete: it is never of a version the page did not show.
+        compose.onNodeWithTag("meal-${FLAPJACK.id}").performClick()
+        shown = ui(elsewhere, FLAPJACK.copy(name = "Oat bar", version = 2))
+        compose.waitForIdle()
+        compose.onNodeWithTag("meal-delete").assertDoesNotExist()
+        assertEquals(listOf("changed", "changed"), events)
+        // Deleted elsewhere, its page just goes: there is nothing left to look at again.
+        compose.onNodeWithTag("meal-${CHILLI.id}").performClick()
+        shown = ui(FLAPJACK.copy(name = "Oat bar", version = 2))
+        compose.waitForIdle()
+        compose.onNodeWithTag("edit-meal-form").assertDoesNotExist()
+        assertEquals(listOf("changed", "changed"), events)
+    }
+
+    @Test
+    fun aMealAtTheSecondOfTwoOneThirtiesKeepsItsMomentWhenOnlyItsPortionsChange() {
+        val day = LocalDate.of(2027, 10, 31)
+        val second = java.time.ZonedDateTime.of(2027, 10, 31, 1, 30, 0, 0, LONDON).withLaterOffsetAtOverlap()
+        now = at(9, 0, day)
+        val meal = CHILLI.copy(at = EatenAt.at(second.toInstant().toEpochMilli(), LONDON))
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) { MealLogScreen(ui(meal, day = day).copy(today = day), actions, meals) }
+        }
+        compose.onNodeWithTag("meal-${meal.id}").performClick()
+        compose.onNodeWithTag("log-time").assertTextContains("01:30 (UTC)")
+        compose.onNodeWithTag("eaten-2").performClick()
+        compose.onNodeWithTag("meal-save").performClick()
+        assertEquals(meal.at, edits.single().second.at)
+        assertEquals(0, edits.single().second.at.offsetSeconds)
+        // Moved to a time to come, it is not saved; its own time, though past or not, always stands.
+        compose.onNodeWithTag("meal-${meal.id}").performClick()
+        setTime("09", "01")
+        compose.onNodeWithTag("log-to-come").assertExists()
+        compose.onNodeWithTag("meal-save").assertIsNotEnabled()
+    }
+
+    @Test
+    fun anUndoThatDidNothingSaysWhyAndOneThatWorkedSaysNothing() {
+        val quiet = setOf(UndoResult.UNDONE, UndoResult.ALREADY)
+        for (r in quiet) assertNull(MealLogText.notUndone(r))
+        for (r in UndoResult.entries - quiet) {
+            assertTrue("$r", MealLogText.notUndone(r)!!.startsWith("Not undone: "))
+        }
+        // A frozen portion valued by the recipe of the day says so wherever it is shown.
+        val chosen = DAL.copy(snapshot = portion("300", "17", "6", "42", null))
+        assertEquals(MealLogText.FROZEN_BY_RECIPE, MealLogText.from(chosen))
+        assertTrue(MealLogText.FROZEN_BY_RECIPE.contains("not the batch's own figures"))
+        assertEquals("From the freezer", MealLogText.from(DAL))
     }
 
     @Test

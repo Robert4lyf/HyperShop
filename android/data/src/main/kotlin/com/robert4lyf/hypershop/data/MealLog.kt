@@ -62,7 +62,25 @@ data class MealPreview(
     val frozen: FrozenFood? = null,
     /** For a batch with no figures of its own whose recipe is still saved: what the recipe as saved today would give. */
     val recipeNow: MealSnapshot? = null,
-)
+    /**
+     * The freezer line's own batch record, as kept (the moment it was taken included). With the line's id, recipe,
+     * name and day it says which batch this is: another batch with the same figures is another batch.
+     */
+    val batch: String? = null,
+) {
+    /**
+     * This is the very thing [shown] was: the same kind of meal, under the same name, of the same recipe, with the
+     * same figures from the same place, and for a freezer line the same line and batch. [stock]: and with as many
+     * portions on the line, which matters only when some are to leave it.
+     */
+    fun isWhatWasShown(
+        shown: MealPreview,
+        stock: Boolean,
+    ): Boolean =
+        kind == shown.kind && name == shown.name && libraryKey == shown.libraryKey && snapshot.same(shown.snapshot) &&
+            batch == shown.batch && frozen?.copy(portions = 0) == shown.frozen?.copy(portions = 0) &&
+            (!stock || frozen?.portions == shown.frozen?.portions)
+}
 
 /**
  * A meal to log: [id] was made once by the screen that asks, and [shown] is what its review showed would be written.
@@ -73,15 +91,19 @@ data class LogRequest(
     val source: MealSource,
     val at: EatenAt,
     val portions: Exact,
-    val shown: MealSnapshot,
+    val shown: MealPreview,
 )
 
 sealed interface LogResult {
-    /** Written, once. [frozenWas]: the freezer line as it was, when portions left it with the meal. */
+    /**
+     * Written, once. [frozenWas]: the freezer line as it was, when [takenOut] portions left it with the meal.
+     * [epoch]: which list this was ([ListRepository.listEpoch]); a restore makes another, and an Undo is not of it.
+     */
     data class Logged(
         val meal: LoggedMeal,
         val frozenWas: FreezerEntryEntity? = null,
         val takenOut: Int = 0,
+        val epoch: Long = 0,
     ) : LogResult
 
     /** A meal with this id is there already (a second tap, a retry): nothing more was written. */
@@ -92,6 +114,27 @@ sealed interface LogResult {
 
     /** It says something impossible. Nothing was written. */
     data object Refused : LogResult
+}
+
+/** What became of an Undo of a logged meal. Anything but [UNDONE] changed nothing at all: not the meal, not the freezer. */
+enum class UndoResult {
+    /** The meal is off the log, and any portions that left the freezer with it are back on their line. */
+    UNDONE,
+
+    /** It was undone or deleted already: there is nothing to undo, and nothing to say. */
+    ALREADY,
+
+    /** The meal was changed after it was logged: it is not the meal this Undo was of. */
+    CHANGED,
+
+    /** The freezer line the portions left is another line now (another recipe's, or another batch's). */
+    FREEZER_CHANGED,
+
+    /** The line has no room for them: it was filled meanwhile. */
+    NO_ROOM,
+
+    /** A backup was restored since: the log and the freezer are the file's, not the ones this Undo knew. */
+    RESTORED,
 }
 
 /** A change to a logged meal: when, how many portions, and for something typed its name and figures. */
@@ -146,7 +189,7 @@ class MealLog(
                     val now = row.libraryKey?.takeIf { batch == null }?.let { repo.portionNow(it, FigureSource.RECIPE) }?.takeIf { it.any }
                     val none = MealSnapshot.unknown(if (row.libraryKey == null) NoFigures.NOT_A_RECIPE else NoFigures.OLD_BATCH)
                     val snapshot = batch ?: now?.takeIf { source.asRecipeNow } ?: none
-                    MealPreview(MealKind.FROZEN, named(food.name), snapshot, row.libraryKey, food, now)
+                    MealPreview(MealKind.FROZEN, named(food.name), snapshot, row.libraryKey, food, now, row.batch)
                 }
             is MealSource.Other ->
                 named(source.name).takeIf { it.isNotEmpty() && bounded(source.typed) }?.let {
@@ -155,28 +198,29 @@ class MealLog(
         }
 
     /**
-     * Logs a meal, once. Read, checked and written in one transaction: the id is not there yet, what would be written is
-     * what the review showed, and any portions the review said leave the freezer are there to leave it. Anything else
-     * and nothing is written, the freezer included.
+     * Logs a meal, once. Read, checked and written in one transaction, and everything is checked before anything is
+     * written: the id is not there yet; the time has come; what would be written is the very thing the review showed
+     * ([MealPreview.isWhatWasShown]: its name, recipe, figures, and for a freezer line the line and batch); portions
+     * leave the freezer only as the whole portions eaten, from the stock the review showed. Anything else and nothing
+     * is written, the freezer included. Past the last check there are two writes and no way to refuse between them.
      */
     suspend fun log(request: LogRequest): LogResult =
         db.withTransaction {
-            val possible = ID.matches(request.id) && eatable(request.at) && PortionCount.valid(request.portions)
+            val source = request.source
+            val takeOut = (source as? MealSource.Frozen)?.takeOut ?: 0
+            val possible =
+                ID.matches(request.id) && eatable(request.at) && PortionCount.valid(request.portions) &&
+                    takeable(takeOut, request.portions)
             if (!possible) return@withTransaction LogResult.Refused
             if (dao.mealLog(request.id) != null) return@withTransaction LogResult.Already
             if (dao.countMealLog() >= MAX_MEALS) return@withTransaction LogResult.Refused
-            val source = request.source
             val unnamed = source is MealSource.Other && (named(source.name).isEmpty() || !bounded(source.typed))
             if (unnamed) return@withTransaction LogResult.Refused
             val preview = previewNow(source) ?: return@withTransaction LogResult.Stale
-            if (!preview.snapshot.same(request.shown)) return@withTransaction LogResult.Stale
-            var frozenWas: FreezerEntryEntity? = null
-            val takeOut = (source as? MealSource.Frozen)?.takeOut ?: 0
-            if (source is MealSource.Frozen && takeOut != 0) {
-                val row = dao.freezer().first { it.id == source.freezerId }
-                if (takeOut !in 1..row.portions) return@withTransaction LogResult.Stale
-                frozenWas = repo.setPortions(row.id, row.portions - takeOut)
-            }
+            if (!preview.isWhatWasShown(request.shown, stock = takeOut > 0)) return@withTransaction LogResult.Stale
+            // The line the portions leave, read in this transaction: the one just compared with what was shown.
+            val line = if (takeOut > 0) dao.freezer().firstOrNull { it.id == preview.frozen?.id && takeOut <= it.portions } else null
+            if (takeOut > 0 && line == null) return@withTransaction LogResult.Stale
             val now = repo.clock()
             val row =
                 MealLogEntity(
@@ -195,23 +239,57 @@ class MealLog(
                     updatedAt = now,
                 )
             if (!sound(row)) return@withTransaction LogResult.Refused
+            // Nothing has been changed before this line, and nothing after it refuses: both writes, or (thrown) neither.
+            line?.let { repo.setPortions(it.id, it.portions - takeOut) }
             dao.insertMealLog(row)
-            LogResult.Logged(read(row)!!, frozenWas, takeOut)
+            LogResult.Logged(read(row)!!, line, takeOut, repo.listEpoch())
+        }
+
+    /** Portions leave the freezer with a meal only as the whole portions eaten: one eaten, one out; never half, never other. */
+    private fun takeable(
+        takeOut: Int,
+        eaten: Exact,
+    ): Boolean = takeOut == 0 || (takeOut > 0 && eaten == Exact.of(takeOut.toLong()))
+
+    /**
+     * Undo of [log], whole or not at all. The meal goes (its id stays used) and the portions that left the freezer
+     * with it go back onto the line they left: the same line and batch, found again, or made again as it was if that
+     * was the last of it. Everything is checked before anything is written. If the meal was changed since, the line
+     * is another line now, there is no room on it, or a backup was restored in between, nothing is changed and the
+     * answer says which. Asked twice, it is done once.
+     */
+    suspend fun undo(logged: LogResult.Logged): UndoResult =
+        db.withTransaction {
+            if (repo.listEpoch() != logged.epoch) return@withTransaction UndoResult.RESTORED
+            val row = dao.mealLog(logged.meal.id) ?: return@withTransaction UndoResult.ALREADY
+            if (row.deletedAt != null) return@withTransaction UndoResult.ALREADY
+            if (row.version != logged.meal.version) return@withTransaction UndoResult.CHANGED
+            val was = logged.frozenWas
+            var back: FreezerEntryEntity? = null
+            if (was != null && logged.takenOut > 0) {
+                // Whatever was put in or taken out meanwhile stays: only what left with the meal comes back.
+                val now = dao.freezer().firstOrNull { it.id == was.id }
+                if (now != null && !sameLine(now, was)) return@withTransaction UndoResult.FREEZER_CHANGED
+                val portions = (now?.portions ?: 0) + logged.takenOut
+                if (portions > ListRepository.MAX_PORTIONS) return@withTransaction UndoResult.NO_ROOM
+                back = (now ?: was).copy(portions = portions)
+            }
+            val at = later(row)
+            dao.updateMealLog(row.copy(deletedAt = at, updatedAt = at, version = row.version + 1))
+            back?.let { dao.putFreezerEntry(it) }
+            UndoResult.UNDONE
         }
 
     /**
-     * Undo of [log]: the meal goes (its id stays used), and portions that left the freezer with it go back: onto the
-     * line if it is still there, as the line again if that was the last of it. A meal changed since is left alone.
+     * The same freezer line, and not another that has its id: the same recipe and the same batch record (which has the
+     * moment it was taken). A line with no batch record is known by its name and day, which is all there is of it.
      */
-    suspend fun undo(logged: LogResult.Logged) =
-        db.withTransaction {
-            if (delete(logged.meal.id, logged.meal.version) == null) return@withTransaction
-            val was = logged.frozenWas ?: return@withTransaction
-            // Whatever was put in or taken out meanwhile stays: only what left with the meal comes back.
-            val now = dao.freezer().firstOrNull { it.id == was.id }
-            val back = (now?.portions ?: 0) + logged.takenOut
-            if (back <= ListRepository.MAX_PORTIONS) dao.putFreezerEntry((now ?: was).copy(portions = back))
-        }
+    private fun sameLine(
+        a: FreezerEntryEntity,
+        b: FreezerEntryEntity,
+    ): Boolean =
+        a.id == b.id && a.libraryKey == b.libraryKey && a.batch == b.batch &&
+            (a.batch != null || (a.name == b.name && a.frozenOn == b.frozenOn))
 
     /**
      * Changes when a meal was eaten, how many portions, and for something typed its name and figures. What a recipe's
@@ -225,7 +303,9 @@ class MealLog(
     ): LoggedMeal? =
         db.withTransaction {
             val row = dao.mealLog(id)?.takeIf { it.deletedAt == null && it.version == version } ?: return@withTransaction null
-            if (!eatable(change.at) || !PortionCount.valid(change.portions)) return@withTransaction null
+            // Its own time stands, whatever the clock says now; a time it is moved to must have come.
+            val kept = change.at == EatenAt(row.day, row.minute, row.offsetSeconds, row.zone)
+            if (!(kept || eatable(change.at)) || !PortionCount.valid(change.portions)) return@withTransaction null
             var next =
                 row.copy(
                     day = change.at.day,
@@ -240,8 +320,8 @@ class MealLog(
                 if (row.kind != MealKind.OTHER.name || name.isEmpty() || !bounded(other.typed)) return@withTransaction null
                 val typed = MealSnapshot.typed(other.typed, repo.clock())
                 // The figures as they were unless another number was typed: saving a page untouched changes nothing.
-                val kept = MealSnapshot.decode(row.snapshot)?.takeIf { it.same(typed) }
-                next = next.copy(name = name, snapshot = (kept ?: typed).encode())
+                val asItWas = MealSnapshot.decode(row.snapshot)?.takeIf { it.same(typed) }
+                next = next.copy(name = name, snapshot = (asItWas ?: typed).encode())
             }
             if (next == row) return@withTransaction read(row)
             next = next.copy(version = row.version + 1, updatedAt = later(row))
@@ -279,8 +359,8 @@ class MealLog(
     /** Now, and never before the row's last change: a clock put back must not make a row say it changed before it was made. */
     private fun later(row: MealLogEntity): Long = maxOf(repo.clock(), row.updatedAt)
 
-    /** A time something could have been eaten: a real one, and not to come (a day's grace, for a clock that moved). */
-    private fun eatable(at: EatenAt): Boolean = at.problem() == null && at.instant.toEpochMilli() <= repo.clock() + GRACE_MS
+    /** A time something was eaten: a real one, and not still to come, to the minute. This minute has come. */
+    private fun eatable(at: EatenAt): Boolean = at.problem() == null && at.instant.toEpochMilli() <= repo.clock()
 
     private fun bounded(typed: Map<Nutrient, Exact?>): Boolean =
         typed.all { (n, v) ->
@@ -294,7 +374,6 @@ class MealLog(
 
         /** The ids the app makes: a UUID. Letters, digits and hyphens only, so one is safe wherever it is later sent. */
         val ID = Regex("[A-Za-z0-9-]{8,64}")
-        private const val GRACE_MS = 36L * 60 * 60 * 1000
 
         /** A name as it is kept: trimmed, and no longer than [MAX_NAME]. */
         fun named(name: String): String = name.trim().take(MAX_NAME).trim()
