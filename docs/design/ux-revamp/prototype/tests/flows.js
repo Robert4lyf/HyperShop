@@ -43,6 +43,14 @@ const tests = {
     await sees('No portions left'); const fin = app().locator('[data-t=finished]', { hasText: 'Fish pie' }); assert.equal(await fin.getByRole('button', { name: 'Log meal' }).count(), 0, 'nothing to log from a finished batch');
     taps = 0; trail = []; await fin.getByRole('button', { name: 'New batch' }).click(); taps++; await tap('Start batch'); await sees('4 of 4 portions left');
   },
+  async 'the first log of a recipe asks how many it made'() {
+    await at('shop'); await tap('Meals', 'tab'); await tap('Other meal'); await tap(/^Chickpea curry/); await sees('Portions made'); await sees('Leaves 3'); await tap('Log 1 portion'); await sees('Chickpea curry logged. 3 portions left'); await sees('3 of 4 portions left'); await tap('Undo'); assert.equal(await app().locator('[data-t=batch]').count(), 1, 'Undo takes the batch it began');
+    await at('shop'); await tap('Meals', 'tab'); await tap('Other meal'); await tap(/^Mushroom risotto/); assert.ok(await app().locator('[data-t=dolog]').isDisabled(), 'not known is asked, not guessed'); await tap('More'); await tap('More'); await tap('Log 1 portion'); await sees('1 of 2 portions left');
+  },
+  async 'put the count right, and one batch at a time'() {
+    await at('shop'); await tap('Recipes', 'tab'); await tap(/^Weeknight chilli/); await tap('More'); await tap('Change portions left', 'menuitem'); await tap('Fewer'); await tap('Save'); await sees('2 of 4 portions left'); await sees('1 eaten · 1 gone');
+    await tap('More'); await tap('Change portions left', 'menuitem'); await tap('New batch'); await sees(/Starting this one stops counting them/); await tap('Start batch'); await sees('4 of 4 portions left'); assert.equal(await app().locator('[data-t=batch]').count(), 1);
+  },
   async 'log a portion'() {
     await at('shop'); await tap('Meals', 'tab'); await tap('Log meal', 'button', 0, true); await sees('Leaves 2'); await tap('Log 1 portion'); count('Log a portion of a cooked meal'); await sees('2 of 4 portions left'); await sees('3 meals logged'); await tap('Undo'); await sees('3 of 4 portions left'); await sees('2 meals logged');
     await at('shop'); await tap('Recipes', 'tab'); await tap(/^Weeknight chilli/); await tap('Log meal', 'button', 0, true); await tap('Log 1 portion'); count("Log a portion (the recipe's page)"); await sees('2 of 4 portions left');
@@ -69,12 +77,12 @@ const tests = {
     await at('shop'); await tap('More', 'button', 0, true); await tap('Settings', 'menuitem'); count('Open Settings'); for (const t of ['Watch', 'Health Connect', 'Backup', 'Walking order']) await sees(t); await sysBack(); await sees('5 to buy');
   },
   async 'back: one layer at a time, and each tab keeps its place'() {
-    await at('shop'); await tap('Recipes', 'tab'); await tap(/^Chicken traybake/); await tap(/Partial estimate/); await tap('More choices'); await sysBack(); await sees('To check · 2'); await sysBack(); await sees('Ingredients'); await sysBack(); await sees('Add recipe'); await sysBack(); await sees('5 to buy'); await sysBack(); await sees('leaves the app');
+    await at('shop'); await tap('Recipes', 'tab'); await tap(/^Chicken traybake/); await tap(/Partial estimate/); await tap('More'); await sysBack(); await sees('To check · 2'); await sysBack(); await sees('Ingredients'); await sysBack(); await sees('Add recipe'); await sysBack(); await sees('5 to buy'); await sysBack(); await sees('leaves the app');
     await at('shop'); await tap('Meals', 'tab'); await tap(/^Freezer/); await tap('Shop', 'tab'); await tap('Meals', 'tab'); await sees('oldest first'); await tap('Meals', 'tab'); await sees('Ready to eat');
   },
   async 'import a recipe'() { await at('recipes'); await tap('Add recipe'); await tap(/Paste a link/); await sees('Add to list · 4 items'); await tap(/Add to list/); await sees('Tomato lentil soup added'); await sees('2 tins chopped tomatoes'); },
   async 'every picture: nothing cut off, targets 48dp, text readable'() {
-    const scenes = ['shop', 'shop-done', 'shop-finish', 'meals', 'meals-mixed', 'meals-finished', 'meals-empty', 'recipes', 'recipe-plan', 'recipe-list', 'recipe-ready', 'recipe-cooked', 'recipe-finished', 'cook', 'cooked', 'newbatch', 'log-sheet', 'freeze-sheet', 'picker', 'typed', 'freezer', 'log-freezer', 'log', 'meal', 'nutrition', 'nutrition-done', 'line', 'settings', 'menu', 'menu-recipe', 'addrecipe', 'review'];
+    const scenes = ['shop', 'shop-done', 'shop-finish', 'meals', 'meals-mixed', 'meals-finished', 'meals-empty', 'recipes', 'recipe-plan', 'recipe-list', 'recipe-ready', 'recipe-cooked', 'recipe-finished', 'cook', 'cooked', 'newbatch', 'log-sheet', 'log-first', 'putright', 'freeze-sheet', 'picker', 'typed', 'freezer', 'log-freezer', 'log', 'meal', 'nutrition', 'nutrition-done', 'line', 'settings', 'menu', 'menu-recipe', 'addrecipe', 'review'];
     const bad = [], jobs = []; let n = 0;
     for (const o of [{ w: 390 }, { w: 390, theme: 'dark' }, { w: 320 }, { w: 360, text: 130 }, { w: 320, text: 200 }]) for (const s of scenes) {
       jobs.push([s, o]); }

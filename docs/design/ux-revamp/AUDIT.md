@@ -9,6 +9,8 @@ Of `main` at `546885f`. [README](README.md) has the short version; [PLAN](PLAN.m
 - **Code**: read in the source, not seen running.
 - **Prototype**: counted by [`prototype/tests/flows.js`](prototype/tests/flows.js) in Chromium.
 
+`main` has neither draft in it: #121 (ingredient coverage) or #122 (cooked batches). Where #122 changes a finding, it says so.
+
 Nobody was watched using the app, and it was not run on a phone. Speed, TalkBack and one-handed reach were not measured.
 
 ## What makes it confusing
@@ -25,7 +27,8 @@ Nobody was watched using the app, and it was not run on a phone. Speed, TalkBack
 4. **Logging from a recipe's page shows nothing.** The message and its Undo appear under the page. *Run and code:*
    [`recipe-after-logging`](images/today/recipe-after-logging.png), `RecipesRoute.kt:233`
 5. **Logging never says what is left**, and "Put in the freezer" starts at 4 portions however many were eaten.
-   *Run:* [`log-dialog`](images/today/log-dialog.png), [`freeze-dialog`](images/today/freeze-dialog.png)
+   *Run:* [`log-dialog`](images/today/log-dialog.png), [`freeze-dialog`](images/today/freeze-dialog.png). #122 fixes this
+   in the log and on the recipe's page. Points 1 and 2 stay: you still have to open the right recipe to see it
 6. **The same "+" means three things**: add a recipe, put in the freezer, log a meal. *Run.*
 7. **Finishing a shop leads nowhere.** The list says "Nothing on the list", and the message about what is ready to cook
    goes away. *Run:* [`shop-finished`](images/today/shop-finished.png)
@@ -114,13 +117,15 @@ make.
 | Eaten | Ticked tub, "1 eaten" | The batch. Only Log adds to it |
 | Frozen | Blue tub, "1 frozen" | The batch, and the Freezer |
 
-Left is made, less eaten, less frozen. Each portion is drawn as a tub, always with the number in words beside it.
+Some given away is put right by hand, in the recipe's menu, and shows as "1 gone". Left is made, less all of these.
+Each portion is drawn as a tub, always with the number in words beside it.
 
 **One next step per screen.** The recipe's pinned bar changes with where it stands: Add to list, then On your list, then
 Cook, then Log meal. Everything else is in the menu, as words.
 
-**When it runs out.** At none left, the card loses Log meal and offers **New batch**. Logging never starts one. The card
-goes the next day; the recipe's page keeps New batch.
+**When it runs out.** At none left, the card loses Log meal and offers **New batch**. Only saying how many it made
+starts a batch: on New batch, on Mark as cooked, or with a recipe's first log. The card goes the next day; the recipe's
+page keeps New batch.
 
 **Nutrition.** The things to check come first, and the common answers (a weight, which of two) are given in place. The
 words the app uses for how complete a figure is do not change: Partial estimate, Estimated so far, About, Not known.
@@ -146,7 +151,7 @@ the freezer and the meal log, which ended up as icons on Recipes.
 
 ## What the prototype checks
 
-`node docs/design/ux-revamp/prototype/tests/flows.js` passes: 13 click-through journeys, and 160 pictures (32 states at
+`node docs/design/ux-revamp/prototype/tests/flows.js` passes: 15 click-through journeys, and 170 pictures (34 states at
 390 dp light and dark, 320 dp, 360 dp at 130% text, 320 dp at 200%) with every button at least 48 dp, every word at
 least 4.5:1 and nothing off the side. Text at 130% and 200% follows Android 14's own curve, checked against its
 `FontScaleConverterFactory`.

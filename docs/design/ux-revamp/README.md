@@ -36,13 +36,14 @@ is saved.
    the worst of it.
 2. **Should logging from the freezer take the portion out by itself?** The pictures show that tick already on. Today it
    starts off each time. I would turn it on, only when you start from the freezer.
-3. **Should "Mark as cooked" ask how many portions it made?** It adds two taps, and it is what lets the app count down
-   4, 3, 2, 1, none. I would.
+3. **Should "Mark as cooked" ask how many portions it made?** In [#122](https://github.com/Robert4lyf/HyperShop/pull/122) the count starts at the first meal you
+   log, and marking as cooked starts nothing. Asking sooner means food you have cooked but not touched shows in Meals. It
+   costs two taps. I would.
 4. **Settings in a menu?** It moves from a gear icon to a named row in each tab's menu: two taps, not one.
 
 ## What it depends on
 
-The portion count needs the cooked-batch change being made separately. That branch was not on GitHub when I looked, so
-the pictures of it are my proposal, not a description of it. The rest can go ahead without it.
+The portion count needs [#122](https://github.com/Robert4lyf/HyperShop/pull/122), a draft that is not in the app yet. The prototype follows its rules,
+except decision 3. The other phases can go ahead without it.
 
 More: [the audit](AUDIT.md), with what was measured and what was only read in the code, and [the plan](PLAN.md).

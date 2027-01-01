@@ -8,7 +8,7 @@ says otherwise. In order of what helps most for the least risk.
 | 1 | **Three tabs.** Meals shows the log row, freezer row, ready to cook, on your list. Recipes loses its icons; menus and floating buttons get words | Your yes to three tabs | None |
 | 2 | **A recipe is a page** with a pinned next step. Cooking gets an arrow back and a pinned Mark as cooked | 1 | None |
 | 3 | **The log sheet.** Bottom sheet, wide button, message where you can see it, and the freezer tick on if you say so | 1 | None |
-| 4 | **Portions left.** Batch card, how many it made, freeze from a batch, none left, New batch | The cooked-batch change on `main` | Only what that change brings |
+| 4 | **Portions left.** Batch card, how many it made, freeze from a batch, none left, New batch | #122 on `main` | #122's own, and perhaps one column: see below |
 | 5 | **Nutrition page.** To check first, answers in place | #121 on `main` | None |
 | 6 | **Settings as one list**, and the empty list's way to Meals | 1 | None |
 
@@ -19,13 +19,13 @@ Before phase 4, Meals has no "Ready to eat" card. It should not guess a count.
 - **[#121](https://github.com/Robert4lyf/HyperShop/pull/121), ingredient coverage.** It changes `Nutrition.kt`,
   `NutritionText.kt` and `UsualFoods.kt`. Only phase 5 touches those. The design already has its "Which one?" choice and
   drained weights. Leave phase 5 until it is in.
-- **`claude/optimistic-volta-k6y5q2`, cooked batches.** Not on GitHub when this was written, so nothing here was checked
-  against it. It decides the rules; phase 4 only draws them. Questions it should answer:
-  - Does deleting or editing a logged meal give the portion back? The prototype says yes.
-  - What if you cook again with portions left? The prototype keeps two cards.
-  - Can you log a recipe you never marked as cooked? The prototype says yes, as today, with no count.
-  - Does freezing come off the batch? The prototype says yes.
-  - Can you mark as cooked what was never "ready to cook"? The prototype says yes; today the button only shows when ready.
+- **[#122](https://github.com/Robert4lyf/HyperShop/pull/122), cooked batches.** Read at `bc1bee0`; not run here. The prototype follows it: one batch of a
+  recipe at a time, the first log asks how many it made, nothing over what is left, deleting a meal gives the portion
+  back, freezing takes from the batch, and only asking starts another. Two things for phase 4 to settle with it:
+  - **Mark as cooked.** #122 says it starts nothing. Decision 3 would have it ask "Portions made" and start the batch
+    there. That is a change to #122's rule, so it needs your yes. Without it, the card appears after the first log.
+  - **"1 frozen" on the card.** #122 keeps one number, `gone`, for frozen and given away together. To say them apart needs
+    one more column. Without it the card says "1 frozen or gone", and loses the blue tub.
 
 ## What must not change
 
