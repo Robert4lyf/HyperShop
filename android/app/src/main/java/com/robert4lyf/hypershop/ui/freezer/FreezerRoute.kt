@@ -4,10 +4,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +44,10 @@ import com.robert4lyf.hypershop.ui.common.ScreenHeader
 import com.robert4lyf.hypershop.ui.common.cardLift
 import com.robert4lyf.hypershop.ui.common.liftsMessages
 import com.robert4lyf.hypershop.ui.list.show
+import com.robert4lyf.hypershop.ui.meals.LogMealHost
+import com.robert4lyf.hypershop.ui.meals.LogTarget
+import com.robert4lyf.hypershop.ui.meals.MealLogText
+import com.robert4lyf.hypershop.ui.meals.rememberLogMeal
 import com.robert4lyf.hypershop.ui.recipes.RecipeArt
 import com.robert4lyf.hypershop.ui.theme.card
 import com.robert4lyf.hypershop.ui.util.collectOnMain
@@ -53,6 +61,8 @@ data class FreezerActions(
     val onPortions: (FrozenRow, Int) -> Unit = { _, _ -> },
     val onEdit: (FrozenRow, String, Int, LocalDate) -> Unit = { _, _, _, _ -> },
     val onRemove: (FrozenRow) -> Unit = {},
+    /** "Log meal": the review of a portion of this line eaten. */
+    val onLog: (FrozenRow) -> Unit = {},
 )
 
 /** The freezer, from the snowflake on the Recipes tab. */
@@ -65,6 +75,8 @@ fun FreezerRoute(
     val vm: FreezerViewModel = viewModel(factory = factoryFor { FreezerViewModel(container) })
     val ui by vm.ui.collectOnMain()
     LaunchedEffect(vm) { onMain { vm.events.collect { show(container, snackbar, it) } } }
+    val logging = rememberLogMeal()
+    LogMealHost(logging, vm.logging.actions)
     FreezerScreen(
         ui,
         today = vm.today,
@@ -74,6 +86,7 @@ fun FreezerRoute(
                 onPortions = { row, n -> vm.setPortions(row, n) },
                 onEdit = { row, name, n, on -> vm.edit(row, name, n, on) },
                 onRemove = { vm.remove(it) },
+                onLog = { logging.open(LogTarget.Frozen(it.id)) },
             ),
         onBack = onBack,
     )
@@ -116,7 +129,13 @@ fun FreezerScreen(
                     }
                 }
                 items(ui.food, key = { it.id }) { row ->
-                    FrozenCard(row, today, onOpen = { editing = row.id }, onPortions = { actions.onPortions(row, it) })
+                    FrozenCard(
+                        row,
+                        today,
+                        onOpen = { editing = row.id },
+                        onPortions = { actions.onPortions(row, it) },
+                        onLog = { actions.onLog(row) },
+                    )
                 }
             }
             FloatingActionButton(
@@ -157,12 +176,14 @@ fun FreezerScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FrozenCard(
     row: FrozenRow,
     today: LocalDate,
     onOpen: () -> Unit,
     onPortions: (Int) -> Unit,
+    onLog: () -> Unit,
 ) {
     Surface(
         Modifier
@@ -187,14 +208,13 @@ private fun FrozenCard(
                     )
                 }
             }
-            PortionsStepper(
-                row.portions,
-                onPortions,
-                tag = "portions-${row.id}",
-                // Under the name: the button's own padding makes up the rest.
-                modifier = Modifier.padding(start = 46.dp),
-                least = 0,
-            )
+            // Under the name: the button's own padding makes up the rest. "Log meal" wraps under it when there is no room.
+            FlowRow(Modifier.padding(start = 46.dp), verticalArrangement = Arrangement.Center) {
+                PortionsStepper(row.portions, onPortions, tag = "portions-${row.id}", least = 0)
+                TextButton(onClick = onLog, modifier = Modifier.heightIn(min = 48.dp).testTag("log-${row.id}")) {
+                    Text(MealLogText.LOG_MEAL)
+                }
+            }
         }
     }
 }

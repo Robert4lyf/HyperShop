@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SoupKitchen
 import androidx.compose.material3.AssistChip
@@ -109,6 +110,10 @@ import com.robert4lyf.hypershop.ui.common.siteName
 import com.robert4lyf.hypershop.ui.common.webLink
 import com.robert4lyf.hypershop.ui.freezer.portionsToOffer
 import com.robert4lyf.hypershop.ui.list.show
+import com.robert4lyf.hypershop.ui.meals.LogMealHost
+import com.robert4lyf.hypershop.ui.meals.LogTarget
+import com.robert4lyf.hypershop.ui.meals.MealLogText
+import com.robert4lyf.hypershop.ui.meals.rememberLogMeal
 import com.robert4lyf.hypershop.ui.review.TitleDialog
 import com.robert4lyf.hypershop.ui.theme.card
 import com.robert4lyf.hypershop.ui.util.collectOnMain
@@ -123,8 +128,11 @@ fun RecipesRoute(
     snackbar: SnackbarHostState,
     onReview: (Long) -> Unit,
     onFreezer: () -> Unit = {},
+    onMeals: () -> Unit = {},
 ) {
     val vm: RecipesViewModel = viewModel(factory = factoryFor { RecipesViewModel(container) })
+    // "Log meal" on a recipe: its review opens over the recipe's page or its cooking view, and closes back to it.
+    val logging = rememberLogMeal()
     val ui by vm.ui.collectOnMain()
     LaunchedEffect(vm) { onMain { vm.events.collect { show(container, snackbar, it) } } }
     LaunchedEffect(vm) { onMain { vm.openReview.collect(onReview) } }
@@ -157,6 +165,7 @@ fun RecipesRoute(
                 onRemoveFromList = vm::removeFromList,
                 onRoll = vm::rollDice,
                 onFreezer = onFreezer,
+                onMeals = onMeals,
                 onReady = { vm.markReady(it) },
                 onCooked = { vm.markCooked(it) },
             ),
@@ -226,6 +235,7 @@ fun RecipesRoute(
                         vm.markCooked(row)
                     },
                     onCookedWhileCooking = { row, done -> if (done) vm.markCooked(row, say = false) else vm.undoCooked(row) },
+                    onLogMeal = { row -> logging.open(LogTarget.Recipe(row.key)) },
                 ),
             collections = ui.collections,
             onCollections = collections,
@@ -246,6 +256,7 @@ fun RecipesRoute(
                 ),
         )
     }
+    LogMealHost(logging, vm.logging.actions)
     val editor by vm.collectionEditor.collectOnMain()
     editor?.let {
         CollectionDialog(
@@ -420,6 +431,7 @@ fun RecipesScreen(
                                     Icon(Icons.Rounded.Edit, contentDescription = "Edit ${g.name}")
                                 }
                             }
+                            MealLogButton(library.onMeals)
                             FreezerButton(library.onFreezer)
                             if (ui.savedCount >= DICE_FROM) {
                                 IconButton(onClick = library.onRoll, modifier = Modifier.testTag("dice")) {
@@ -433,6 +445,7 @@ fun RecipesScreen(
                             title = "Recipes",
                             subtitle = subtitle,
                             actions = {
+                                MealLogButton(library.onMeals)
                                 FreezerButton(library.onFreezer)
                                 com.robert4lyf.hypershop.ui.common.SettingsButton()
                             },
@@ -494,6 +507,14 @@ fun RecipesScreen(
     if (adding) AddRecipeSheet(add, onDismiss = { adding = false }, hasKey = hasKey, lastBook = ui.lastBook)
     ui.libraryRow(renamingSaved)?.let { row ->
         TitleDialog(row.title, onDismiss = { renamingSaved = null }) { library.onRename(row, it) }
+    }
+}
+
+/** The meal log: what was logged as eaten. */
+@Composable
+private fun MealLogButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.testTag("meals")) {
+        Icon(Icons.Rounded.Restaurant, contentDescription = "Meal log")
     }
 }
 
@@ -638,6 +659,8 @@ data class LibraryActions(
     /** "Pick for me": the dice. */
     val onRoll: () -> Unit = {},
     val onFreezer: () -> Unit = {},
+    /** The meal log: what was logged as eaten. */
+    val onMeals: () -> Unit = {},
     /** "Mark ready to cook", and "Mark as cooked". */
     val onReady: (LibraryRow) -> Unit = {},
     val onCooked: (LibraryRow) -> Unit = {},
@@ -656,6 +679,8 @@ data class RecipeNoteActions(
     val onCooked: (LibraryRow) -> Unit = {},
     /** "Mark as cooked" at the end of the cooking view (true), and its Undo there (false). */
     val onCookedWhileCooking: (LibraryRow, Boolean) -> Unit = { _, _ -> },
+    /** "Log meal": the review of a portion eaten. Cooking it, freezing it and marking it cooked log nothing. */
+    val onLogMeal: (LibraryRow) -> Unit = {},
 )
 
 /**
@@ -830,7 +855,13 @@ fun RecipeDetailContent(
     var freezing by rememberSaveable(detail.row.key) { mutableStateOf(false) }
     val freeze: (Int, LocalDate) -> Unit = { n, on -> notes.onFreeze(detail.row, n, on) }
     if (cooking) {
-        CookingView(detail, today, onFreeze = freeze, onCooked = { notes.onCookedWhileCooking(detail.row, it) }) { cooking = false }
+        CookingView(
+            detail,
+            today,
+            onFreeze = freeze,
+            onCooked = { notes.onCookedWhileCooking(detail.row, it) },
+            onLog = { notes.onLogMeal(detail.row) },
+        ) { cooking = false }
     }
     if (freezing) {
         FreezeRecipeDialog(detail.row, portionsToOffer(detail.row.cookingFor, detail.servings), today, freeze) { freezing = false }
@@ -891,6 +922,7 @@ fun RecipeDetailContent(
                 FlowRow {
                     TextButton(onClick = { cooking = true }, modifier = Modifier.testTag("cook-recipe")) { Text("Cooking view") }
                     TextButton(onClick = { freezing = true }, modifier = Modifier.testTag("freeze-recipe")) { Text(PUT_IN_FREEZER) }
+                    TextButton(onClick = { notes.onLogMeal(row) }, modifier = Modifier.testTag("log-meal")) { Text(MealLogText.LOG_MEAL) }
                     if (!row.ready) {
                         TextButton(onClick = { notes.onReady(row) }, modifier = Modifier.testTag("detail-ready")) {
                             Text("Mark ready to cook")

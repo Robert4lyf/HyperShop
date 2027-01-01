@@ -124,6 +124,15 @@ and retry; `verify.sh` already does.
   another weight. Every change to what is kept about a recipe's nutrition goes through `ListRepository.changeNutrition`
   (read, decide, write in one transaction) with what the page showed (`LineSaid`, `UsualChange.was`): never read in
   the view model and written later, and never a remembered value written over unseen.
+- **Only "Log" logs a meal** (`docs/design/meal-log.md`). `MealLog.log` is the one insert into `MealLog`, asked for by the
+  review's own button with an id the screen made once (the same id again writes nothing). Buying, planning, "ready to
+  cook", "Mark as cooked", freezing and taking a portion out of the freezer never log one, and logging one never touches
+  the list, the plan, a rev or the freezer, unless the review's "Take N out of the freezer" was ticked (one transaction).
+- **A logged meal's figures are a snapshot, never worked out again.** `MealSnapshot` is one portion as it stood when
+  logged (or, for a freezer batch, when frozen: `FreezerEntry.batch`); what was eaten is that times the portions,
+  exactly. An edit changes portions and time only (and what was typed, for something typed). Nothing known is never 0:
+  a recipe with no portions set, or a batch frozen before v23, is logged as not known, and today's recipe is never
+  passed off as an old batch's figures. A day's figures are "Logged", never a total, and never say the day is complete.
 - **The freezer is not stock.** `FreezerEntry` never touches the list or a review, moves no rev, and outlives its recipe.
 - **Room enums are stored by name**, never ordinal.
 - **An item's amount is the sum of its contributions.** Never store a total.

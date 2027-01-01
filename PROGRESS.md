@@ -1693,7 +1693,7 @@ touched; no permission, dependency or network call is added.
     `delete` (of the version the screen saw), `restore`, `undo` (with the freezer portion, when one left).
   - **Backup**: `BackupData.mealLog` and the batch; a file with a meal that could not have been logged is refused whole.
   - Check: `MealLogTest` (16, `:core`); `MealLogStoreTest` (24), `MigrationTest` (+1, v1 all the way to v23) (`:data`).
-- [ ] [4B-2] The screens.
+- [x] [4B-2] The screens.
   - **"Log meal"** on a recipe's page, at the end of the cooking view and on a freezer line: the review (when, how many
     portions, what will be logged), then "Log", with Undo.
   - **Meal log**, from the knife and fork on the Recipes tab: a day's "Logged" figures and meals; "+" offers this

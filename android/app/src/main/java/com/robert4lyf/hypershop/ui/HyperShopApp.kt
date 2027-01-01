@@ -99,6 +99,9 @@ object Routes {
     /** Settings › Ingredients › Your usual foods: what is remembered for recipe nutrition. */
     const val USUAL = "usual"
     const val FREEZER = "freezer"
+
+    /** The meal log (Stage 4B): what was logged as eaten, a day at a time. */
+    const val MEALS = "meals"
     const val VOICE_TEST = "voice-test"
 
     fun review(job: Long) = "review/$job"
@@ -319,9 +322,13 @@ private fun AppShell(
                             snackbar,
                             onReview = openReview,
                             onFreezer = { nav.navigate(Routes.FREEZER) { launchSingleTop = true } },
+                            onMeals = { nav.navigate(Routes.MEALS) { launchSingleTop = true } },
                         )
                     }
                     composable(Routes.FREEZER) { e -> FreezerRoute(container, snackbar, onBack = { back(e) }) }
+                    composable(Routes.MEALS) { e ->
+                        com.robert4lyf.hypershop.ui.meals.MealLogRoute(container, snackbar, onBack = { back(e) })
+                    }
                     composable(Routes.SETTINGS) { e ->
                         SettingsRoute(
                             container,
