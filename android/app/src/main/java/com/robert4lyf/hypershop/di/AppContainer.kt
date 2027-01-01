@@ -80,6 +80,8 @@ class AppContainer(
     fetchPolicy: FetchPolicy = FetchPolicy.STRICT,
     claudeBaseUrl: String = "https://api.anthropic.com",
     val watchLink: WatchLink = NoWatchLink,
+    /** Health Connect (Stage 4C); none unless the application wires the real one. */
+    val healthLink: com.robert4lyf.hypershop.health.HealthLink = com.robert4lyf.hypershop.health.NoHealthLink,
     val clock: () -> Long = System::currentTimeMillis,
     val workManager: () -> WorkManager = { WorkManager.getInstance(context) },
 ) {
@@ -140,6 +142,15 @@ class AppContainer(
 
     /** The meal log (Stage 4B): written only when a meal is logged, and read by its own screen. */
     val meals = com.robert4lyf.hypershop.data.MealLog(repository)
+
+    /** Whether the app is on the screen ([com.robert4lyf.hypershop.ui.HyperShopApp] says). Nothing is sent to Health Connect otherwise. */
+    val foreground = MutableStateFlow(false)
+
+    /**
+     * Sharing logged meals with Health Connect (Stage 4C, docs/design/health-connect.md): off until turned on in
+     * Settings. It reads the meal log and writes none of it.
+     */
+    val health = com.robert4lyf.hypershop.data.HealthShare(repository, healthLink) { foreground.value }
     val settings = Settings(dataStore)
     val shopStart = com.robert4lyf.hypershop.shopping.ShopStart(this)
     val log = RingLog()
@@ -410,10 +421,31 @@ class AppContainer(
                     .onFailure { Timber.w(it, "Widget refresh failed") }
             }
         }
+        applicationScope.launch { shareMeals() }
         repository.purgeDeleted()
         importJobs.finishDiscards()
         importJobs.finishThrowaways()
         repository.purgeOldJobs(clock() - JOB_KEEP_MS)
+    }
+
+    /**
+     * Sends what is marked to Health Connect whenever a meal is marked (logged, changed, deleted, undone: each marks in
+     * its own transaction) and whenever the app comes to the foreground, and at no other time: no timer, no worker.
+     * A sync with nothing due does not call Health Connect, so a failure that is waiting its turn is not tried here.
+     * Only started once start-up is ready. What is logged of a failure is its kind, never a meal.
+     */
+    private suspend fun shareMeals() {
+        kotlinx.coroutines.flow.combine(health.marks, foreground) { marked, shown -> shown && marked > 0 }.collect { due ->
+            if (due) {
+                try {
+                    health.sync()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w("Health Connect sync failed: %s", e.javaClass.simpleName)
+                }
+            }
+        }
     }
 
     /** "Try again" on the stuck screen. */

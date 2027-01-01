@@ -61,8 +61,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent?) {
-        if (intent?.action == EntryRequest.ACTION_ADD || intent?.action == EntryRequest.ACTION_OPEN_LIST) {
+        val entries = setOf(EntryRequest.ACTION_ADD, EntryRequest.ACTION_OPEN_LIST, EntryRequest.ACTION_VIEW_HEALTH_USE)
+        if (intent?.action in entries) {
             // The widget and the launcher shortcut: the Shopping tab, with the Add field focused only for Add.
+            // Health Connect's "how this app uses your data": the page that says what is shared.
             EntryRequest.from(intent)?.let { container.entryRequests.tryEmit(it) }
             return
         }

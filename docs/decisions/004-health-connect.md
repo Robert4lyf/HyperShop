@@ -19,6 +19,10 @@ activities are exported.
 - **One more exported component**, the `ViewPermissionUsageActivity` alias Android 14 requires of any app that asks
   for a health permission. It is held to the system's `START_VIEW_PERMISSION_USAGE`, which `tools/check_manifest.py`
   already treats as not reachable by apps, and opens the page that says what is shared.
+- **The library's own exported service is removed** (`tools:node="remove"` on
+  `androidx.health.platform.client.impl.sdkservice.HealthDataSdkService`). It is exported with no permission, for the
+  separate Health Connect app of Android 13 and earlier to bind to. With `minSdk` 34 the client talks to the platform
+  and nothing binds to it. Found by `tools/check_manifest.py`, not by reading the library.
 - **Sync state lives in Room** (`HealthSharing`, `HealthLedger`, schema v24), so a mark is written in the meal's own
   transaction. It is device state: not in a backup file, switched off by a restore, emptied when the database turns up
   on another install.
@@ -27,6 +31,9 @@ activities are exported.
   classes so its ranges are checked by the SDK's own code.
 
 ## Consequences
-- The merged manifest gains a permission and an alias; `CLAUDE.md` says so.
+- The merged manifest gains a permission and an alias; `CLAUDE.md` says so. `tools/check_manifest.py` now also fails
+  on any health permission but the one to write nutrition.
+- If `minSdk` ever drops below 34, the removed service has to come back, and with it a decision about an unguarded
+  exported component.
 - What Health Connect really does (version ties, a delete of a missing id, reading back with write permission only)
   is unproven until the phone test (`docs/plans/stage-4c-phone-smoke.md`).

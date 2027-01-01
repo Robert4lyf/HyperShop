@@ -5,7 +5,9 @@ companion (Monkey C, Run 2). Share a recipe; Claude parses the ingredients;
 review, tick what is in stock, merge into an aisle-sorted list. Local-first:
 no backend. The only network calls are fetching recipe pages (and a saved
 recipe's own photo, through the same `SafeFetcher` checks) and calling Claude
-with your own key.
+with your own key. The meals you log can be written to the phone's Health
+Connect, once you turn that on (`docs/design/health-connect.md`); it is not a
+network call, and nothing is read there but what HyperShop wrote.
 
 Design: `PLAN.md`. Where the build is: `PROGRESS.md`. Conventions copied from
 `robert4lyf/BangGym` (see `docs/decisions/000-template.md`).
@@ -20,7 +22,7 @@ Design: `PLAN.md`. Where the build is: `PROGRESS.md`. Conventions copied from
 | `nutrition/` | Food table for recipe nutrition: which CoFID 2021 rows, their names, sources (`SOURCES.md`). Not the catalogue |
 | `testdata/` | Golden data (frozen), page fixtures, sync vectors, Claude responses |
 | `tools/`    | `verify.sh` (the gate) and helpers |
-| `docs/`     | ADRs, specs, hand-off |
+| `docs/`     | ADRs, specs, hand-off. `docs/health-connect-contract.md` is what BangGym's reader goes by |
 
 ## Commands
 
@@ -136,6 +138,21 @@ and retry; `verify.sh` already does.
   exactly. An edit changes portions and time only (and what was typed, for something typed). Nothing known is never 0:
   a recipe with no portions set, or a batch frozen before v23, is logged as not known, and today's recipe is never
   passed off as an old batch's figures. A day's figures are "Logged", never a total, and never say the day is complete.
+- **Sharing with Health Connect is off until its switch is tapped** (`docs/design/health-connect.md`), and that tap is
+  the only thing that asks for the permission (`WRITE_NUTRITION`, the only health permission: `check_manifest.py`).
+  Only the meal log is shared, a record per logged meal, made from its snapshot and portions by `HealthMapper` and from
+  nothing else: a figure that is not `Coverage.COMPLETE`, or is a trace, is absent, never 0; nothing is clipped; no
+  name, recipe or device. A change to what is shared or how is a change to `docs/health-connect-contract.md` and a new
+  `HealthContract.VERSION`.
+- **A meal is marked for Health Connect in its own transaction** (`HealthShare.changed` in `MealLog.log`, `edit`,
+  `delete`, `restore`, `undo`): a new write to `MealLog` must mark too. The sync (`HealthShare.sync`) works from the
+  meal as it is, never a queued operation; notes an attempt before it calls and confirms after; runs one pass at a
+  time, in the foreground only (a committed mark, coming back to the app, "Sync now"), with no worker or timer; and
+  leaves a failure until its `retryAt`. Only `HealthConnectStore` knows the SDK.
+- **Health Connect is never made to match a backup, and never emptied by date.** A restore turns sharing off and sends
+  nothing (`HealthShare.restored`, in the restore's transaction); neither table is in a backup file; a database that
+  turns up on another install has its ledger emptied (`checkEpoch`). A record removed in Health Connect is not written
+  again. Deletes are by `clientRecordId` with the `hypershop.meal.1.` prefix only.
 - **The freezer is not stock.** `FreezerEntry` never touches the list or a review, moves no rev, and outlives its recipe.
 - **Room enums are stored by name**, never ordinal.
 - **An item's amount is the sum of its contributions.** Never store a total.
@@ -154,7 +171,9 @@ and retry; `verify.sh` already does.
 - **Claude is only called while the review screen is in the foreground.** A
   share intent on its own never spends money.
 - **No `CAMERA` permission**, and only the launcher and share activities are
-  exported. `verify.sh` checks the merged manifest.
+  exported. `verify.sh` checks the merged manifest. The one alias Android 14 requires for a health permission
+  (`ViewPermissionUsageActivity`) is held to the system's `START_VIEW_PERMISSION_USAGE`, and the Health Connect
+  library's own exported service is removed in the manifest: keep both so.
 - **No Bluetooth permissions.** The Connect IQ SDK binds to Garmin Connect.
 - **`RECORD_AUDIO` is for voice only** (Settings › Advanced › Voice test in
   debug builds, voice mode later): a non-exported `microphone` foreground

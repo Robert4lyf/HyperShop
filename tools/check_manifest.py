@@ -5,6 +5,8 @@
 - The only exported activities are the launcher and the share target
   (MainActivity, and ShareActivity once Step 5.9 adds it).
 - No other exported component except those the Garmin SDK merges in.
+- The only health permission is the one to write nutrition (Stage 4C): nothing to
+  read anyone's health data, nothing in the background.
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ ALLOWED_OTHER: set[str] = {
     # The Connect IQ SDK's binding service: Garmin Connect Mobile binds to it.
     "com.garmin.android.connectiq.IQGarminBindingService",
 }
+# Health Connect (docs/decisions/004-health-connect.md): one permission, to write nutrition.
+HEALTH = "android.permission.health."
 # Debug-only tooling activities (ui-tooling previews, ui-test-manifest host).
 DEBUG_ONLY_ACTIVITIES = {
     "androidx.activity.ComponentActivity",
@@ -59,6 +63,8 @@ def main() -> int:
         name = perm.get(A + "name", "")
         if name.endswith(".CAMERA"):
             problems.append(f"CAMERA permission declared: {name}")
+        if name.startswith(HEALTH) and name != HEALTH + "WRITE_NUTRITION":
+            problems.append(f"health permission other than writing nutrition: {name}")
         if variant == "release" and name.rsplit(".", 1)[-1] in {
             "RECORD_AUDIO", "FOREGROUND_SERVICE_MICROPHONE", "MODIFY_AUDIO_SETTINGS",
         }:

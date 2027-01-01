@@ -1728,4 +1728,30 @@ BangGym reader (another task, against the contract). Nothing of the watch, the p
 log's own screens is touched.
 
 - [x] [4C-1] The design, the reader's contract and the decision record, before any code.
+- [x] [4C-2] Sharing logged meals with Health Connect, as the design says.
+  - **Pure** (`core/health/`): `HealthContract` (the id prefix, the minute, the range, the version),
+    `HealthMapper` (a meal to a record, or why it has none), `HealthPlanner` (what to do about one marked meal, and what
+    became of it). No SDK.
+  - **Kept** (schema v24, additive): `HealthSharing` (the switch, one row) and `HealthLedger` (a row per marked meal).
+    Neither is in a backup file. `MealLog.log`, `edit`, `delete`, `restore` and `undo` mark in their own transaction;
+    a restore turns sharing off in its own; `checkEpoch` empties the ledger of a database from another install.
+  - **The sync** (`data/HealthShare.kt`): one pass at a time, from the meal as it is; looks, decides, notes the attempt,
+    calls, looks again, confirms; batches of 50, ten a pass; a failure waits (1 min to 12 h) and is not tried before
+    its time except by "Sync now". Behind `HealthStore`; `NoHealthStore` where none is wired.
+  - **The app**: `HealthConnectStore` (the only file that knows the SDK: `connect-client` 1.1.0), started by
+    `AppContainer` once start-up is ready, on a mark or on coming to the foreground. Settings › Health Connect
+    (`HealthRoute`): what is shared, the switch (the only thing that asks for the permission), how things stand,
+    "Sync now", "Allow again", "Share earlier meals" (7, 30 or 90 days), "Remove from Health Connect" (confirmed),
+    "Open Health Connect". The manifest: `WRITE_NUTRITION`, the Android 14 alias, and the library's own exported
+    service taken out. `check_manifest.py` allows no other health permission.
+  - Found on the way, each by a test or the gate before it was fixed: after a restore the same version number is
+    another state of the meal, and the ledger took a changed meal for already shared; the SDK refuses a record that
+    starts in the future (not on the official pages); the library merges an unguarded exported service; the page's
+    buttons were 40 dp high; a look that is allowed and shows nothing would have read as every record removed; the
+    sync could wake itself without end in two ways.
+  - Check: `HealthMapperTest` (16), `HealthPlannerTest` (15) (`:core`); `HealthShareTest` (44), `MigrationTest` (+1,
+    v23 to v24, and v1 all the way to v24) (`:data`); `HealthConnectStoreTest` (10, the SDK's own classes and checks),
+    `HealthScreenTest` (14, also at 320 dp wide with text at 200%, and dark), `HealthJourneyTest` (8, through the app's
+    own shell) (`:app`). Screenshots: `docs/screenshots/health-*.png`.
+  - Not run on a phone: KNOWN_ISSUES 83; limits: 84. The phone test owed: `docs/plans/stage-4c-phone-smoke.md`.
 

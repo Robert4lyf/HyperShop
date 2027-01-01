@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -106,6 +107,7 @@ class MigrationTest {
                     HyperShopDatabase.MIGRATION_20_21,
                     HyperShopDatabase.MIGRATION_21_22,
                     HyperShopDatabase.MIGRATION_22_23,
+                    HyperShopDatabase.MIGRATION_23_24,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -153,6 +155,7 @@ class MigrationTest {
                     HyperShopDatabase.MIGRATION_20_21,
                     HyperShopDatabase.MIGRATION_21_22,
                     HyperShopDatabase.MIGRATION_22_23,
+                    HyperShopDatabase.MIGRATION_23_24,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -299,10 +302,21 @@ class MigrationTest {
                 HyperShopDatabase.MIGRATION_20_21,
                 HyperShopDatabase.MIGRATION_21_22,
                 HyperShopDatabase.MIGRATION_22_23,
+                HyperShopDatabase.MIGRATION_23_24,
             )
-        // Room's own check of every table against the exported v23 schema.
-        val db = helper.runMigrationsAndValidate(name, 23, true, *all)
-        for ((table, rows) in listOf("Recipe" to 1, "RecipeUse" to 1, "PlannedMeal" to 1, "MealLog" to 0, "FreezerEntry" to 0)) {
+        // Room's own check of every table against the exported v24 schema.
+        val db = helper.runMigrationsAndValidate(name, 24, true, *all)
+        val expected =
+            listOf(
+                "Recipe" to 1,
+                "RecipeUse" to 1,
+                "PlannedMeal" to 1,
+                "MealLog" to 0,
+                "FreezerEntry" to 0,
+                "HealthSharing" to 0,
+                "HealthLedger" to 0,
+            )
+        for ((table, rows) in expected) {
             db.query("SELECT COUNT(*) FROM $table").use {
                 it.moveToFirst()
                 assertEquals(table, rows, it.getInt(0))
@@ -321,6 +335,50 @@ class MigrationTest {
             room.dao().insertMealLog(row)
             assertEquals(listOf(row), room.dao().allMealLog())
             assertEquals("https://example.com/chilli", room.dao().allRecipes().single().libraryKey)
+        }
+        room.close()
+    }
+
+    @Test
+    fun v23GainsHealthSharingOffWithNothingMarkedAndEveryMealAsItWas() {
+        helper.createDatabase(name, 23).apply {
+            execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_Item_mergeKey_live ON Item(mergeKey) WHERE deletedAt IS NULL")
+            execSQL(
+                "INSERT INTO MealLog (id, kind, name, day, minute, offsetSeconds, zone, portions, snapshot, libraryKey, version, " +
+                    "createdAt, updatedAt, deletedAt) VALUES ('meal-0001', 'OTHER', 'Toast', 20000, 480, 0, 'Europe/London', " +
+                    "'3/2', '{}', NULL, 3, 10, 30, NULL)",
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 24, true, HyperShopDatabase.MIGRATION_23_24)
+        db.query("SELECT id, portions, version, createdAt, updatedAt FROM MealLog").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(listOf("meal-0001", "3/2", "3", "10", "30"), (0..4).map { i -> it.getString(i) })
+            assertFalse(it.moveToNext())
+        }
+        // Nobody is sharing anything because the app was updated: no row says so, and no meal is marked.
+        for (table in listOf("HealthSharing", "HealthLedger")) {
+            db.query("SELECT COUNT(*) FROM $table").use {
+                it.moveToFirst()
+                assertEquals(table, 0, it.getInt(0))
+            }
+        }
+        db.close()
+        val room =
+            Room.databaseBuilder(ApplicationProvider.getApplicationContext(), HyperShopDatabase::class.java, name)
+                .addCallback(HyperShopDatabase.CALLBACK)
+                .addMigrations(HyperShopDatabase.MIGRATION_23_24)
+                .allowMainThreadQueries()
+                .build()
+        runBlocking {
+            assertNull(room.dao().healthSharing())
+            val share = HealthShare(ListRepository(room), FakeHealthStore())
+            assertFalse(share.enabled())
+            assertEquals(SyncResult.OFF, share.sync())
+            // And it can be turned on, on an upgraded install, and mark a meal.
+            assertTrue(share.enable())
+            room.dao().putHealthLedger(HealthLedgerEntity(mealId = "meal-0001", pending = true))
+            assertEquals(1, room.dao().allHealthLedger().size)
         }
         room.close()
     }

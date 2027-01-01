@@ -242,6 +242,7 @@ class MealLog(
             // Nothing has been changed before this line, and nothing after it refuses: both writes, or (thrown) neither.
             line?.let { repo.setPortions(it.id, it.portions - takeOut) }
             dao.insertMealLog(row)
+            HealthShare.changed(dao, row.id)
             LogResult.Logged(read(row)!!, line, takeOut, repo.listEpoch())
         }
 
@@ -276,6 +277,7 @@ class MealLog(
             }
             val at = later(row)
             dao.updateMealLog(row.copy(deletedAt = at, updatedAt = at, version = row.version + 1))
+            HealthShare.changed(dao, row.id)
             back?.let { dao.putFreezerEntry(it) }
             UndoResult.UNDONE
         }
@@ -327,6 +329,7 @@ class MealLog(
             next = next.copy(version = row.version + 1, updatedAt = later(row))
             if (!sound(next)) return@withTransaction null
             dao.updateMealLog(next)
+            HealthShare.changed(dao, next.id)
             read(next)
         }
 
@@ -344,6 +347,7 @@ class MealLog(
             val now = later(row)
             val gone = row.copy(deletedAt = now, updatedAt = now, version = row.version + 1)
             dao.updateMealLog(gone)
+            HealthShare.changed(dao, gone.id)
             read(gone)
         }
 
@@ -353,6 +357,7 @@ class MealLog(
             val row = dao.mealLog(deleted.id)?.takeIf { it.deletedAt != null && it.version == deleted.version }
             if (row == null) return@withTransaction false
             dao.updateMealLog(row.copy(deletedAt = null, updatedAt = later(row), version = row.version + 1))
+            HealthShare.changed(dao, row.id)
             true
         }
 

@@ -32,7 +32,7 @@ the reader's own zone, not a Health Connect period bucket.
 - Eaten at 00:00: `startTime` is 23:59 the day before, and the meal is the new day's.
 - The night the clocks go back, the two 01:30s differ by their offset. The night they go forward, 01:30 does not occur.
 - A phone since moved to another zone changes nothing: the offset is the one recorded.
-- `endTime` is never in the future when written.
+- `endTime` is never in the future when written, and neither is `startTime`.
 
 ## Figures
 
@@ -50,7 +50,9 @@ Every other field is null: `name`, `mealType` (unknown), sugar, salt, all the re
 - **0 means nought**, known.
 - Each field stands alone: a record may have `energy` and no `dietaryFiber`.
 - Every record has at least one of the five. A meal with none has no record.
-- A value is 0 to 100,000, to four decimal places. Nothing is clipped: a meal with a figure past that is not written.
+- A value is 0 to 100,000: the exact amount eaten, as the nearest double. It is not rounded for display (a third of
+  400 kcal is 133.33333333333334) and never rounded down to 0. Nothing is clipped: a meal with a figure past 100,000 is
+  not written at all.
 - **They are estimates from ingredients**, not measurements. Health Connect has no field to say so; this sentence is
   the only place it is said.
 

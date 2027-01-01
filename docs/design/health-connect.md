@@ -23,9 +23,13 @@ The reader's side of this is `docs/health-connect-contract.md`. The phone test s
 | How an aggregate attributes a record that spans two buckets: not stated | — |
 | "At most 1000 records per write request" | "Write data" |
 | On Android 14 an app must declare an exported `VIEW_PERMISSION_USAGE` alias, held to `START_VIEW_PERMISSION_USAGE` | "Get started" |
+| A record whose start is in the future cannot be built: "Record start time must not be in the future" | not on the pages; the SDK's own check, found by building one (`HealthConnectStoreTest`) |
+| The client library merges in a service exported to anyone, for the Health Connect app of Android 13 and earlier | the merged manifest; `tools/check_manifest.py` stopped on it |
 
-HyperShop's `minSdk` is 34, so Health Connect is the phone's own (no separate app to install). Two things the pages do
-not settle are designed around, not assumed: what a not-higher version does, and what a delete of a missing id does.
+HyperShop's `minSdk` is 34, so Health Connect is the phone's own (no separate app to install), and the library's
+service for the older, separate app is taken out of the manifest: nothing exported comes with the library. Two things
+the pages do not settle are designed around, not assumed: what a not-higher version does, and what a delete of a
+missing id does.
 
 Reading back what HyperShop itself wrote, with only the write permission, is how the platform works (a caller with the
 write permission and no read permission is held to its own records) but is not stated on the pages above and has not
@@ -45,7 +49,7 @@ One `NutritionRecord` for each meal logged as eaten that has at least one figure
 | everything else | absent: no name, no meal type, no recipe, no device, no other nutrient |
 
 **A figure is shared only when it is complete and known** (`Coverage.COMPLETE`, and not just a trace): what was
-eaten is one portion's figure times the portions, exactly, to four decimal places. A partial estimate, "estimated so
+eaten is one portion's figure times the portions, exactly (written as the nearest double; never rounded to a nought). A partial estimate, "estimated so
 far", a trace and "not known" are absent, never 0. A known nought (a typed 0, or a complete recipe with none of it) is
 0. Each of the five is judged on its own, so a record can have energy and no fibre.
 
@@ -54,6 +58,10 @@ took its figures away), that record is removed.
 
 **Nothing is clipped.** A figure past what Health Connect takes (100,000 kcal or grams) is not cut down to fit: that
 meal is not written at all, and the page says so.
+
+**Nothing is written ahead of its time.** A record ends when the meal was eaten and the log refuses a time still to
+come, so a record's start is never in the future. If the clock is put back after a meal is logged, the meal waits
+until its time has come (the SDK would refuse it otherwise).
 
 **An old freezer batch is what the log says it is.** The record is made from the meal's own snapshot, never from
 today's recipe. A batch frozen before v23 was logged as "not known" (no record) unless you ticked "Use the recipe as
@@ -117,7 +125,11 @@ order end as whatever the meal is at the end.
    nothing.
 2. **One pass at a time** (a mutex), in batches of 50, at most 10 batches a pass. A pass needs: sharing on, Health
    Connect there, the permission held, the app in the foreground.
-3. **Look** (when reading back is allowed): HyperShop's own records over the batch's times, by data origin.
+3. **Look** (when reading back is allowed): HyperShop's own records over the batch's times, by data origin. A record
+   that is found is there. One that is not found counts as "not there" only once a look has shown a record this install
+   wrote (`verified`); until then, and whenever a write Health Connect has just taken is not shown by the look after
+   it, nothing is concluded from not finding. A Health Connect that lets an app look and shows it nothing is then the
+   same as one that refuses: the fallback below, not every record taken for removed.
 4. **Decide**, for each meal (`HealthPlanner`, pure):
    - it should have a record and the ledger says one was written and it is **not there**: it was removed in Health
      Connect. `REMOVED_OUTSIDE`: not written again, by an edit or by "Share earlier meals". Said on the page.
@@ -131,10 +143,15 @@ order end as whatever the meal is at the end.
 6. **Look again, then confirm.** A write is confirmed when the record is there under the version sent; a delete when it
    is gone. Confirmed in one transaction that also asks whether the meal is still the version that was sent: if it has
    moved on, the mark stays.
+   More marked than a pass takes (500) is not a failure: the pass says there is more, and the next goes on.
 7. **Failure.** Not reachable or refused for now: `failures` goes up and `retryAt` is set (1 min, 5 min, 30 min, 2 h,
    12 h), the pass stops, and nothing spins: only the three triggers above start another, and only "Sync now" ignores
    `retryAt`. A record Health Connect will not take is retried on its own, so one bad record holds up nothing else.
    Permission gone: the pass stops, nothing counts as a failure.
+8. **Nothing wakes itself.** The sync is woken by a write to the ledger, and writes to it. So a pass that ends where
+   the last one did writes nothing: a Health Connect that says the permission is held and then refuses every call is
+   asked twice, not without end. A record something else keeps rewriting above ours is sent above it once in a pass,
+   and after that waits like any failure.
 
 **The version.** `clientRecordVersion = (updatedAt in ms << 20) | version`, which only goes up for a meal on one
 phone (`updatedAt` never goes back, `version` always goes up, and is under 2^20). It is also later for a later edit
@@ -144,7 +161,8 @@ the floor); "Share earlier meals" never is.
 
 ## When reading back is refused
 
-Then nothing can be looked at, and the sync says so (`verified` = no; "Can't check what Health Connect holds"):
+Or allowed and empty. Then nothing can be looked at, and the page says so (`verified` = no: "HyperShop can't check
+what Health Connect holds here"):
 
 - a write or delete is taken as done when Health Connect accepts the call;
 - a record removed in Health Connect cannot be seen to be gone, so a later change to that meal writes it again. An
@@ -157,8 +175,10 @@ Then nothing can be looked at, and the sync says so (`verified` = no; "Can't che
 ## Restore, reinstall, another phone
 
 - **A backup file holds none of this**: not the switch, not the ledger. Restoring one **turns sharing off** (in the
-  restore's own transaction), drops every mark and leaves the ledger's knowledge of what Health Connect holds. Nothing
-  is sent because of a restore, older, newer or empty. The page says why it is off.
+  restore's own transaction), drops every mark and leaves the ledger's knowledge of what Health Connect holds: that a
+  record is there, and under which version. Which version of the meal it was of is forgotten, since a restored log
+  counts its versions again and the same number can be another state of the meal. Nothing is sent because of a
+  restore, older, newer or empty. The page says why it is off.
 - **Health Connect is not rewritten to match a backup.** What was shared before a restore stays: a meal the backup
   has in an older form, or does not have, keeps its record. Turned on again, a restored meal is sent only when you
   change it, and then above whatever is there. To start over: "Remove from Health Connect", then "Share earlier meals".
@@ -187,6 +207,7 @@ Then nothing can be looked at, and the sync says so (`verified` = no; "Can't che
 ## Limits
 
 - Not run on a phone: everything here is JVM evidence against a fake Health Connect (`docs/reports/stage-4c.md`).
+- "Sync now" after a failure tries everything that is waiting, at most 500 meals a pass; the rest goes on the next.
 - Health Connect's own day totals add every app's nutrition together and may put a meal eaten at exactly 00:00 on the
   day before (its record starts at 23:59). The contract tells a reader to go by the end time.
 - A change made while the app is closed cannot happen; a sync that failed waits until the app is next opened.

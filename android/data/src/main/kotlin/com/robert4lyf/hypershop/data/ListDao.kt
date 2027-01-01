@@ -739,6 +739,79 @@ interface ListDao {
     @Query("DELETE FROM MealLog")
     suspend fun clearMealLog()
 
+    /** The meals eaten on or after [fromDay], the latest first: what "Share earlier meals" may offer. */
+    @Query("SELECT * FROM MealLog WHERE deletedAt IS NULL AND day >= :fromDay ORDER BY day DESC, minute DESC, id LIMIT :limit")
+    suspend fun mealLogSince(
+        fromDay: Long,
+        limit: Int,
+    ): List<MealLogEntity>
+
+    // ---- sharing with Health Connect (docs/design/health-connect.md) ---------------------
+
+    @Query("SELECT * FROM HealthSharing WHERE id = 1")
+    suspend fun healthSharing(): HealthSharingEntity?
+
+    @Query("SELECT * FROM HealthSharing WHERE id = 1")
+    fun observeHealthSharing(): Flow<HealthSharingEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putHealthSharing(e: HealthSharingEntity)
+
+    @Query("SELECT * FROM HealthLedger WHERE mealId = :mealId")
+    suspend fun healthLedger(mealId: String): HealthLedgerEntity?
+
+    @Query("SELECT * FROM HealthLedger")
+    suspend fun allHealthLedger(): List<HealthLedgerEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertHealthLedger(e: HealthLedgerEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putHealthLedger(e: HealthLedgerEntity)
+
+    /** A change to a meal that has a row: look at it again, now, whatever it was waiting for. */
+    @Query("UPDATE HealthLedger SET pending = 1, insertOnly = 0, retryAt = 0 WHERE mealId = :mealId")
+    suspend fun markHealthLedger(mealId: String)
+
+    /** Marked meals that may be tried at [now], in the order they were eaten, leaving out [tried]. */
+    @Query(
+        "SELECT l.* FROM HealthLedger l LEFT JOIN MealLog m ON m.id = l.mealId " +
+            "WHERE l.pending = 1 AND l.retryAt <= :now AND l.mealId NOT IN (:tried) " +
+            "ORDER BY m.day, m.minute, l.mealId LIMIT :limit",
+    )
+    suspend fun dueHealthLedger(
+        now: Long,
+        tried: List<String>,
+        limit: Int,
+    ): List<HealthLedgerEntity>
+
+    /** Every change to the ledger, as how many meals are marked: what wakes the sync. */
+    @Query("SELECT COUNT(*) FROM HealthLedger WHERE pending = 1")
+    fun observeHealthPending(): Flow<Int>
+
+    @Query(
+        "SELECT COALESCE(SUM(hc = 'PRESENT'), 0) AS shared, COALESCE(SUM(pending), 0) AS waiting, " +
+            "COALESCE(SUM(pending = 1 AND failures > 0), 0) AS failing, " +
+            "COALESCE(SUM(hc = 'REMOVED_OUTSIDE'), 0) AS removedOutside, " +
+            "COALESCE(SUM(pending = 0 AND skipped IS NOT NULL), 0) AS notWritten FROM HealthLedger",
+    )
+    fun observeHealthCounts(): Flow<HealthCounts>
+
+    /** The records Health Connect holds or may hold, as far as the ledger knows. */
+    @Query("SELECT * FROM HealthLedger WHERE hc = 'PRESENT' OR tryOp = 'UPSERT'")
+    suspend fun heldHealthLedger(): List<HealthLedgerEntity>
+
+    /** Every mark dropped, and what each was waiting for; what is known of Health Connect stays. */
+    @Query("UPDATE HealthLedger SET pending = 0, insertOnly = 0, failures = 0, retryAt = 0, error = NULL")
+    suspend fun clearHealthPending()
+
+    /** After a restore: which version of a meal a record is of no longer means anything. */
+    @Query("UPDATE HealthLedger SET hcVersion = NULL, tryVersion = NULL")
+    suspend fun forgetHealthVersions()
+
+    @Query("DELETE FROM HealthLedger")
+    suspend fun clearHealthLedger()
+
     // ---- collections of saved recipes ------------------------------------------
     @Transaction
     @Query("SELECT * FROM RecipeCollection")

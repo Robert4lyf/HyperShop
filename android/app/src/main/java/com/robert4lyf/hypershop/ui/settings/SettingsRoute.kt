@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LocalDining
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
@@ -163,6 +164,8 @@ data class SettingsActions(
     val onLibrary: () -> Unit = {},
     /** Nutrition › Your usual foods: what was asked to be remembered for every recipe. */
     val onUsual: () -> Unit = {},
+    /** Health Connect: sharing the meals you log, on a page of its own (Stage 4C). */
+    val onHealth: () -> Unit = {},
     /** Aisles › Walking order: its own screen (UX review 22). */
     val onAisles: () -> Unit = {},
     /** Advanced › Voice test: a developer harness, offered in debug builds only (null hides it). */
@@ -188,6 +191,7 @@ fun SettingsRoute(
     onLibrary: () -> Unit = {},
     onAisles: () -> Unit = {},
     onUsual: () -> Unit = {},
+    onHealth: () -> Unit = {},
     onVoiceTest: (() -> Unit)? = null,
     /** The app's snackbar host; without one the screen shows its own. */
     snackbar: SnackbarHostState? = null,
@@ -233,6 +237,7 @@ fun SettingsRoute(
             onDebug = onDebug,
             onLibrary = onLibrary,
             onUsual = onUsual,
+            onHealth = onHealth,
             onAisles = onAisles,
             onVoiceTest = onVoiceTest,
             onBackup = { createBackup.launch(BackupManager.suggestedName(container.clock())) },
@@ -298,6 +303,7 @@ fun SettingsScreen(
                     EdgeDivider()
                     CapsSection(ui, actions)
                 }
+                card("Health Connect", Icons.Rounded.FavoriteBorder, hue = 350f) { HealthRow(actions) }
                 card("Data", Icons.Rounded.SaveAlt, hue = 45f) { DataGroup(ui, actions) }
                 card("Advanced", Icons.Rounded.Code, hue = 180f) {
                     AdvancedGroup(ui, actions)
@@ -415,6 +421,29 @@ private fun IngredientsGroup(actions: SettingsActions) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Ingredient library", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The way to sharing logged meals with Health Connect: what is shared, the switch and its status, on a page of its own. */
+@Composable
+private fun HealthRow(actions: SettingsActions) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClick = actions.onHealth)
+            .testTag("open-health"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Share meals", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "The meals you log, for other apps to read. Off unless you turn it on.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

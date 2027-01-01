@@ -551,6 +551,54 @@ data class NutritionUsualEntity(
     val updatedAt: Long = 0,
 )
 
+/**
+ * Whether meals are shared with Health Connect (v24, docs/design/health-connect.md): one row, about this install only.
+ * Never in a backup file; a restore turns [enabled] off and says so in [stoppedBy]. [verified]: whether reading back
+ * HyperShop's own records worked the last time it was tried.
+ */
+@Entity(tableName = "HealthSharing")
+data class HealthSharingEntity(
+    @PrimaryKey val id: Int = 1,
+    val enabled: Boolean = false,
+    val stoppedBy: String? = null,
+    val lastSyncAt: Long? = null,
+    val lastResult: String? = null,
+    val verified: Boolean? = null,
+)
+
+/**
+ * What is known of one meal's record in Health Connect, and whether there is something to do about it (v24): the
+ * fields of [com.robert4lyf.hypershop.core.health.HealthLedger], enums by name. A row is made when a meal is marked to
+ * share. It describes this install's Health Connect, so it is never in a backup file.
+ */
+@Entity(tableName = "HealthLedger", indices = [Index("pending")])
+data class HealthLedgerEntity(
+    @PrimaryKey val mealId: String,
+    val pending: Boolean = false,
+    val insertOnly: Boolean = false,
+    val hc: String = "NONE",
+    val hcVersion: Int? = null,
+    val hcExport: Long? = null,
+    val hcEnd: Long? = null,
+    val tryOp: String? = null,
+    val tryVersion: Int? = null,
+    val tryExport: Long? = null,
+    val tryEnd: Long? = null,
+    val failures: Int = 0,
+    val retryAt: Long = 0,
+    val error: String? = null,
+    val skipped: String? = null,
+)
+
+/** How much there is of each kind in [HealthLedgerEntity], for the page's status line. */
+data class HealthCounts(
+    val shared: Int,
+    val waiting: Int,
+    val failing: Int,
+    val removedOutside: Int,
+    val notWritten: Int,
+)
+
 /** A collection and its rows, read together so neither is seen without the other. */
 data class CollectionWithRecipes(
     @Embedded val collection: RecipeCollectionEntity,
