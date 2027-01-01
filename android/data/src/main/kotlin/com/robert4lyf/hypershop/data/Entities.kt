@@ -501,6 +501,20 @@ data class FreezerEntryEntity(
     val frozenOn: Long,
 )
 
+/**
+ * One thing you asked to be remembered for every recipe's nutrition (v22): which food a name means, or what one of
+ * something weighs, as [com.robert4lyf.hypershop.core.nutrition.UsualEntry] JSON under the entry's own
+ * [com.robert4lyf.hypershop.core.nutrition.UsualEntry.key]. Written only from a correction ticked "Remember for other
+ * recipes". It names no recipe and nothing of the list, and no rev moves with it.
+ */
+@Serializable
+@Entity(tableName = "NutritionUsual")
+data class NutritionUsualEntity(
+    @PrimaryKey val key: String,
+    val entry: String,
+    val updatedAt: Long = 0,
+)
+
 /** A collection and its rows, read together so neither is seen without the other. */
 data class CollectionWithRecipes(
     @Embedded val collection: RecipeCollectionEntity,

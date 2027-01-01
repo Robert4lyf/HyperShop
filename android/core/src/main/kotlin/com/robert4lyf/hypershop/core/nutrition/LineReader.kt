@@ -263,6 +263,47 @@ internal class LineReader(
         return SIZES.firstOrNull { it in words }
     }
 
+    /**
+     * What the line says its food is, for what you asked to be remembered ([Said]): the name as read, and every other
+     * word on the line that is not known to say nothing about the food (its amount and unit, its size, how it was cut,
+     * "the", "of"). Known the wrong way round on purpose: a word this reader has never seen ("mini", "oat", "smoked",
+     * "skin") is part of what the line says, and a line with it is another line. Null for a line with no name to go
+     * by, or too much on it to be sure of.
+     */
+    fun said(
+        p: ParsedIngredient,
+        locale: UnitLocale,
+    ): Said? {
+        val name = FoodNames.key(FoodNames.words(p.name).filterNot { it in SIZE_WORDS })
+        if (name.isEmpty() || name.length > MAX_NAME) return null
+        val named = name.split(' ').toSet()
+        val rest =
+            (FoodNames.words(p.raw) + FoodNames.words(p.note.orEmpty()))
+                .filterNot { AMOUNT.matches(it) || it in SIZE_WORDS || it in UNIT_WORDS }
+                .map(FoodNames::singular)
+                .filterNot { it in named || it in SAYS_NOTHING || it in UNIT_WORDS }
+        val marks = (rest + listOfNotNull("tinned".takeIf { p.unit == QtyUnit.TIN })).distinct().sorted()
+        if (marks.size > MAX_MARKS) return null
+        return Said(if (locale == UnitLocale.US) UsualEntry.US else UsualEntry.METRIC, name, marks)
+    }
+
+    /** How a thing measured by the cup or spoon was cut or packed, as far as the line says: a cup chopped is not a cup whole. */
+    fun prep(p: ParsedIngredient): List<String> =
+        (FoodNames.words(p.raw) + FoodNames.words(p.note.orEmpty())).map(FoodNames::singular).filter {
+            it in CUT || it in PACKED
+        }.distinct().sorted()
+
+    /** The line says it is weighed or counted with its bone, skin, shell or peel. */
+    fun withWaste(p: ParsedIngredient): Boolean {
+        val all = " " + FoodNames.key(FoodNames.words(p.raw) + FoodNames.words(p.note.orEmpty())) + " "
+        return WASTE.any { " $it " in all }
+    }
+
+    /** The recipe gives a weight or a volume of its own beside a count or a cup, used or not: "2 chicken breasts (about 300g)". */
+    fun saysAWeight(p: ParsedIngredient): Boolean =
+        noteAmount(p.note)?.unit != null || p.metricAlt != null ||
+            (p.altQuantity != null && p.altUnit?.dimension != Dimension.COUNT) || WEIGHT_SAID.containsMatchIn(p.raw.lowercase())
+
     /** Whether a weight on [p] is of a tin with its liquid, for a food whose figures are for it drained. */
     fun weighedInTheTin(p: ParsedIngredient): Boolean {
         val words = FoodNames.words(p.raw) + FoodNames.words(p.note.orEmpty())
@@ -280,6 +321,53 @@ internal class LineReader(
         val PART_OF = Regex("""\b(?:zest|rind|peel)\s+(?:of|from)\b""")
         val CONTAINERS = setOf(QtyUnit.TIN, QtyUnit.JAR, QtyUnit.PACKET)
         val SIZES = listOf("small", "medium", "large")
+        const val MAX_NAME = 80
+
+        const val MAX_MARKS = 12
+
+        /** A size is not part of a food's name: it is matched on its own, for a weight ([size]). */
+        val SIZE_WORDS = setOf("small", "medium", "large", "extra", "sized", "size")
+
+        /** A number, or a number and its unit run together ("300g", "75cm"). "5%" is not one: that is said of the food. */
+        val AMOUNT = Regex("""\d+[a-z]{0,3}""")
+
+        /** How an amount is written. What the unit was is in the line as parsed; its word says nothing of the food. */
+        val UNIT_WORDS =
+            setOf(
+                "g", "gram", "grams", "kg", "kilo", "kilos", "kilogram", "kilograms", "oz", "ounce", "ounces", "lb", "lbs", "pound",
+                "pounds", "ml", "millilitre", "millilitres", "milliliter", "milliliters", "l", "litre", "litres", "liter", "liters",
+                "tsp", "tsps", "teaspoon", "teaspoons", "tbsp", "tbsps", "tbs", "tablespoon", "tablespoons", "cup", "cups", "clove",
+                "cloves", "stalk", "stalks", "stick", "sticks", "slice", "slices", "fillet", "fillets", "head", "heads", "bunch",
+                "bunches", "sprig", "sprigs", "piece", "pieces", "cm", "mm", "inch", "inches", "tin", "tins", "can", "cans", "jar",
+                "jars", "packet", "packets", "pack", "packs",
+            )
+
+        /** How something was cut or handled. One of it weighs the same; a cup of it does not ([prep]). */
+        val CUT =
+            setOf(
+                "chopped", "diced", "sliced", "grated", "shredded", "crushed", "cubed", "halved", "quartered", "finely", "roughly",
+                "coarsely", "thinly", "thickly", "lightly", "freshly", "beaten", "whisked", "peeled", "trimmed", "cut", "torn", "crumbled",
+                "sifted", "melted", "softened", "divided", "rinsed", "washed", "deseeded", "seeded", "chunk", "strip", "ring",
+                "wedge", "bite", "half", "halve", "quarter", "cube", "julienned", "slivered", "shaved", "snipped", "picked", "patted",
+            )
+
+        /** How a cup or a spoon was filled. */
+        val PACKED = setOf("packed", "heaped", "heaping", "rounded", "level", "scant", "generous", "loosely", "firmly")
+
+        /** Words that say nothing about which food it is or what one of it weighs. Everything not here is taken to. */
+        val SAYS_NOTHING =
+            CUT + PACKED +
+                setOf(
+                    "a", "an", "the", "of", "and", "for", "to", "into", "in", "on", "at", "with", "from", "by", "as", "their", "its",
+                    "it", "your", "you", "each", "plus", "more", "about", "approx", "approximately", "around", "note", "see", "recipe",
+                    "below", "above", "room", "temperature", "hot", "cold", "warm", "chilled", "lukewarm", "taste", "needed", "if",
+                    "preferred", "desired", "then", "well", "very", "until", "just", "good", "quality",
+                    // An amount in words is an amount: what it came to is in the line as parsed.
+                    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "dozen",
+                )
+
+        /** Any weight or volume written on the line, whatever it is of. */
+        val WEIGHT_SAID = Regex("""\d\s*(?:g|kg|oz|lb|lbs|ml|l|gram|grams|ounce|ounces|pound|pounds)\b""")
 
         /** Said of a food without making it another food. Anything not here stays in the name, and an unknown name is unknown. */
         val DESCRIPTORS =

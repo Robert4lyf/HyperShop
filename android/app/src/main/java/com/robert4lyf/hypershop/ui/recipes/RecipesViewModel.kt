@@ -20,6 +20,7 @@ import com.robert4lyf.hypershop.core.nutrition.NutritionReferenceLoader
 import com.robert4lyf.hypershop.core.nutrition.PortionsEdit
 import com.robert4lyf.hypershop.core.nutrition.RecipeIdentity
 import com.robert4lyf.hypershop.core.nutrition.RecipeNutrition
+import com.robert4lyf.hypershop.core.nutrition.UsualEntry
 import com.robert4lyf.hypershop.core.search.CollectionRule
 import com.robert4lyf.hypershop.core.search.RecipeSearch
 import com.robert4lyf.hypershop.data.AddedToList
@@ -758,22 +759,54 @@ class RecipesViewModel(
             }.distinctUntilChanged(),
             c.repository.observeRecipeNotes(),
             c.repository.observeLibrary(),
-        ) { key, _, _ -> key }
+            // What is remembered for every recipe: changed or forgotten anywhere, the open recipe is worked out again.
+            c.repository.observeUsual(),
+        ) { key, _, _, _ -> key }
             .mapLatest { key -> key?.let { k -> estimate(k)?.let { k to it } } }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private suspend fun estimate(key: String): RecipeNutrition? =
-        c.repository.nutritionSource(key)?.let { nutritionCalculator.estimate(it.lines, it.locale, it.servings, it.edits) }
+        c.repository.nutritionSource(key)?.let { nutritionCalculator.estimate(it.lines, it.locale, it.servings, it.edits, it.usual) }
 
     /** Foods in the table for what was typed into the correction's search. */
     fun searchFoods(query: String): List<Food> = NutritionReferenceLoader.default.search(query)
 
-    /** What you say about one line: for nutrition only. Neither the recipe nor the list changes. */
+    fun food(id: String): Food? = NutritionReferenceLoader.default.food(id)
+
+    /**
+     * What you say about one line: for nutrition only. Neither the recipe nor the list changes.
+     *
+     * [remember] is what was ticked "Remember for other recipes", as the screen showed it. It is kept only if the line,
+     * as the recipe has it now and with this correction, still lets exactly that be remembered; otherwise (the recipe
+     * was edited underneath, the line is gone) nothing at all is kept, and it says so. Kept with the correction or not
+     * at all.
+     */
     fun correctNutrition(
         key: String,
         edit: LineEdit,
-    ) = changeNutrition(key) { it.with(edit) }
+        remember: List<UsualEntry> = emptyList(),
+    ) = c.applicationScope.launch {
+        if (remember.isNotEmpty()) {
+            val source = c.repository.nutritionSource(key) ?: return@launch
+            val with = nutritionCalculator.estimate(source.lines, source.locale, source.servings, source.edits.with(edit), source.usual)
+            val line = with.lines.firstOrNull { it.key == edit.key }
+            if (line == null || remember.any { !nutritionCalculator.mayRemember(line, it) }) {
+                messages.send(UiMessage("That ingredient has changed. Nothing was kept."))
+                return@launch
+            }
+        }
+        keepNutrition(key, remember) { it.with(edit) }
+    }
+
+    /** What one of something usually weighs, changed for every recipe; [was] is the entry the screen showed. */
+    fun changeUsualWeight(
+        was: UsualEntry,
+        grams: String,
+    ) = c.applicationScope.launch { UsualFoods.change(c, messages, was, grams) }
+
+    /** One remembered thing forgotten: lines that say it go by the table's own rules again. Each recipe's own corrections stay. */
+    fun forgetUsual(was: UsualEntry) = c.applicationScope.launch { UsualFoods.forget(c, messages, was) }
 
     /** Back to what the app works out by itself for that line. */
     fun clearNutrition(
@@ -810,7 +843,7 @@ class RecipesViewModel(
     private fun changeNutrition(
         key: String,
         change: (NutritionEdits) -> NutritionEdits,
-    ) = c.applicationScope.launch { keepNutrition(key, change) }
+    ) = c.applicationScope.launch { keepNutrition(key, change = change) }
 
     /**
      * What was said about lines the recipe no longer has as they were is kept, unused: an edit put back finds it again.
@@ -818,6 +851,7 @@ class RecipesViewModel(
      */
     private suspend fun keepNutrition(
         key: String,
+        remember: List<UsualEntry> = emptyList(),
         change: (NutritionEdits) -> NutritionEdits,
     ) {
         val source = c.repository.nutritionSource(key) ?: return
@@ -827,7 +861,7 @@ class RecipesViewModel(
             val (used, unused) = next.lines.partition { it.key in live }
             next = next.copy(lines = used + unused.takeLast((LineEdit.MAX_LINES - used.size).coerceAtLeast(0)))
         }
-        if (!c.repository.setNutritionEdits(key, next)) messages.send(UiMessage("Couldn't keep that"))
+        if (!c.repository.setNutritionEdits(key, next, remember)) messages.send(UiMessage("Couldn't keep that"))
     }
 
     /** The recipe's own actions, shared with the Shopping tab's recipe view ([UseActions]). */

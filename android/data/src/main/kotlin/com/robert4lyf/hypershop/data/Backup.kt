@@ -8,6 +8,7 @@ import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
+import com.robert4lyf.hypershop.core.nutrition.UsualEntry
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -60,6 +61,8 @@ data class BackupData(
     val collectionRecipes: List<CollectionRecipeEntity> = emptyList(),
     /** What is in the freezer. Absent from older files. */
     val freezer: List<FreezerEntryEntity> = emptyList(),
+    /** What was asked to be remembered for every recipe's nutrition. Absent from older files: nothing is remembered. */
+    val nutritionUsual: List<NutritionUsualEntity> = emptyList(),
     val arrangementVersion: Int = 0,
 ) {
     /**
@@ -419,6 +422,12 @@ object BackupValidator {
             check(f.portions in 1..ListRepository.MAX_PORTIONS, "freezer ${f.id}: bad portions")
             check(f.frozenOn in 0..MAX_EPOCH_DAY, "freezer ${f.id}: bad day")
             check(f.libraryKey == null || f.libraryKey.length in 1..ListRepository.MAX_URL, "freezer ${f.id}: bad recipe key")
+        }
+        check(b.nutritionUsual.size <= UsualEntry.MAX_ENTRIES, "remembered foods: more than a backup can hold")
+        check(b.nutritionUsual.map { it.key }.toSet().size == b.nutritionUsual.size, "duplicate remembered foods")
+        // What the app would have written, under the key it would have written it under, or the file was made by hand.
+        for (u in b.nutritionUsual.take(UsualEntry.MAX_ENTRIES)) {
+            check(UsualEntry.decode(u.entry)?.key == u.key, "remembered food: unreadable, or not what its key says")
         }
         check(b.catalogVersion.length <= MAX_TEXT, "the catalogue version is too long")
         check((b.manualTitle?.length ?: 0) <= MAX_TEXT, "the hand-added title is too long")

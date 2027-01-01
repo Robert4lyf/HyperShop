@@ -660,6 +660,31 @@ interface ListDao {
     @Query("DELETE FROM RecipeNote")
     suspend fun clearRecipeNotes()
 
+    // ---- what is remembered for recipe nutrition ----------------------------------
+    @Query("SELECT * FROM NutritionUsual ORDER BY `key`")
+    fun observeNutritionUsual(): Flow<List<NutritionUsualEntity>>
+
+    @Query("SELECT * FROM NutritionUsual ORDER BY `key`")
+    suspend fun nutritionUsual(): List<NutritionUsualEntity>
+
+    @Query("SELECT * FROM NutritionUsual WHERE `key` = :key")
+    suspend fun nutritionUsual(key: String): NutritionUsualEntity?
+
+    @Query("SELECT COUNT(*) FROM NutritionUsual")
+    suspend fun countNutritionUsual(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putNutritionUsual(e: NutritionUsualEntity)
+
+    @Insert
+    suspend fun insertNutritionUsual(rows: List<NutritionUsualEntity>)
+
+    @Query("DELETE FROM NutritionUsual WHERE `key` = :key")
+    suspend fun deleteNutritionUsual(key: String)
+
+    @Query("DELETE FROM NutritionUsual")
+    suspend fun clearNutritionUsual()
+
     // ---- the freezer --------------------------------------------------------------
     @Query("SELECT * FROM FreezerEntry ORDER BY frozenOn, id")
     fun observeFreezer(): Flow<List<FreezerEntryEntity>>

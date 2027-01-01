@@ -10,7 +10,7 @@ import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.model.AisleCode
 
 @Database(
-    version = 21,
+    version = 22,
     exportSchema = true,
     entities = [
         MetaEntity::class, ItemEntity::class, ItemAliasEntity::class, RecipeEntity::class, RecipeLineEntity::class,
@@ -21,6 +21,7 @@ import com.robert4lyf.hypershop.core.model.AisleCode
         TripItemEntity::class, RegularEntity::class, RecipeNoteEntity::class,
         ShelfRankEntity::class, PendingLibraryEditEntity::class, StorePackEntity::class,
         RecipeCollectionEntity::class, CollectionRecipeEntity::class, FreezerEntryEntity::class,
+        NutritionUsualEntity::class,
     ],
 )
 abstract class HyperShopDatabase : RoomDatabase() {
@@ -278,6 +279,20 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 }
             }
 
+        /**
+         * v22: what you asked to be remembered for every recipe's nutrition ([NutritionUsualEntity]). A new table and
+         * nothing else: every row there was is as it was, and nothing is remembered for anyone yet.
+         */
+        val MIGRATION_21_22: Migration =
+            object : LiveKeyMigration(21, 22) {
+                override fun migrateTables(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `NutritionUsual` (`key` TEXT NOT NULL, `entry` TEXT NOT NULL, " +
+                            "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+                    )
+                }
+            }
+
         /** Seeds aisles, the store and its aisle order, staples and Meta (PLAN §3.4, §4). */
         val CALLBACK =
             object : Callback() {
@@ -343,6 +358,7 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 MIGRATION_18_19,
                 MIGRATION_19_20,
                 MIGRATION_20_21,
+                MIGRATION_21_22,
             )
                 .build()
 

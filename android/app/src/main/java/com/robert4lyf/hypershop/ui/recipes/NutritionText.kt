@@ -13,6 +13,8 @@ import com.robert4lyf.hypershop.core.nutrition.RecipeNutrition
 import com.robert4lyf.hypershop.core.nutrition.Share
 import com.robert4lyf.hypershop.core.nutrition.Skip
 import com.robert4lyf.hypershop.core.nutrition.Totals
+import com.robert4lyf.hypershop.core.nutrition.UsualEntry
+import com.robert4lyf.hypershop.core.nutrition.UsualKind
 import java.util.Locale
 
 /** What a saved recipe's nutrition card says. Numbers are rounded here, for reading, and nowhere before. */
@@ -232,7 +234,55 @@ internal object NutritionText {
             "weighed whole".takeIf { Caveat.WITH_WASTE in c },
             "amount guessed".takeIf { Caveat.AMOUNT_GUESSED in c },
             "yours".takeIf { Caveat.CORRECTED in c && Caveat.LABEL !in c },
+            "your usual food".takeIf { Caveat.USUAL_FOOD in c },
+            "your usual weight".takeIf { Caveat.USUAL_WEIGHT in c },
         ).takeIf { it.isNotEmpty() }?.joinToString(", ")
+
+    /** What a remembered entry is about, as a line would say it: "medium egg", "cup chopped green onion", "chicken breast (cooked)". */
+    private fun usualThing(e: UsualEntry): String {
+        val said = e.name + if (e.marks.isEmpty()) "" else e.marks.joinToString(", ", " (", ")")
+        return listOfNotNull(
+            e.size?.ifEmpty { null },
+            e.measure?.takeIf { it != UsualEntry.EACH },
+            e.prep.joinToString(" ").ifEmpty { null },
+            said,
+        ).joinToString(" ")
+    }
+
+    /**
+     * Exactly what is remembered, in a line: "1 medium egg = 58 g", "“milk” is Milk, whole, pasteurised, average".
+     * The scope it will be used for and no wider; never a recipe's total.
+     */
+    fun usualTitle(e: UsualEntry): String =
+        when (e.kind) {
+            UsualKind.WEIGHT -> "1 ${usualThing(e)} = ${e.grams} g"
+            UsualKind.FOOD -> "“${usualThing(e)}” is ${e.foodName.ifEmpty { e.food }}"
+        }
+
+    /** What it is counted as and where it applies: "Eggs, chicken, whole, raw · edible part · UK and metric recipes". */
+    fun usualDetail(e: UsualEntry): String =
+        listOfNotNull(
+            e.foodName.ifEmpty { e.food }.takeIf { e.kind == UsualKind.WEIGHT },
+            "edible part".takeIf { e.kind == UsualKind.WEIGHT },
+            if (e.region == UsualEntry.US) "American recipes" else "UK and metric recipes",
+        ).joinToString(" · ")
+
+    /** Under a line weighed or named by something remembered: whose it is, and that nothing was measured today. */
+    fun usualUsed(e: UsualEntry): String =
+        when (e.kind) {
+            UsualKind.WEIGHT -> "Your usual weight: ${usualTitle(e)}. Not weighed for this recipe."
+            UsualKind.FOOD -> "Your usual food: ${usualTitle(e)}."
+        }
+
+    /** One of something from the weight typed for so many: "58", "66.7". A third of a gram is not worth keeping. */
+    fun each(
+        grams: String,
+        count: Exact,
+    ): String = Exact.parseDecimal(grams)?.takeIf { it.isPositive && count.isPositive }?.let { plain1(it / count) }.orEmpty()
+
+    private fun plain1(e: Exact): String = e.rounded(1).stripTrailingZeros().toPlainString()
+
+    const val USUAL_SCOPE = "Used in every saved recipe that says this, now and later."
 
     /** Where a typical weight came from, for the line's own page: "USDA: Onions, yellow, raw, 143 g each". */
     fun source(p: Portion): String = "USDA FoodData Central ${p.fdcId}: ${p.fdcDescription}, ${p.wording}, ${plain(p.grams)} g"

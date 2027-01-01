@@ -114,6 +114,13 @@ and retry; `verify.sh` already does.
   make it "Estimated so far"; a gap makes it "Partial estimate"; a figure nobody has is "not known", never 0, and never
   "at least"; only traces is "a trace". The agreement is to that exact list (`RecipeIdentity.omittedHash`: lines, reasons,
   recipe, table) and to no line that joins it later. A seasoning the recipe weighs is read like any other line. Carbohydrate is by weight (CoFID's monosaccharide figure converted, `Food.carbohydrate`); fibre is AOAC only.
+- **Nothing about nutrition is remembered for other recipes unless it was ticked.** A correction is of one recipe.
+  "Remember for other recipes" (off each time) keeps a `UsualEntry`: which food a name means, or what *one* of something
+  weighs, never a total. It applies only to a line that says exactly the same (`Said`: the name, every word not known to
+  say nothing, the region; for a weight also the food, unit, size and cut), after a weight in the recipe and after what
+  you said about that recipe. Never learnt from or applied to optional, pinch or "A or B" lines, labels, left-out lines,
+  tins and packets, anything with its bone or shell, seasonings. A line in doubt is offered it, never given it. Add a
+  word to `LineReader.SAYS_NOTHING` only if it cannot make a line another food or another weight.
 - **The freezer is not stock.** `FreezerEntry` never touches the list or a review, moves no rev, and outlives its recipe.
 - **Room enums are stored by name**, never ordinal.
 - **An item's amount is the sum of its contributions.** Never store a total.

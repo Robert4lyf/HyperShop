@@ -32,6 +32,12 @@ enum class Caveat {
 
     /** From a label you typed, not from the table. */
     LABEL,
+
+    /** The food is one you asked to be remembered for a line that says this ([UsualEntry]). */
+    USUAL_FOOD,
+
+    /** Weighed by what you said one of it usually weighs: yours, and not measured for this recipe. */
+    USUAL_WEIGHT,
 }
 
 /**
@@ -127,6 +133,8 @@ data class LineNutrition(
     /** What you said about it, when that still applies. */
     val edit: LineEdit?,
     val outcome: Outcome,
+    /** What of it could be remembered for other recipes, and what remembered was used for it. */
+    val memory: LineMemory = LineMemory.NONE,
 )
 
 /** One nutrient over the counted lines. */
@@ -232,7 +240,15 @@ data class RecipeNutrition(
 
     private companion object {
         val AMOUNT_CAVEATS =
-            setOf(Caveat.RANGE, Caveat.DENSITY, Caveat.PORTION, Caveat.DRAINED, Caveat.EDIBLE_PART, Caveat.AMOUNT_GUESSED)
+            setOf(
+                Caveat.RANGE,
+                Caveat.DENSITY,
+                Caveat.PORTION,
+                Caveat.DRAINED,
+                Caveat.EDIBLE_PART,
+                Caveat.AMOUNT_GUESSED,
+                Caveat.USUAL_WEIGHT,
+            )
     }
 }
 
@@ -240,9 +256,14 @@ data class RecipeNutrition(
  * Works a saved recipe's nutrition out: each line read for its food and its weight ([LineReader]), your corrections
  * laid over that, the figures added up exactly, and the batch divided by the portions it makes.
  *
- * It is given the recipe as saved ([ParsedIngredient]s, the locale they were read in, what it says it serves) and
- * what you said about it, and nothing else. The shopping list is not an input: what was at home, what was bought,
- * what a trip ticked and how many it was put on the list for cannot change a number here.
+ * It is given the recipe as saved ([ParsedIngredient]s, the locale they were read in, what it says it serves), what
+ * you said about it, and what you asked to be remembered for every recipe ([Usual]), and nothing else. The shopping
+ * list is not an input: what was at home, what was bought, what a trip ticked and how many it was put on the list for
+ * cannot change a number here.
+ *
+ * In order: a weight in the recipe, then what you said about this recipe's line, then what you asked to be remembered
+ * for a line that says exactly this, then the table's own reading and its typical weights. What is remembered fills
+ * in where the reader has no answer or only a typical one; it never overrules the recipe or a correction of yours.
  */
 class NutritionCalculator(
     private val ref: NutritionReference = NutritionReferenceLoader.default,
@@ -255,13 +276,20 @@ class NutritionCalculator(
         /** What the recipe says it serves ([servingsOriginal]); null when it doesn't. There is no default. */
         servings: Int?,
         edits: NutritionEdits = NutritionEdits.NONE,
+        /** What you asked to be remembered for other recipes. Nothing, unless it is given. */
+        usual: Usual = Usual.NONE,
     ): RecipeNutrition {
         val keys = RecipeIdentity.keys(lines, locale)
         // Only what was said about a line that still says the same, among as many like it as there were.
         val valid = edits.lines.filter { it.problem() == null }
         val byKey = valid.associateBy { it.key }
         val recipe = RecipeIdentity.recipeHash(lines, locale)
-        val read = lines.mapIndexed { i, p -> byKey[keys[i]].let { e -> LineNutrition(i, p, keys[i], e, outcome(p, locale, e)) } }
+        val read =
+            lines.mapIndexed { i, p ->
+                val e = byKey[keys[i]]
+                val (outcome, memory) = line(p, locale, e, usual)
+                LineNutrition(i, p, keys[i], e, outcome, memory)
+            }
         // An agreement is to the list that was shown: these lines, for these reasons, by this table. Anything else
         // left out since (a correction taken back, a table that reads a line another way) was never agreed to.
         val left = read.mapNotNull { l -> (l.outcome as? Outcome.NotCounted)?.takeIf { !it.settled }?.let { l.key to it.why.name } }
@@ -292,6 +320,27 @@ class NutritionCalculator(
         )
     }
 
+    /**
+     * Whether [entry] is something [l] lets be remembered, [l] being the line with the correction that is being saved
+     * laid over it: exactly the entry this line makes for the food you chose or the weight you gave, and no other. So
+     * nothing is remembered of a line that is left out, not eaten, from a label, in doubt, a range, or that gives its
+     * own weight; and nothing under a scope the line does not have.
+     */
+    fun mayRemember(
+        l: LineNutrition,
+        entry: UsualEntry,
+    ): Boolean =
+        when (entry.kind) {
+            UsualKind.FOOD ->
+                l.edit?.food == entry.food &&
+                    l.memory.food?.let { scope -> ref.food(entry.food)?.let { UsualEntry.food(scope, it) } } == entry
+            UsualKind.WEIGHT -> {
+                val food = (l.outcome as? Outcome.Counted)?.food
+                food != null && l.edit?.grams != null &&
+                    l.memory.weight?.let { scope -> UsualEntry.weight(scope, food, entry.grams.orEmpty()) } == entry
+            }
+        }
+
     private fun totals(lines: List<LineNutrition>): Totals {
         val counted = lines.mapNotNull { it.outcome as? Outcome.Counted }
         return Totals(
@@ -307,33 +356,142 @@ class NutritionCalculator(
         )
     }
 
-    private fun outcome(
+    /**
+     * What may be remembered of [p] as a food choice: only where this reader has no food for it, or several. Never of
+     * a line that is optional, "to serve", a pinch or "A or B": those are decisions about one recipe.
+     */
+    private fun foodScope(
+        p: ParsedIngredient,
+        locale: UnitLocale,
+        read: FoodMatch,
+    ): FoodScope? {
+        // Weighed with its bone or peel: a food chosen by name would have that weight counted as meat.
+        if (oneRecipeOnly(p) || reader.withWaste(p)) return null
+        val open =
+            when (read) {
+                FoodMatch.None -> true
+                is FoodMatch.Choice -> !seasoning(read)
+                else -> false
+            }
+        if (!open) return null
+        return reader.said(p, locale)?.let { FoodScope(it, doubt = p.check) }
+    }
+
+    /**
+     * What may be remembered of [p] as the weight of one: so many of a thing (not tins, jars or packets), or cups or
+     * spoons of it, where the recipe gives no weight. Never of a line weighed with its bone or peel.
+     */
+    private fun weightScope(
+        p: ParsedIngredient,
+        locale: UnitLocale,
+        amount: Amount,
+        size: String?,
+    ): WeightScope? {
+        if (oneRecipeOnly(p)) return null
+        val (measure, count, range) =
+            when (amount) {
+                is Amount.Count -> Triple(amount.unit?.serial ?: UsualEntry.EACH, amount.n, amount.range)
+                is Amount.Millilitres -> {
+                    val unit = SAME_MEASURE[amount.measure] ?: return null
+                    Triple(unit.serial, amount.ml / Exact.of(unit.baseFactor(locale)!!), amount.range)
+                }
+                else -> return null
+            }
+        if (measure !in UsualEntry.MEASURES || !count.isPositive) return null
+        if (reader.withWaste(p)) return null
+        val said = reader.said(p, locale) ?: return null
+        return WeightScope(
+            said = said,
+            measure = measure,
+            size = size.orEmpty(),
+            prep = if (measure in UsualEntry.VOLUMES) reader.prep(p) else emptyList(),
+            count = count,
+            doubt = p.check || reader.saysAWeight(p),
+            uncertain = range || p.estimated,
+        )
+    }
+
+    /** Optional, a pinch, "A or B": what is said of such a line is said of this recipe and no other. */
+    private fun oneRecipeOnly(p: ParsedIngredient) = p.optional || p.unit == QtyUnit.PINCH || p.unit == QtyUnit.DASH || alternative(p)
+
+    private fun line(
         p: ParsedIngredient,
         locale: UnitLocale,
         edit: LineEdit?,
-    ): Outcome {
-        if (edit?.excluded == true) return Outcome.NotCounted(Skip.EXCLUDED)
-        edit?.label?.let { return labelled(p, locale, edit, it) }
+        usual: Usual,
+    ): Pair<Outcome, LineMemory> {
+        if (edit?.excluded == true) return Outcome.NotCounted(Skip.EXCLUDED) to LineMemory.NONE
+        edit?.label?.let { return labelled(p, locale, edit, it) to LineMemory.NONE }
         val asked = edit != null
         if (!asked) {
-            if (p.optional) return Outcome.NotCounted(Skip.OPTIONAL)
-            if (p.garnish && p.quantity == null) return Outcome.NotCounted(Skip.TO_SERVE)
+            if (p.optional) return Outcome.NotCounted(Skip.OPTIONAL) to LineMemory.NONE
+            if (p.garnish && p.quantity == null) return Outcome.NotCounted(Skip.TO_SERVE) to LineMemory.NONE
         }
-        val match = edit?.food?.let { id -> ref.food(id)?.let(FoodMatch::One) ?: FoodMatch.Choice(emptyList()) } ?: reader.match(p)
-        val corrected = edit?.food != null || edit?.grams != null
-        val amount = edit?.gramsValue?.let { Amount.Grams(it) } ?: reader.amount(p, locale)
+        val read = reader.match(p)
+        val written = reader.amount(p, locale)
         val size = reader.size(p)
+        // What you asked to be remembered for a line that says this, if its food is still the food it was.
+        val foodScope = foodScope(p, locale, read)
+        val knownFood = foodScope?.let { usual.food(it.said) }?.takeIf { e -> ref.food(e.food)?.let(e::isOf) == true && edit?.food == null }
+        val usedFood = knownFood?.takeIf { !foodScope.doubt }
+        val match =
+            edit?.food?.let { id -> ref.food(id)?.let(FoodMatch::One) ?: FoodMatch.Choice(emptyList()) }
+                ?: usedFood?.let { FoodMatch.One(ref.food(it.food)!!) }
+                ?: read
+        val corrected = edit?.food != null || edit?.grams != null
+        val amount = edit?.gramsValue?.let { Amount.Grams(it) } ?: written
         // Weighed with its bone, and you gave the weight without: it is the food the line would otherwise mean.
         val food =
             (match as? FoodMatch.One)?.food
                 ?: (match as? FoodMatch.WithWaste)?.takeIf { edit?.grams != null }?.foods?.singleOrNull { it.isDefault }
+        val weightScope = weightScope(p, locale, written, size)
+        val knownWeight = food?.let { f -> weightScope?.let { usual.weight(it, f) } }?.takeIf { edit?.grams == null }
+        val usedWeight = knownWeight?.takeIf { !weightScope!!.doubt }
+        val usualGrams = usedWeight?.let { weightScope!!.count * it.gramsValue!! }
+        val outcome = decide(p, locale, edit, match, food, amount, size, corrected, usedFood != null, usualGrams)
+        val weighedAsUsual = (outcome as? Outcome.Counted)?.caveats?.contains(Caveat.USUAL_WEIGHT) == true
+        // Nothing is learnt from a line the app leaves out, and nothing remembered is offered for one.
+        if (outcome is Outcome.NotCounted && usedFood == null) return outcome to LineMemory.NONE
+        return outcome to
+            LineMemory(
+                food = foodScope,
+                weight = weightScope.takeIf { outcome !is Outcome.NotCounted },
+                usedFood = usedFood,
+                usedWeight = usedWeight.takeIf { weighedAsUsual },
+                offeredFood = knownFood.takeIf { usedFood == null && outcome is Outcome.Unresolved },
+                offeredWeight = knownWeight.takeIf { usedWeight == null && outcome is Outcome.Unresolved },
+            )
+    }
+
+    private fun decide(
+        p: ParsedIngredient,
+        locale: UnitLocale,
+        edit: LineEdit?,
+        match: FoodMatch,
+        food: Food?,
+        amount: Amount,
+        size: String?,
+        corrected: Boolean,
+        usualFood: Boolean,
+        /** Grams by what you said one of it usually weighs, when that applies to this line. */
+        usualGrams: Exact?,
+    ): Outcome {
+        val asked = edit != null
         // A herb or a spice with nothing to say what it weighs is left out, and said to be: a doubt about which spice,
         // or about a spoon of it, is not worth a question. With a typical weight for it (a garlic clove) it is counted.
         // One the recipe weighs is not here at all: it goes on like any other line, so that a doubt about it is asked
         // ("10g paprika or cayenne"), a weight that can't be used is asked, and what is counted says how.
         if (!asked && seasoning(match) && amount !is Amount.Grams) {
-            val typical = food?.takeUnless { p.check }?.let { grams(p, it, amount, size, locale, weighedByYou = false) }
-            return typical?.let { counted(it.copy(caveats = it.caveats + setOfNotNull(Caveat.AMOUNT_GUESSED.takeIf { p.estimated }))) }
+            val typical = food?.takeUnless { p.check }?.let { grams(p, it, amount, size, locale, weighedByYou = false, usualGrams = null) }
+            return typical?.let {
+                counted(
+                    it.copy(
+                        caveats =
+                            it.caveats +
+                                setOfNotNull(Caveat.AMOUNT_GUESSED.takeIf { p.estimated }, Caveat.USUAL_FOOD.takeIf { usualFood }),
+                    ),
+                )
+            }
                 ?: Outcome.NotCounted(Skip.SEASONING)
         }
         if (food?.addsNothing == true && amount !is Amount.Grams) return Outcome.NotCounted(Skip.NOTHING_IN_IT)
@@ -359,9 +517,14 @@ class NutritionCalculator(
             else -> Unit
         }
         val weighed =
-            grams(p, food, amount, size, locale, weighedByYou = edit?.grams != null)
+            grams(p, food, amount, size, locale, weighedByYou = edit?.grams != null, usualGrams = usualGrams)
                 ?: return Outcome.Unresolved(if (needsEdible(food, amount)) Gap.NEEDS_EDIBLE_WEIGHT else Gap.NEEDS_WEIGHT, food = food)
-        val more = setOfNotNull(Caveat.CORRECTED.takeIf { corrected }, Caveat.AMOUNT_GUESSED.takeIf { p.estimated && edit?.grams == null })
+        val more =
+            setOfNotNull(
+                Caveat.CORRECTED.takeIf { corrected },
+                Caveat.AMOUNT_GUESSED.takeIf { p.estimated && edit?.grams == null },
+                Caveat.USUAL_FOOD.takeIf { usualFood },
+            )
         return counted(weighed.copy(caveats = weighed.caveats + more))
     }
 
@@ -413,17 +576,26 @@ class NutritionCalculator(
         size: String?,
         locale: UnitLocale,
         weighedByYou: Boolean,
+        /**
+         * So many times what you said one of it usually weighs: before any typical weight or density, which are nobody's
+         * in particular. Already the edible part, like a typical weight, and nothing is taken off it again.
+         */
+        usualGrams: Exact?,
     ): Weighed? =
         when (amount) {
             is Amount.Millilitres -> {
                 val range = setOfNotNull(Caveat.RANGE.takeIf { amount.range })
-                food.density?.let { Weighed(food, amount.ml * it, range + Caveat.DENSITY) }
+                usualGrams?.let { Weighed(food, it, range + Caveat.USUAL_WEIGHT) }
+                    ?: food.density?.let { Weighed(food, amount.ml * it, range + Caveat.DENSITY) }
                     ?: volumePortion(food, amount.measure)?.let { Weighed(food, byVolume(amount, it, locale), range + Caveat.PORTION, it) }
             }
             is Amount.Count -> {
                 val range = setOfNotNull(Caveat.RANGE.takeIf { amount.range })
                 // Already the edible part: no edible proportion is taken off it again.
-                countPortion(food, amount.unit, size, locale)?.let { Weighed(food, amount.n * it.gramsEach, range + Caveat.PORTION, it) }
+                usualGrams?.let { Weighed(food, it, range + Caveat.USUAL_WEIGHT) }
+                    ?: countPortion(food, amount.unit, size, locale)?.let {
+                        Weighed(food, amount.n * it.gramsEach, range + Caveat.PORTION, it)
+                    }
             }
             is Amount.Grams -> {
                 val range = setOfNotNull(Caveat.RANGE.takeIf { amount.range })

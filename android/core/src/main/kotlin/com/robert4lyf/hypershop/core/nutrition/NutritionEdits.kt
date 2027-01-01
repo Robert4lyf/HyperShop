@@ -79,7 +79,7 @@ object RecipeIdentity {
                 .joinToString(SEP),
         )
 
-    private fun sha(text: String): String =
+    internal fun sha(text: String): String =
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).take(HASH_BYTES)
             .joinToString("") { "%02x".format(it) }
 
