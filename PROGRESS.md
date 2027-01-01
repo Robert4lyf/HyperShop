@@ -1754,4 +1754,7 @@ log's own screens is touched.
     `HealthScreenTest` (14, also at 320 dp wide with text at 200%, and dark), `HealthJourneyTest` (8, through the app's
     own shell) (`:app`). Screenshots: `docs/screenshots/health-*.png`.
   - Not run on a phone: KNOWN_ISSUES 83; limits: 84. The phone test owed: `docs/plans/stage-4c-phone-smoke.md`.
+- [x] [4C-3] What was run and what was not: `docs/reports/stage-4c.md`. JVM evidence and phone evidence kept apart;
+  seventeen deliberate breakages, each caught; the gate on this tree. Stopped here for review: a draft pull request,
+  not merged. Next, by someone with a phone: `docs/plans/stage-4c-phone-smoke.md`.
 
