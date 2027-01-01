@@ -4,8 +4,8 @@
 invariants: `docs/design/health-connect.md`. What a reader goes by: `docs/health-connect-contract.md`. Why the
 dependency, the permission and the alias: `docs/decisions/004-health-connect.md`. The phone test owed:
 `docs/plans/stage-4c-phone-smoke.md`. Four commits: `[4C-1]` (the design, before any code), `[4C-2]` (the whole of it),
-`[4C-3]` (this report) and `[4C-4]`, the fixes to what an independent review of `75d623a` found ("The review of
-75d623a", at the end). Where they differ, what is said there is what is true now; rows above it that the review
+`[4C-3]` (this report), `[4C-4]`, the fixes to what an independent review of `75d623a` found ("The review of
+75d623a", at the end), and `[4C-5]`, one more from a review of `6e62c6d` (after it). Where they differ, what is said there is what is true now; rows above it that the review
 overturned have been corrected and say so. HyperShop is the writer only; BangGym's reader is another task.
 
 **Nothing here has run on a phone or against a real Health Connect.** Every claim below is one of two kinds, and says
@@ -235,6 +235,30 @@ its two tables gained a column each (`generation`, `owned`).
 
 `HYPERSHOP_SKIP_WATCH=1 tools/verify.sh`, once, on the tree that is committed as `[4C-4]`, this report included: all
 checks passed. The exact head, the counts and the run are in the pull request. Nothing was run on a phone.
+
+## The review of 6e62c6d (`[4C-5]`)
+
+One finding, in "Remove from Health Connect" only. Its deletes were checked (foreground, permission) before each
+batch; when Health Connect refused a batch and the ids were then sent one at a time, nothing was checked again before
+each of those calls, nor before the look at the end.
+
+Five tests were written against `6e62c6d` as it stood and all five failed there: with the app off the screen after a
+batch was refused, three more calls were made (`removeSendsNothingMoreOnceTheAppHasLeftTheScreenAfterABatchIsRefused`);
+after the first single call, two more (`…AfterTheFirstSingleCall`); with the permission or Health Connect itself gone
+after the first single call, one more was made and refused (`removeAsksAboutThePermissionBeforeEachSingleCall…`,
+`removeAsksWhetherHealthConnectIsThereBeforeEachSingleCall`); and with the app off the screen before the last look,
+the look was made and the removal called complete (`removeNeverSaysNothingIsLeftOnALookItCannotBelieve`, whose other
+cases, a look refused or showing nothing, already held).
+
+Now every call of a removal goes through `admitRemoval` first: the app on the screen, Health Connect there, the
+permission held. The batch, each single call, and the last look. Where one is not let through, nothing more is sent;
+what Health Connect had taken is forgotten by the ledger, what was never asked about is kept as it was, sharing stays
+off, and the answer is not complete. "Open Health Connect" and the message that points there are as they were. No new
+feature; the contract is untouched.
+
+`HealthShareReviewTest` is 34 tests. The gate: `HYPERSHOP_SKIP_WATCH=1 tools/verify.sh`, once, on the tree committed as
+`[4C-5]`, this paragraph included: all checks passed. The head and the counts are in the pull request. Not run on a
+phone.
 
 ## Limits
 

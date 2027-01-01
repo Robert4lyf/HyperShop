@@ -675,18 +675,14 @@ class HealthShare(
             var left: Set<String>? = null
             var error: HealthError? = null
             try {
-                if (store.availability() != HealthAvailability.AVAILABLE) throw HealthFailure(HealthError.UNAVAILABLE)
-                if (!store.canWrite()) throw HealthFailure(HealthError.NO_PERMISSION)
+                admitRemoval()
                 found = ownIds()
                 // Showing us a record of ours, now or before, is what makes "nothing there" mean something.
                 believed = found != null && (found.isNotEmpty() || sharing().verified == true)
                 val known = dao.heldHealthLedger().mapNotNull { HealthContract.clientRecordId(it.mealId) }
-                for (chunk in (found.orEmpty() + known).distinct().chunked(HealthPlanner.BATCH)) {
-                    // Each call on its own: the app still on the screen, the permission still held.
-                    if (!foreground()) throw HealthFailure(HealthError.TRANSIENT)
-                    if (!store.canWrite()) throw HealthFailure(HealthError.NO_PERMISSION)
-                    delete(chunk, accepted, refused)
-                }
+                for (chunk in (found.orEmpty() + known).distinct().chunked(HealthPlanner.BATCH)) delete(chunk, accepted, refused)
+                // The look that would say nothing is left is a call like any other: not made from off the screen.
+                admitRemoval()
                 left = ownIds()
             } catch (f: HealthFailure) {
                 error = f.kind
@@ -725,8 +721,22 @@ class HealthShare(
         store.own(0, repo.clock() + LOOK_MARGIN)?.map { it.clientRecordId }?.filter { HealthContract.mealId(it) != null }?.toSet()
 
     /**
+     * What lets one call of "Remove" through, asked immediately before every one of them: the app on the screen, Health
+     * Connect there, the permission held. (The sync's [Pass.admit] also asks about the switch, the log and the meal's
+     * row; none of those is what a removal stands on: it was asked for by name, turns the switch off itself, and names
+     * records, not meals.) Where one fails the removal stops there: what Health Connect has taken is noted, what was
+     * never asked about is kept as it was, and nothing is said to be complete.
+     */
+    private suspend fun admitRemoval() {
+        if (!foreground()) throw HealthFailure(HealthError.TRANSIENT)
+        if (store.availability() != HealthAvailability.AVAILABLE) throw HealthFailure(HealthError.UNAVAILABLE)
+        if (!store.canWrite()) throw HealthFailure(HealthError.NO_PERMISSION)
+    }
+
+    /**
      * Deletes [ids], together or, where Health Connect will not take them together, each on its own: those it took
-     * join [accepted], those it still would not take [refused]. Anything else stops the removal (thrown).
+     * join [accepted], those it still would not take [refused]. Every call, the one for all of them and each single one
+     * after it, is let through by [admitRemoval] first. Anything else stops the removal (thrown).
      */
     private suspend fun delete(
         ids: List<String>,
@@ -734,6 +744,7 @@ class HealthShare(
         refused: MutableSet<String>,
     ) {
         try {
+            admitRemoval()
             store.delete(ids)
             accepted += ids
             return
@@ -742,6 +753,7 @@ class HealthShare(
         }
         for (id in ids) {
             try {
+                admitRemoval()
                 store.delete(listOf(id))
                 accepted += id
             } catch (f: HealthFailure) {

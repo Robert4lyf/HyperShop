@@ -235,7 +235,10 @@ every app's; holding that to be sure of our own would be the wrong trade. What c
 
 Sharing goes off first. The ids are those the ledger says were or may have been written **and** those a look finds,
 together; each is a meal record's id (`hypershop.meal.1.` and a UUID) or it is not named. Deleted by id, in batches of
-50, each call only with the app on the screen and the permission held. Then a second look.
+50. Every call is let through on its own first (`admitRemoval`): the app on the screen, Health Connect there, the
+permission held. That is the call for a batch, each single call after a batch is refused, and the second look at the
+end. Where one is not let through the removal stops there: what Health Connect has taken is noted, what was never
+asked about is kept as it was, and it is not complete.
 
 - The ledger forgets a record only when Health Connect took its delete and it is not seen afterwards.
 - One whose delete is refused (it may not be there; what a delete of a missing id does is not documented), or that is

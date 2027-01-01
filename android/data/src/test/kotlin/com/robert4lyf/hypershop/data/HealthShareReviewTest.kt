@@ -708,4 +708,144 @@ class HealthShareReviewTest {
             assertEquals(Held.NONE.name, ledger(a)!!.hc)
             assertNull(ledger(ghost)!!.tryOp)
         }
+
+    // ==== 5. the review of 6e62c6d: "Remove" lets each call through too, the one-by-one ones included ==========
+
+    /** Three shared meals, the last one's record gone: with a delete of a missing id refused, the three together are refused. */
+    private suspend fun threeWithOneMissing(): List<LoggedMeal> {
+        fake.rejectMissingDelete = true
+        on()
+        val all = listOf("A", "B", "C").mapIndexed { i, n -> log(n, at = at(time = LocalTime.of(9 + i, 0))) }
+        health.sync()
+        fake.records.remove(cid(all[2]))
+        fake.calls.clear()
+        fake.deleted.clear()
+        return all
+    }
+
+    private suspend fun assertNothingWentAndNothingIsClaimed(
+        result: RemoveResult,
+        all: List<LoggedMeal>,
+    ) {
+        assertFalse(result.complete)
+        assertEquals(0, result.removed)
+        assertEquals(3, result.retained)
+        for (m in all) assertEquals(m.name, Held.PRESENT.name, ledger(m)!!.hc)
+        assertFalse(status().enabled)
+    }
+
+    @Test
+    fun removeSendsNothingMoreOnceTheAppHasLeftTheScreenAfterABatchIsRefused() =
+        runBlocking {
+            val all = threeWithOneMissing()
+            // The app is on the screen when the three are sent together, and gone by the time they are refused.
+            var n = 0
+            fake.onCanWrite = { if (++n == 2) foreground = false }
+            val result = health.removeAll()
+            // The one call, refused. None sent singly after it.
+            assertEquals(listOf("delete 3"), fake.calls.filter { it.startsWith("delete") })
+            assertEquals(HealthError.TRANSIENT, result.error)
+            assertNothingWentAndNothingIsClaimed(result, all)
+            assertEquals(2, fake.records.size)
+            // Back on the screen and asked again, it goes on from what is true.
+            foreground = true
+            fake.onCanWrite = null
+            val again = health.removeAll()
+            assertNull(again.error)
+            assertEquals(2, again.removed)
+            assertTrue(fake.records.isEmpty())
+        }
+
+    @Test
+    fun removeSendsNothingMoreOnceTheAppHasLeftTheScreenAfterTheFirstSingleCall() =
+        runBlocking {
+            val (a, b, c) = threeWithOneMissing()
+            fake.afterChange = once { foreground = false }
+            val result = health.removeAll()
+            assertEquals(listOf("delete 3", "delete 1"), fake.calls.filter { it.startsWith("delete") })
+            assertEquals(HealthError.TRANSIENT, result.error)
+            assertFalse(result.complete)
+            // The one Health Connect took is noted as gone; the two never asked about are kept as they were.
+            assertNull(rec(a))
+            assertNotNull(rec(b))
+            assertEquals(1, result.removed)
+            assertEquals(2, result.retained)
+            assertEquals(Held.NONE.name, ledger(a)!!.hc)
+            assertEquals(Held.PRESENT.name, ledger(b)!!.hc)
+            assertEquals(Held.PRESENT.name, ledger(c)!!.hc)
+            assertFalse(status().enabled)
+            assertEquals(2, status().shared)
+        }
+
+    @Test
+    fun removeAsksAboutThePermissionBeforeEachSingleCallAndNotOfHealthConnectByTryingIt() =
+        runBlocking {
+            val (a, b, c) = threeWithOneMissing()
+            fake.afterChange = once { fake.permission = false }
+            val result = health.removeAll()
+            // Not submitted and refused: not submitted.
+            assertEquals(listOf("delete 3", "delete 1"), fake.calls.filter { it.startsWith("delete") })
+            assertEquals(listOf(cid(a), cid(b), cid(c), cid(a)), fake.deleted)
+            assertEquals(HealthError.NO_PERMISSION, result.error)
+            assertFalse(result.complete)
+            assertEquals(1, result.removed)
+            assertEquals(2, result.retained)
+            assertEquals(Held.NONE.name, ledger(a)!!.hc)
+            assertEquals(Held.PRESENT.name, ledger(b)!!.hc)
+            assertEquals(Held.PRESENT.name, ledger(c)!!.hc)
+            assertFalse(status().enabled)
+        }
+
+    @Test
+    fun removeAsksWhetherHealthConnectIsThereBeforeEachSingleCall() =
+        runBlocking {
+            val (a, b, c) = threeWithOneMissing()
+            fake.afterChange = once { fake.available = HealthAvailability.NEEDS_UPDATE }
+            val result = health.removeAll()
+            assertEquals(listOf("delete 3", "delete 1"), fake.calls.filter { it.startsWith("delete") })
+            assertEquals(HealthError.UNAVAILABLE, result.error)
+            assertFalse(result.complete)
+            assertEquals(Held.NONE.name, ledger(a)!!.hc)
+            assertEquals(Held.PRESENT.name, ledger(b)!!.hc)
+            assertEquals(Held.PRESENT.name, ledger(c)!!.hc)
+            assertFalse(status().enabled)
+        }
+
+    @Test
+    fun removeNeverSaysNothingIsLeftOnALookItCannotBelieve() =
+        runBlocking {
+            // Nothing known, nothing found, and no look has ever shown a record of ours: nothing to delete, and no
+            // ground for saying that nothing is there.
+            on()
+            val empty = health.removeAll()
+            assertNull(empty.error)
+            assertEquals(0, empty.removed)
+            assertFalse(empty.complete)
+            // The same where every delete is taken and the look afterwards is refused, or shows nothing at all.
+            for (blind in listOf<() -> Unit>({ fake.canRead = false }, { fake.readsNothing = true })) {
+                fake.canRead = true
+                fake.readsNothing = false
+                on()
+                log()
+                health.sync()
+                blind()
+                // Whatever was believed before, this look is not one to go by.
+                r.db.dao().putHealthSharing(r.db.dao().healthSharing()!!.copy(verified = null))
+                val result = health.removeAll()
+                assertNull(result.error)
+                assertEquals(1, result.removed)
+                assertEquals(0, result.retained)
+                assertFalse(result.complete)
+            }
+            // And the app leaving before the look afterwards: everything was taken, and still nothing is claimed.
+            fake.canRead = true
+            fake.readsNothing = false
+            on()
+            log()
+            health.sync()
+            fake.afterChange = once { foreground = false }
+            val unseen = health.removeAll()
+            assertFalse(unseen.complete)
+            assertEquals(1, unseen.removed)
+        }
 }

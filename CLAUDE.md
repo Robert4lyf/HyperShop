@@ -162,7 +162,8 @@ and retry; `verify.sh` already does.
   nothing, makes it another log (`generation`) and ends `owned` (`HealthShare.restored`, in the restore's transaction);
   neither table is in a backup file; a database that turns up on another install has its ledger emptied (`checkEpoch`).
   A record removed in Health Connect is not written again. Deletes are by a meal record's `clientRecordId` only, and
-  "Remove from Health Connect" forgets only what it saw go and is `complete` only on a look it can believe.
+  "Remove from Health Connect" forgets only what it saw go and is `complete` only on a look it can believe; each of
+  its calls, the single ones after a refused batch and the last look included, goes through `admitRemoval` first.
 - **The freezer is not stock.** `FreezerEntry` never touches the list or a review, moves no rev, and outlives its recipe.
 - **Room enums are stored by name**, never ordinal.
 - **An item's amount is the sum of its contributions.** Never store a total.

@@ -1776,4 +1776,11 @@ log's own screens is touched.
     (18); `HealthScreenTest` (16), `HealthJourneyTest` (8), `HealthConnectStoreTest` (11). Twenty-one deliberate
     breakages of the fixes, each caught. What was found, how each was reproduced, and what it costs:
     `docs/reports/stage-4c.md`, "The review of 75d623a". Limits: KNOWN_ISSUES 86. Still not run on a phone.
+- [x] [4C-5] The review of `6e62c6d`: one finding, reproduced by five failing tests first. No new feature, no change
+  to the contract.
+  - **"Remove" lets each of its calls through too.** A batch was checked before it was sent; the single calls after a
+    refused batch, and the look at the end, were not. Now `admitRemoval` before every one: foreground, Health Connect
+    there, permission held. Stopped part-way, what was taken is noted, the rest is kept, sharing stays off and nothing
+    is called complete.
+  - Check: `HealthShareReviewTest` (34). `docs/reports/stage-4c.md`, "The review of 6e62c6d". Still not run on a phone.
 
