@@ -96,6 +96,9 @@ class FreezerViewModel(
 
     private val messages = Channel<UiMessage>(Channel.BUFFERED)
     val events: Flow<UiMessage> = messages.receiveAsFlow()
+
+    /** "Log meal" on a line: a portion of that batch eaten. Taking a portion out with the stepper logs nothing. */
+    val logging = com.robert4lyf.hypershop.ui.meals.MealLogging(c) { messages.send(it) }
 }
 
 /** Portions into the freezer from any screen, and what to say about it, with Undo. */

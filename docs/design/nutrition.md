@@ -4,7 +4,8 @@ An honest, low-effort estimate of what is in a portion of a saved recipe, for UK
 you say what you ate and pass that to Health Connect, where BangGym can read it. It is not a calorie diary yet, and
 Stage 4A logs nothing.
 
-This note is the design of Stage 4A, which is built, and the seams it leaves for 4B to 4D, which are not.
+This note is the design of Stage 4A, which is built, and the seams it leaves for 4C and 4D, which are not. Stage 4B,
+the meal log, is built and has its own note: `docs/design/meal-log.md`.
 
 ## Stage 4A: what is built
 
@@ -252,17 +253,10 @@ Not built. Written down so that 4A does not have to be undone.
 
 ### 4B: what you ate
 
-- One tap for a portion (and ½, 1½, 2) from the cooking view, from this week's meals and from the freezer.
-- A **batch snapshot**, immutable: when a recipe is cooked, the estimate as it stood is frozen into a row
-  (`recipe` hash, reference version, batch totals per nutrient with their unknown and trace counts, portions made, the
-  date). Portions eaten point at a snapshot, never at the live recipe, so a later edit or a new food table cannot
-  rewrite a day already eaten. `RecipeNutrition` already carries everything a snapshot needs; `Exact` values are
-  stored as text.
-- A frozen portion carries its snapshot's id (`FreezerEntry` gains a nullable column), so a portion eaten in March is
-  the batch cooked in January.
-- Extras and favourites: things eaten that are no recipe (a label's figures kept by name).
-- A partial estimate may be logged, and stays marked partial for good. It is never rounded up to complete.
-- Seam in 4A: `Totals * Exact` and `/ Exact` are exact; `PortionsFrom` and `complete(nutrient)` travel with the totals.
+Built: `docs/design/meal-log.md`. What differs from the sketch that stood here: a logged meal keeps its own snapshot
+of one portion (taken from the recipe when it is logged, or from the freezer batch, which takes one when it is frozen)
+rather than pointing at a shared batch row; nothing is snapshotted by "Mark as cooked", which is not eating; and there
+are no favourites for things that are no recipe yet.
 
 ### 4C: Health Connect
 

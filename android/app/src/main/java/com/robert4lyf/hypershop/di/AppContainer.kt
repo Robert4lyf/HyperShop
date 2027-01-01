@@ -137,6 +137,9 @@ class AppContainer(
     /** The weekly meal plan and Buy again (Release B): all writes through [repository]. */
     val planner = com.robert4lyf.hypershop.data.Planner(repository)
     val buyAgain = com.robert4lyf.hypershop.data.BuyAgain(repository)
+
+    /** The meal log (Stage 4B): written only when a meal is logged, and read by its own screen. */
+    val meals = com.robert4lyf.hypershop.data.MealLog(repository)
     val settings = Settings(dataStore)
     val shopStart = com.robert4lyf.hypershop.shopping.ShopStart(this)
     val log = RingLog()
@@ -313,6 +316,10 @@ class AppContainer(
         queueReview(id)
         return id
     }
+
+    /** Now, as the clock on the wall here says it: the day, the minute and the zone a meal eaten now is logged under. */
+    fun now(): com.robert4lyf.hypershop.core.nutrition.EatenAt =
+        com.robert4lyf.hypershop.core.nutrition.EatenAt.at(clock(), ZoneId.systemDefault())
 
     /** The local calendar day, so "today" resets at your midnight. */
     fun today(): LocalDate = Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault()).toLocalDate()

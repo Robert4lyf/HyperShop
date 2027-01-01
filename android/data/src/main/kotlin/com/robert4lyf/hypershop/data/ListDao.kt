@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -709,6 +710,34 @@ interface ListDao {
 
     @Query("DELETE FROM FreezerEntry")
     suspend fun clearFreezer()
+
+    // ---- the meal log -------------------------------------------------------------------
+
+    /** A day's meals, earliest first; the deleted ones are not in it. */
+    @Query("SELECT * FROM MealLog WHERE day = :day AND deletedAt IS NULL ORDER BY minute, createdAt, id")
+    fun observeMealLog(day: Long): Flow<List<MealLogEntity>>
+
+    @Query("SELECT * FROM MealLog WHERE id = :id")
+    suspend fun mealLog(id: String): MealLogEntity?
+
+    /** Every row, the deleted ones too. */
+    @Query("SELECT * FROM MealLog ORDER BY day, minute, createdAt, id")
+    suspend fun allMealLog(): List<MealLogEntity>
+
+    @Query("SELECT COUNT(*) FROM MealLog")
+    suspend fun countMealLog(): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertMealLog(e: MealLogEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertMealLogs(rows: List<MealLogEntity>)
+
+    @Update
+    suspend fun updateMealLog(e: MealLogEntity)
+
+    @Query("DELETE FROM MealLog")
+    suspend fun clearMealLog()
 
     // ---- collections of saved recipes ------------------------------------------
     @Transaction

@@ -1001,6 +1001,9 @@ class RecipesViewModel(
             cooked = null
         }
 
+    /** "Log meal" on a recipe's page or its cooking view: the review's own doing, and what it says afterwards. */
+    val logging = com.robert4lyf.hypershop.ui.meals.MealLogging(c) { messages.send(it) }
+
     /** "Put in the freezer" on a recipe's page or its cooking view. */
     fun putInFreezer(
         row: LibraryRow,

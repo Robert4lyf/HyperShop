@@ -7,6 +7,8 @@ import com.robert4lyf.hypershop.core.model.AisleCode
 import com.robert4lyf.hypershop.core.model.ParsedIngredient
 import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.Rational
+import com.robert4lyf.hypershop.core.nutrition.FigureSource
+import com.robert4lyf.hypershop.core.nutrition.MealSnapshot
 import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
 import com.robert4lyf.hypershop.core.nutrition.UsualEntry
 import kotlinx.serialization.Serializable
@@ -63,6 +65,8 @@ data class BackupData(
     val freezer: List<FreezerEntryEntity> = emptyList(),
     /** What was asked to be remembered for every recipe's nutrition. Absent from older files: nothing is remembered. */
     val nutritionUsual: List<NutritionUsualEntity> = emptyList(),
+    /** The meals logged as eaten, the deleted ones too. Absent from older files: nothing was logged. */
+    val mealLog: List<MealLogEntity> = emptyList(),
     val arrangementVersion: Int = 0,
 ) {
     /**
@@ -142,6 +146,9 @@ object BackupValidator {
         text.length <= MAX_JSON && runCatching { json.decodeFromString(QtyBase.serializer(), text) }.getOrNull()?.let(::sound) == true
 
     private val json = Json { ignoreUnknownKeys = true }
+
+    /** Where a freezer batch's figures can be from: taken when it was frozen, or nothing known. */
+    private val BATCH_SOURCES = setOf(FigureSource.BATCH, FigureSource.NONE)
 
     /** What a page or Claude may say a recipe serves (the extractors keep 1..100). */
     private const val MAX_SERVINGS = 100
@@ -422,6 +429,20 @@ object BackupValidator {
             check(f.portions in 1..ListRepository.MAX_PORTIONS, "freezer ${f.id}: bad portions")
             check(f.frozenOn in 0..MAX_EPOCH_DAY, "freezer ${f.id}: bad day")
             check(f.libraryKey == null || f.libraryKey.length in 1..ListRepository.MAX_URL, "freezer ${f.id}: bad recipe key")
+            // What a batch held is a saved recipe's, and reads back as what the app writes, or the file was made by hand.
+            check(
+                f.batch == null || (f.libraryKey != null && MealSnapshot.decode(f.batch)?.source in BATCH_SOURCES),
+                "freezer ${f.id}: unreadable batch figures",
+            )
+        }
+        check(b.mealLog.size <= MealLog.MAX_MEALS, "meal log: more than a backup can hold")
+        // An id is a meal's for good: two rows under one would be two meals to one sync, or one meal eaten twice.
+        check(b.mealLog.map { it.id }.toSet().size == b.mealLog.size, "meal log: duplicate ids")
+        for (m in b.mealLog.take(MealLog.MAX_MEALS)) {
+            check(
+                m.id.length <= MAX_TEXT && m.name.length <= MAX_TEXT && m.snapshot.length <= MealSnapshot.MAX_JSON && MealLog.sound(m),
+                "meal ${m.id.take(40)}: not a meal the app could have logged",
+            )
         }
         check(b.nutritionUsual.size <= UsualEntry.MAX_ENTRIES, "remembered foods: more than a backup can hold")
         check(b.nutritionUsual.map { it.key }.toSet().size == b.nutritionUsual.size, "duplicate remembered foods")

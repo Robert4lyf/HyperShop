@@ -1675,3 +1675,46 @@ watch, the protocol, Health Connect or BangGym is touched.
     small yellow onion)") is now in doubt, and moved between two groups of what is still asked.
   - Check: `NutritionUsualTest` (18), `NutritionUsualStoreTest` (9), `NutritionRememberTest` (18),
     `NutritionUsualJourneyTest` (2). What was found and how each was reproduced: `docs/reports/stage-4a-remembered.md`.
+
+## Stage 4B: the meal log (`claude/jolly-euler-tymog6`, from d775437)
+
+Saying what you ate, from the recipes, the week's meals and the freezer already there. Android only. Design, flows and
+invariants: `docs/design/meal-log.md`. What was run and what was not: `docs/reports/stage-4b.md`. Not started: 4C, 4D.
+Nothing of the shopping parser, the catalogue, the list's meaning, the watch, the protocol, Health Connect or BangGym is
+touched; no permission, dependency or network call is added.
+
+- [x] [4B-1] What a logged meal is, and where it is kept.
+  - **Pure** (`core/nutrition/MealLog.kt`): `MealSnapshot` (one portion: five nutrients, each an amount or nothing,
+    with its `Coverage`, where it came from, and provenance), `PortionCount` (an exact fraction, 0 < n ≤ 20),
+    `EatenAt` (local day, minute, zone, offset), `DayLog` (a day's sums, with what is partial or not known).
+  - **Kept** (schema v23, additive): table `MealLog`; `FreezerEntry.batch`, a snapshot taken when a saved recipe's
+    portions are frozen. Nothing there before is changed; what was already frozen has no batch figures.
+  - **The store** (`data/MealLog.kt`): `log` (once per id; refused unless it is what the review showed), `edit` and
+    `delete` (of the version the screen saw), `restore`, `undo` (with the freezer portion, when one left).
+  - **Backup**: `BackupData.mealLog` and the batch; a file with a meal that could not have been logged is refused whole.
+  - Check: `MealLogTest` (16, `:core`); `MealLogStoreTest` (24), `MigrationTest` (+1, v1 all the way to v23) (`:data`).
+- [x] [4B-2] The screens.
+  - **"Log meal"** on a recipe's page, at the end of the cooking view and on a freezer line: the review (when, how many
+    portions, what will be logged), then "Log", with Undo.
+  - **Meal log**, from the knife and fork on the Recipes tab: a day's "Logged" figures and meals; "+" offers this
+    week's meals, the freezer, saved recipes and "Something else"; a meal opens to be changed or deleted.
+  - Check: `MealLogScreenTest` (22, also at 320 dp wide with text at 200%, and dark), `MealLogJourneyTest` (5, through
+    the app's own shell), `MealLogBackupFileTest` (2) (`:app`). Screenshots: `docs/screenshots/meal-log-*.png`,
+    `log-meal-*.png`, `freezer-log-meal-light.png`.
+  - Not run on a phone, and limits: KNOWN_ISSUES 78 to 80.
+- [x] [4B-3] The review of `36fde40`: five findings, each reproduced by a failing test first. No new feature.
+  - **A log that is not written changes nothing.** `log` took portions out of the freezer and could then still refuse
+    the meal. Every check now comes before the first write; portions leave only as the whole portions eaten, from the
+    stock the review showed.
+  - **A meal is of the very thing reviewed.** Only the figures were compared, so another freezer line under the same
+    id, or a recipe renamed, was logged under the old review. Now the kind, name, recipe, figures, freezer line and
+    batch are (`MealPreview.isWhatWasShown`).
+  - **Undo is whole or nothing, and says which.** It deleted the meal and then could fail to return the portion, or
+    return it to another line. Now `UndoResult`: undone; or nothing changed because the meal changed, the line is
+    another line, there is no room, or a backup was restored since.
+  - **A meal's page is of the version it opened on.** It followed the live meal with its old fields; changed
+    elsewhere, it now closes and says so.
+  - **Nothing is eaten at a time still to come**, to the minute, in the store and said in the review. The review shows
+    the time that will be logged (02:30 for a skipped 01:30), and a time not changed keeps its moment.
+  - Check: `MealLogReviewTest` (12, `:data`; 9 failed before the fix); `MealLogScreenTest` (+7), `MealLogJourneyTest`
+    (+3) (`:app`). What was found and how each was reproduced: `docs/reports/stage-4b.md`.

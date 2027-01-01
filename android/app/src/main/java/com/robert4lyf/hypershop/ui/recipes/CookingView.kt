@@ -62,6 +62,8 @@ internal fun CookingView(
     onFreeze: (Int, LocalDate) -> Unit,
     /** "Mark as cooked" (true), offered while it is ready to cook, and its Undo (false). */
     onCooked: (Boolean) -> Unit = {},
+    /** "Log meal": the review of a portion eaten. Nothing else here logs one. */
+    onLog: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -172,6 +174,10 @@ internal fun CookingView(
                                 Icon(Icons.Rounded.AcUnit, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.size(8.dp))
                                 Text(PUT_IN_FREEZER)
+                            }
+                            // Eaten is its own thing to say: cooked, or frozen, is neither.
+                            FilledTonalButton(onClick = onLog, modifier = Modifier.heightIn(min = 48.dp).testTag("cooking-log")) {
+                                Text(com.robert4lyf.hypershop.ui.meals.MealLogText.LOG_MEAL)
                             }
                         }
                     }
