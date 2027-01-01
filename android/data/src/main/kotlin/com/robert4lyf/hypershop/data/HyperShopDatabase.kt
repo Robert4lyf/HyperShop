@@ -10,7 +10,7 @@ import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.model.AisleCode
 
 @Database(
-    version = 22,
+    version = 23,
     exportSchema = true,
     entities = [
         MetaEntity::class, ItemEntity::class, ItemAliasEntity::class, RecipeEntity::class, RecipeLineEntity::class,
@@ -21,7 +21,7 @@ import com.robert4lyf.hypershop.core.model.AisleCode
         TripItemEntity::class, RegularEntity::class, RecipeNoteEntity::class,
         ShelfRankEntity::class, PendingLibraryEditEntity::class, StorePackEntity::class,
         RecipeCollectionEntity::class, CollectionRecipeEntity::class, FreezerEntryEntity::class,
-        NutritionUsualEntity::class,
+        NutritionUsualEntity::class, MealLogEntity::class,
     ],
 )
 abstract class HyperShopDatabase : RoomDatabase() {
@@ -293,6 +293,26 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 }
             }
 
+        /**
+         * v23: the meal log ([MealLogEntity]), and what a freezer batch held when it was frozen
+         * ([FreezerEntryEntity.batch]). A new table and a new nullable column: every row there was is as it was, nothing
+         * is logged for anyone, and what is already in the freezer has no batch figures, which is the truth about it.
+         */
+        val MIGRATION_22_23: Migration =
+            object : LiveKeyMigration(22, 23) {
+                override fun migrateTables(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `MealLog` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                            "`day` INTEGER NOT NULL, `minute` INTEGER NOT NULL, `offsetSeconds` INTEGER NOT NULL, " +
+                            "`zone` TEXT NOT NULL, `portions` TEXT NOT NULL, `snapshot` TEXT NOT NULL, `libraryKey` TEXT, " +
+                            "`version` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                            "`deletedAt` INTEGER, PRIMARY KEY(`id`))",
+                    )
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_MealLog_day` ON `MealLog` (`day`)")
+                    db.execSQL("ALTER TABLE `FreezerEntry` ADD COLUMN `batch` TEXT")
+                }
+            }
+
         /** Seeds aisles, the store and its aisle order, staples and Meta (PLAN §3.4, §4). */
         val CALLBACK =
             object : Callback() {
@@ -359,6 +379,7 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 MIGRATION_19_20,
                 MIGRATION_20_21,
                 MIGRATION_21_22,
+                MIGRATION_22_23,
             )
                 .build()
 

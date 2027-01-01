@@ -33,6 +33,9 @@ import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
+import com.robert4lyf.hypershop.core.nutrition.FigureSource
+import com.robert4lyf.hypershop.core.nutrition.MealSnapshot
+import com.robert4lyf.hypershop.core.nutrition.NutritionCalculator
 import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
 import com.robert4lyf.hypershop.core.nutrition.Usual
 import com.robert4lyf.hypershop.core.nutrition.UsualChange
@@ -1084,8 +1087,27 @@ class ListRepository(
         combine(dao.observeFreezer(), dao.observeLibrary()) { rows, saved ->
             val titles = saved.associate { (it.libraryKey ?: "r:${it.id}") to it.title }
             rows.map {
-                FrozenFood(it.id, titles[it.libraryKey] ?: it.name, it.portions, LocalDate.ofEpochDay(it.frozenOn), it.libraryKey)
+                frozenFood(it, titles[it.libraryKey])
             }
+        }
+
+    internal fun frozenFood(
+        row: FreezerEntryEntity,
+        title: String?,
+    ) = FrozenFood(row.id, title ?: row.name, row.portions, LocalDate.ofEpochDay(row.frozenOn), row.libraryKey)
+
+    private val nutritionCalculator by lazy { NutritionCalculator() }
+
+    /**
+     * What one portion of the saved recipe [key] holds as it stands now, worked out from the recipe as saved and what
+     * was said about it ([nutritionSource]) and from nothing else. Null when it isn't saved. Call it in a transaction.
+     */
+    internal suspend fun portionNow(
+        key: String,
+        source: FigureSource,
+    ): MealSnapshot? =
+        nutritionSource(key)?.let {
+            MealSnapshot.of(nutritionCalculator.estimate(it.lines, it.locale, it.servings, it.edits, it.usual), source, clock())
         }
 
     /**
@@ -1102,18 +1124,28 @@ class ListRepository(
             val called = name.trim().take(MAX_TITLE).trim()
             val key = libraryKey?.takeIf { it.length in 1..MAX_URL }
             if (called.isEmpty() || portions < 1 || !freezable(frozenOn)) return@withTransaction null
+            // A saved recipe's batch keeps what a portion of it holds today: the recipe may be another by the time it is eaten.
+            val batch = key?.let { portionNow(it, FigureSource.BATCH) }
             val same =
                 dao.freezer().firstOrNull {
                     it.frozenOn == frozenOn.toEpochDay() && it.libraryKey == key &&
-                        (key != null || it.name.equals(called, ignoreCase = true))
+                        (key != null || it.name.equals(called, ignoreCase = true)) &&
+                        // One line is one batch: portions with other figures, or with none recorded, are another line.
+                        (if (batch == null) it.batch == null else batch.same(MealSnapshot.decode(it.batch)))
                 }
             val total = portions + (same?.portions ?: 0)
             if (total > MAX_PORTIONS) return@withTransaction null
-            val new = dao.putFreezerEntry(same?.copy(portions = total) ?: FreezerEntryEntity(0, key, called, total, frozenOn.toEpochDay()))
+            val new =
+                dao.putFreezerEntry(
+                    same?.copy(portions = total) ?: FreezerEntryEntity(0, key, called, total, frozenOn.toEpochDay(), batch?.encode()),
+                )
             same?.id ?: new
         }
 
-    /** "− N portions +": how many are left. None left, it goes; answers what was there, for Undo ([restoreFrozen]). */
+    /**
+     * "− N portions +": how many are left. None left, it goes; answers what was there, for Undo ([restoreFrozen]).
+     * Taking a portion out says nothing about it being eaten: nothing is logged.
+     */
     suspend fun setPortions(
         id: Long,
         portions: Int,
@@ -1262,7 +1294,7 @@ class ListRepository(
     }
 
     /** The library entry's latest saved copy, or null. */
-    private suspend fun savedCopy(
+    internal suspend fun savedCopy(
         key: String,
         except: Long? = null,
     ): RecipeEntity? =
@@ -2658,6 +2690,8 @@ class ListRepository(
                 freezer = dao.freezer(),
                 // As a restore would accept it: a row that can't be read is nobody's usual anything, and is left behind.
                 nutritionUsual = dao.nutritionUsual().filter { soundUsual(it) != null },
+                // The deleted ones too: a meal's id is never used again, and a later sync must hear that it went.
+                mealLog = dao.allMealLog().filter { MealLog.sound(it) },
                 arrangementVersion = 1,
             ).withKnownStores()
         }
@@ -2691,6 +2725,7 @@ class ListRepository(
             dao.clearCollections()
             dao.clearFreezer()
             dao.clearNutritionUsual()
+            dao.clearMealLog()
             dao.clearStorePacks()
             dao.clearShelfRanks()
             shelfCache = null
@@ -2744,6 +2779,7 @@ class ListRepository(
             dao.insertCollections(b.collections)
             dao.insertFreezer(b.freezer)
             dao.insertNutritionUsual(b.nutritionUsual)
+            dao.insertMealLogs(b.mealLog)
             dao.putCollectionRecipes(b.collectionRecipes)
             val ranks =
                 if (b.arrangementVersion == 0) {
@@ -2784,7 +2820,7 @@ class ListRepository(
     private fun skipRecipeIds(b: BackupData) {
         val keys =
             b.recipeNotes.map { it.libraryKey } + b.plannedMeals.map { it.libraryKey } + b.collectionRecipes.map { it.libraryKey } +
-                b.freezer.mapNotNull { it.libraryKey } + b.recipes.mapNotNull { it.libraryKey }
+                b.freezer.mapNotNull { it.libraryKey } + b.recipes.mapNotNull { it.libraryKey } + b.mealLog.mapNotNull { it.libraryKey }
         val rows = keys.filter { it.startsWith("r:") }.mapNotNull { it.drop(2).toLongOrNull() }
         val last = rows.filter { it in 1..Int.MAX_VALUE }.maxOrNull() ?: return
         val sql = db.openHelper.writableDatabase

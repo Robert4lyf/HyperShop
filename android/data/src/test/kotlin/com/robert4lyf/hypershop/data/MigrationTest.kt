@@ -105,6 +105,7 @@ class MigrationTest {
                     HyperShopDatabase.MIGRATION_19_20,
                     HyperShopDatabase.MIGRATION_20_21,
                     HyperShopDatabase.MIGRATION_21_22,
+                    HyperShopDatabase.MIGRATION_22_23,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -151,6 +152,7 @@ class MigrationTest {
                     HyperShopDatabase.MIGRATION_19_20,
                     HyperShopDatabase.MIGRATION_20_21,
                     HyperShopDatabase.MIGRATION_21_22,
+                    HyperShopDatabase.MIGRATION_22_23,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -263,6 +265,64 @@ class MigrationTest {
         assertTrue(c.isNull(2))
         c.close()
         db.close()
+    }
+
+    @Test
+    fun aV1InstallReachesTheMealLogWithEveryMigrationInOrder() {
+        helper.createDatabase(name, 1).apply {
+            execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_Item_mergeKey_live ON Item(mergeKey) WHERE deletedAt IS NULL")
+            execSQL("INSERT INTO Recipe VALUES (1,'https://example.com/chilli','Chilli',4,'METRIC',100,'WEB','RULES',NULL,0)")
+            execSQL("INSERT INTO RecipeUse VALUES (10,1,'RECIPE',4,500,NULL)")
+            close()
+        }
+        val all =
+            arrayOf(
+                HyperShopDatabase.MIGRATION_1_2,
+                HyperShopDatabase.MIGRATION_2_3,
+                HyperShopDatabase.MIGRATION_3_4,
+                HyperShopDatabase.MIGRATION_4_5,
+                HyperShopDatabase.MIGRATION_5_6,
+                HyperShopDatabase.MIGRATION_6_7,
+                HyperShopDatabase.MIGRATION_7_8,
+                HyperShopDatabase.MIGRATION_8_9,
+                HyperShopDatabase.MIGRATION_9_10,
+                HyperShopDatabase.MIGRATION_10_11,
+                HyperShopDatabase.MIGRATION_11_12,
+                HyperShopDatabase.MIGRATION_12_13,
+                HyperShopDatabase.MIGRATION_13_14,
+                HyperShopDatabase.MIGRATION_14_15,
+                HyperShopDatabase.MIGRATION_15_16,
+                HyperShopDatabase.MIGRATION_16_17,
+                HyperShopDatabase.MIGRATION_17_18,
+                HyperShopDatabase.MIGRATION_18_19,
+                HyperShopDatabase.MIGRATION_19_20,
+                HyperShopDatabase.MIGRATION_20_21,
+                HyperShopDatabase.MIGRATION_21_22,
+                HyperShopDatabase.MIGRATION_22_23,
+            )
+        // Room's own check of every table against the exported v23 schema.
+        val db = helper.runMigrationsAndValidate(name, 23, true, *all)
+        for ((table, rows) in listOf("Recipe" to 1, "RecipeUse" to 1, "PlannedMeal" to 1, "MealLog" to 0, "FreezerEntry" to 0)) {
+            db.query("SELECT COUNT(*) FROM $table").use {
+                it.moveToFirst()
+                assertEquals(table, rows, it.getInt(0))
+            }
+        }
+        db.close()
+        // Opened by the app itself, as an upgraded install is: the log can be written and read.
+        val room =
+            Room.databaseBuilder(ApplicationProvider.getApplicationContext(), HyperShopDatabase::class.java, name)
+                .addCallback(HyperShopDatabase.CALLBACK)
+                .addMigrations(*all)
+                .allowMainThreadQueries()
+                .build()
+        runBlocking {
+            val row = MealLogEntity("meal-0001", "OTHER", "Toast", 20_000, 480, 0, "Europe/London", "1", "{}", createdAt = 1, updatedAt = 1)
+            room.dao().insertMealLog(row)
+            assertEquals(listOf(row), room.dao().allMealLog())
+            assertEquals("https://example.com/chilli", room.dao().allRecipes().single().libraryKey)
+        }
+        room.close()
     }
 
     @Test

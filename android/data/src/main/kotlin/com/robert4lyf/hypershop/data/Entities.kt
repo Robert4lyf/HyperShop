@@ -499,6 +499,42 @@ data class FreezerEntryEntity(
     val name: String,
     val portions: Int,
     val frozenOn: Long,
+    /**
+     * What a portion of this batch held when it was frozen (v23), as
+     * [com.robert4lyf.hypershop.core.nutrition.MealSnapshot] JSON: a saved recipe's estimate as it stood that day. Null
+     * for something typed, and for everything frozen before v23: nobody wrote down what those held. Read only when a
+     * portion is logged as eaten; the freezer's own counting never looks at it.
+     */
+    val batch: String? = null,
+)
+
+/**
+ * One meal you said you ate (v23, docs/design/meal-log.md). Written only by "Log" on the log's own review: nothing
+ * bought, planned, cooked, frozen or taken out of the freezer makes one. [id] is made once by the screen that asks,
+ * so asking twice writes once. [day], [minute], [offsetSeconds] and [zone] are the clock on the wall where it was eaten
+ * ([com.robert4lyf.hypershop.core.nutrition.EatenAt]); [portions] an exact fraction ("3/2"); [snapshot] what one
+ * portion held, frozen when it was logged ([com.robert4lyf.hypershop.core.nutrition.MealSnapshot] JSON) and never
+ * worked out again. [libraryKey] says which saved recipe it was and is followed nowhere. [version] goes up with every
+ * change; a deleted meal keeps its row ([deletedAt]) so its id is never used again.
+ */
+@Serializable
+@Entity(tableName = "MealLog", indices = [Index("day")])
+data class MealLogEntity(
+    @PrimaryKey val id: String,
+    /** [com.robert4lyf.hypershop.core.nutrition.MealKind], by name. */
+    val kind: String,
+    val name: String,
+    val day: Long,
+    val minute: Int,
+    val offsetSeconds: Int,
+    val zone: String,
+    val portions: String,
+    val snapshot: String,
+    val libraryKey: String? = null,
+    val version: Int = 1,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val deletedAt: Long? = null,
 )
 
 /**
