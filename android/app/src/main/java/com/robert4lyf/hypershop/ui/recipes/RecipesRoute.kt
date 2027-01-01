@@ -92,6 +92,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.robert4lyf.hypershop.core.nutrition.RecipeNutrition
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.ui.common.EmptyHero
 import com.robert4lyf.hypershop.ui.common.PillShape
@@ -180,6 +181,7 @@ fun RecipesRoute(
         onGoesWell = GoesWellActions(onAdd = { vm.addSuggested(it) }, onOpen = vm::openDetail, onClose = vm::closeGoesWell),
     )
     val detail by vm.detail.collectOnMain()
+    val nutrition by vm.nutrition.collectOnMain()
     // The photo picker: the system's, so no permission; the recipe it is for is kept across the trip there.
     var photoFor by rememberSaveable { mutableStateOf<String?>(null) }
     val picker =
@@ -230,6 +232,15 @@ fun RecipesRoute(
             today = container.today(),
             goesWell = goesWell.page?.takeIf { it.key == d.row.key }?.rows.orEmpty(),
             onOpenOther = vm::openDetail,
+            nutrition = nutrition?.takeIf { it.first == d.row.key }?.second,
+            onNutrition =
+                NutritionActions(
+                    onLine = { vm.correctNutrition(d.row.key, it) },
+                    onClear = { vm.clearNutrition(d.row.key, it) },
+                    onPortions = { vm.setPortionsMade(d.row.key, it) },
+                    search = vm::searchFoods,
+                    onOmitted = { vm.agreeOmitted(d.row.key, it) },
+                ),
         )
     }
     val editor by vm.collectionEditor.collectOnMain()
@@ -767,6 +778,8 @@ private fun RecipeDetailSheet(
     today: LocalDate = LocalDate.now(),
     goesWell: List<GoesWellRow> = emptyList(),
     onOpenOther: (LibraryRow) -> Unit = {},
+    nutrition: RecipeNutrition? = null,
+    onNutrition: NutritionActions = NutritionActions(),
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         // Another recipe from "Goes well with" starts at its own top.
@@ -783,6 +796,8 @@ private fun RecipeDetailSheet(
                 today,
                 goesWell,
                 onOpenOther,
+                nutrition,
+                onNutrition,
             )
         }
     }
@@ -804,6 +819,9 @@ fun RecipeDetailContent(
     today: LocalDate = LocalDate.now(),
     goesWell: List<GoesWellRow> = emptyList(),
     onOpenOther: (LibraryRow) -> Unit = {},
+    /** Stage 4A: an estimate of what is in a portion, or null while it is being worked out. */
+    nutrition: RecipeNutrition? = null,
+    onNutrition: NutritionActions = NutritionActions(),
 ) {
     var cooking by rememberSaveable(detail.row.key) { mutableStateOf(false) }
     var freezing by rememberSaveable(detail.row.key) { mutableStateOf(false) }
@@ -879,6 +897,8 @@ fun RecipeDetailContent(
                 InTheFreezer(detail.row, today)
             }
         }
+        // What a portion holds, after what goes in it and what to do with it. Nothing here is on the list or the watch.
+        nutrition?.let { n -> item(key = "nutrition") { NutritionCard(row.title, n, onNutrition, Modifier.padding(top = 8.dp)) } }
         if (goesWell.isNotEmpty()) item(key = "goes-well") { GoesWellSection(goesWell, onOpenOther) }
         // The method, kept from the page when it was imported: there even if the page has gone.
         methodSteps(row.method)

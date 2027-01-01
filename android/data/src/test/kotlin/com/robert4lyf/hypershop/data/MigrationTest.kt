@@ -103,6 +103,7 @@ class MigrationTest {
                     HyperShopDatabase.MIGRATION_17_18,
                     HyperShopDatabase.MIGRATION_18_19,
                     HyperShopDatabase.MIGRATION_19_20,
+                    HyperShopDatabase.MIGRATION_20_21,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -147,6 +148,7 @@ class MigrationTest {
                     HyperShopDatabase.MIGRATION_17_18,
                     HyperShopDatabase.MIGRATION_18_19,
                     HyperShopDatabase.MIGRATION_19_20,
+                    HyperShopDatabase.MIGRATION_20_21,
                 )
                 .allowMainThreadQueries()
                 .build()

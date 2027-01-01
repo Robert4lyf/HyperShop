@@ -3,6 +3,7 @@
 #
 #   1. ktlint, every unit test, debug/test APKs and unsigned release build
 #   1b. the catalogue is valid and its generated files are fresh
+#   1c. the nutrition reference is fresh and unedited (nutrition/SOURCES.md)
 #   2. the merged manifest: no CAMERA; only the launcher and share activities exported
 #   3. no Anthropic key committed (sk-ant- scan)
 #   4. the golden CHECKSUM
@@ -43,6 +44,10 @@ python3 -m unittest discover -s tools/release -v
 
 step "Catalogue"
 python3 tools/catalog/build_catalog.py --check
+
+step "Nutrition reference"
+# No workbook needed: the app's food table still says what nutrition/*.csv say, and no figure in it was edited by hand.
+python3 tools/nutrition/build_reference.py --check
 
 step "Merged manifest"
 python3 tools/check_manifest.py

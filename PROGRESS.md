@@ -1526,3 +1526,91 @@ list lost. Each was run as a failing test before it was fixed, or left with its 
   - Left as they are: KNOWN_ISSUES 70.
   - Check: `ExtractorTest`, `SafeFetcherTest` (`:extract`), `TokeniserTest` (`:core`), `LineIdentityTest`, `ImportJobsTest`,
     `SharedTextTest`, `OversizeImportTest`, `ReviewLeavingTest` (`:app`).
+
+## Stage 4A: recipe nutrition, the foundation (`claude/trusting-archimedes-tt94gv`, from 719a535)
+
+Asked for by the owner: an honest estimate of what is in a portion of a saved recipe, as the first reviewable slice of
+Stage 4 (later: portions eaten, Health Connect, BangGym, the watch). Design and the seams for 4B to 4D:
+`docs/design/nutrition.md`. What was run and what was not: `docs/reports/stage-4a.md`. Not started: 4B, 4C, 4D.
+
+- [x] [4A-1] A food table from CoFID 2021, apart from the shopping catalogue: 199 foods by code and name, 400 names for
+  them, each figure the workbook's own cell.
+  - `nutrition/foods.csv`, `names.csv`, `densities.csv` are curated; `tools/nutrition/build_reference.py` writes
+    `reference.tsv` from the published workbook (SHA-256 pinned) and refuses a code whose food name is not the one
+    given. `verify_reference.py` reads the workbook a second way (its XML) and compares all 1,592 figures:
+    `docs/reports/stage-4a-reference.md`. Sources, licence (OGL v3.0) and the judgements made: `nutrition/SOURCES.md`.
+  - "Tr", "N" and an empty cell are kept as they are and are never a zero. The workbook gives one code (13-669) to two
+    foods, so a row is its code and its name.
+  - Two densities are not CoFID's: liquid oils (0.92) and whole and skimmed milk (1.03), from the FAO/INFOODS density
+    database, whose licence is not an open one. For the owner to decide: KNOWN_ISSUES 71.
+  - Check: `NutritionReferenceTest` (`:core`), `tools/nutrition/build_reference.py --check` (in `verify.sh`).
+- [x] [4A-2] The calculator: one saved recipe as written and what was said about it in, an estimate out. Pure Kotlin in
+  `:core`, exact fractions, nothing rounded until shown.
+  - A line is read for its food and its state (raw, cooked, dried, tinned and drained), and for an amount the recipe
+    itself gives: a weight, its own metric figure once, a volume by a measured density of that food, a tin whose size
+    is on the line. So many of something is not weighed. A range is counted half way. What can't be read is a gap, and
+    the total says "at least".
+  - Left out and said so, not gaps: optional, "to serve" with no amount, seasonings not given by weight, a pinch, salt
+    and water.
+  - Corrections (food, weight eaten, not eaten, a pack's label per 100 g or per portion, portions made) are known by
+    what the line says, which of the lines saying it, and how many there were: they follow a copy that says the same,
+    and not a line that changed.
+  - It has no input the shopping list could reach it by, and does not read the catalogue.
+  - On fifteen real recipes, unaided: 36 lines counted, 63 left out, 87 asked, none complete. Counts are most of what
+    is asked (KNOWN_ISSUES 72): `docs/reports/stage-4a-coverage.md`.
+  - Check: `NutritionCalculatorTest`, `NutritionCoverageTest` (`:core`).
+- [x] [4A-3] What you said is kept with the recipe's library entry: `RecipeNote.nutrition` (schema v21), corrections
+  only. It goes through "Add to list", Edit, a delete and its Undo, and a backup; a backup with one that can't be read is
+  refused; an older backup restores with nothing said.
+  - Check: `NutritionStoreTest` (`:data`), which also takes a recipe through a whole shop (staples at home, servings
+    doubled, ticks, a finished trip, on the list twice, off again) with its estimate the same at every step.
+- [x] [4A-4] A saved recipe's page has a small card: "About 477 kcal · 37 g protein" per portion, "At least" while
+  something isn't counted, "Not worked out yet" and never 0; fat, carbohydrate and fibre behind "Details"; "Review N
+  ingredients" only while there are any. The review lists every line and what was made of it; a line is corrected in
+  place. Nothing in Shopping, the widget or the watch changes; no permission, notification or log is added.
+  - Check: `NutritionCardTest` (also at 320 dp wide with text at 200%), `NutritionJourneyTest` through the app's own
+    shell (`:app`). Screenshots: `docs/screenshots/nutrition-*.png`, `recipe-nutrition-*.png`.
+  - Not run on a phone: KNOWN_ISSUES 73.
+- [x] [4A-5] After the owner's review of 7e46f38 (0 of 15 recipes complete and 87 of 186 lines asked about was too much to
+  ask): fewer questions, honest words, and like added to like.
+  - **What one of something weighs** comes from USDA FoodData Central (public domain, CC0): 102 portions of 53 foods in
+    `nutrition/portions.csv`, each by its FDC id and its own wording, for the same food in the same state as the CoFID
+    row; generated and verified like the food table (2,110 figures and 102 portion weights, each the same as its
+    source). An onion, a medium carrot, a garlic clove, a cup of flour, 100 ml of olive oil. A weight in the recipe
+    still wins; a size on the line is matched to that size only; an American cup is USDA's cup and a metric one goes
+    by its millilitres; a typical weight is the edible part already and nothing is taken off it again; egg sizes are
+    US grades, for American recipes only. No weight for a chicken breast, a potato, or a cup of something chopped.
+    Marked "typical weight", shown with its FDC source, and overruled by your own.
+  - The FAO/INFOODS densities are gone, and their licence question with them (KNOWN_ISSUES 71, closed).
+  - **Carbohydrate is by weight.** CoFID's is "as monosaccharide" (sugar is 105 g per 100 g); it was being added to a
+    label's as it stood. Now starch ÷ 1.10 and the rest ÷ 1.05, the CoFID user guide's factors, before anything is
+    added; a total with no starch figure is unknown. The source cells are kept beside it.
+  - **Fibre is AOAC only.** A food with only CoFID's older NSP figure has no fibre figure; it is no longer added in.
+  - **"At least" is gone.** A range counted half way is not a floor. A figure short of a line is a "Partial estimate";
+    one nobody has is "not known" and never 0; a trace is "a trace".
+  - **What the app leaves out is not called complete.** Optional lines, "to serve", seasonings with no weight and
+    pinches are listed under "Left out", and the estimate is "Estimated so far" until they are agreed to: one tap for
+    all of them, for the recipe as it is (`NutritionEdits.omitted`), never one by one. What you said isn't eaten, and
+    salt and water, are settled and listed apart. A seasoning that is weighed is counted, and a figure the table lacks
+    for it is unknown, not skipped.
+  - Twelve more CoFID rows and 25 more names for what recipes say (jam, marmalade, semolina, split peas, flaked
+    almonds, rocket, raisins; "plain Greek yogurt", "celery sticks"). Each a verified row; nothing else.
+  - The same fifteen recipes, unaided: **78 lines counted (was 36), 41 left out and listed, 10 with nothing in them,
+    57 asked about (was 87)**. Weights needed fell from 40 to 15. Still no recipe with nothing asked: each has an
+    "A or B", an amount not given, or a food the table doesn't have (`docs/reports/stage-4a-coverage.md`).
+  - Not done, and said: remembering a weight you give for a food and size across recipes (KNOWN_ISSUES 72).
+  - Check: `NutritionReferenceTest`, `NutritionCalculatorTest`, `NutritionCoverageTest` (`:core`), `NutritionStoreTest`
+    (`:data`), `NutritionCardTest`, `NutritionJourneyTest` (`:app`).
+- [x] [4A-6] A last correctness pass, after the review of 566708c. No new feature.
+  - **An agreement to what is left out is to that exact list.** It was kept against the recipe alone, so a line that
+    came to be left out afterwards (a "not eaten" taken back, a table that reads a line another way) was settled by
+    an agreement it was never in. It is now `RecipeIdentity.omittedHash`: the recipe, the food table's version, and
+    each left-out line with its reason. Any other list is shown to be agreed again, whole. A tap on a list that
+    changed underneath keeps nothing and says so. The button is under the lines it is about.
+  - **A trace is not a nought.** The headline said "0 kcal" or "0 g protein" where only traces were known: "a trace
+    of protein". With neither energy nor protein known, what is known of fat, carbohydrate and fibre is still shown.
+  - **A seasoning the recipe weighs is read like any other line.** "10g paprika or cayenne" and "10g mustard" are
+    asked, not counted as the first or dropped; a guessed amount says so. With no weight, still left out and listed.
+  - The fifteen recipes are unchanged: 78 counted, 41 left out, 10 nothing in it, 57 asked.
+  - Check: `NutritionCalculatorTest` (38), `NutritionTextTest` (4, new), `NutritionCardTest` (15),
+    `NutritionJourneyTest`, `NutritionStoreTest`.
