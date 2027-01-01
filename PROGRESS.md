@@ -1757,4 +1757,23 @@ log's own screens is touched.
 - [x] [4C-3] What was run and what was not: `docs/reports/stage-4c.md`. JVM evidence and phone evidence kept apart;
   seventeen deliberate breakages, each caught; the gate on this tree. Stopped here for review: a draft pull request,
   not merged. Next, by someone with a phone: `docs/plans/stage-4c-phone-smoke.md`.
+- [x] [4C-4] The review of `75d623a`: four findings, each reproduced by a failing test first (18 of 20 written against
+  it failed there). No new feature; contract 1 as it was.
+  - **Every call is let through on its own.** A pass checked consent and the foreground once. Now `admit`, before each
+    delete, each write and each record sent singly: foreground, permission, and in one transaction the switch, the
+    log's `generation` and each meal still exactly the row read, with the attempt noted there. A restore makes it
+    another log; what Health Connect had already taken is noted as taken.
+  - **Only this install's own last write is written over or deleted.** Any other record under a meal's id is left and
+    counted on the page (`CONFLICT`), never gone above; a write not taken is not called done; no version wraps. A meal
+    logged here with sharing on is `owned`; any other is written only after a look over everything shows nothing
+    there, and is held back where that cannot be seen (`UNVERIFIED`) until a look has shown a record of ours.
+  - **"Remove" forgets only what it saw go**: found and known ids together; a refused delete or a record still seen is
+    kept; complete only on a look it can believe, and the page says when it could not check.
+  - **An id is the prefix and a UUID, and nothing else is one** (`HealthContract.isMealId`). The contract names both
+    data origins (release, and the debug build Obtainium installs) and tells a reader to count an id once.
+  - Schema still v24 (unreleased): `HealthSharing.generation`, `HealthLedger.owned`.
+  - Check: `HealthShareReviewTest` (29), `HealthPlannerTest` (21, rewritten), `HealthShareTest` (42), `HealthMapperTest`
+    (18); `HealthScreenTest` (16), `HealthJourneyTest` (8), `HealthConnectStoreTest` (11). Twenty-one deliberate
+    breakages of the fixes, each caught. What was found, how each was reproduced, and what it costs:
+    `docs/reports/stage-4c.md`, "The review of 75d623a". Limits: KNOWN_ISSUES 86. Still not run on a phone.
 

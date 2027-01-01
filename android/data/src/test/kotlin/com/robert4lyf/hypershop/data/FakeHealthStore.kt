@@ -40,6 +40,19 @@ class FakeHealthStore : HealthStore {
     /** Something else writes each record again at once, under a version this much higher. */
     var outbid = 0L
 
+    /** Runs as HyperShop's own records are read back: whatever happens to the app or the log during a look. */
+    var onOwn: (suspend () -> Unit)? = null
+
+    /** Runs each time the permission is asked about, with how many times that is now. */
+    var onCanWrite: ((Int) -> Unit)? = null
+    private var asked = 0
+
+    /** Every record any write call has carried, applied or not, in order. */
+    val sent = ArrayList<HealthRecord>()
+
+    /** Every id any delete call has named, in order. */
+    val deleted = ArrayList<String>()
+
     /** Runs once a write or delete has been applied: a process that dies there, or a meal changed in that moment. */
     var afterChange: (suspend () -> Unit)? = null
 
@@ -54,7 +67,10 @@ class FakeHealthStore : HealthStore {
 
     override suspend fun availability() = available
 
-    override suspend fun canWrite() = permission
+    override suspend fun canWrite(): Boolean {
+        onCanWrite?.invoke(++asked)
+        return permission
+    }
 
     override suspend fun own(
         fromMillis: Long,
@@ -62,6 +78,7 @@ class FakeHealthStore : HealthStore {
     ): List<OwnRecord>? {
         calls += "own"
         gate()
+        onOwn?.invoke()
         if (!canRead) return null
         if (readsNothing) return emptyList()
         return records.values.filter { it.endMillis in fromMillis..toMillis }.map { OwnRecord(it.clientRecordId, it.version, it.endMillis) }
@@ -69,6 +86,7 @@ class FakeHealthStore : HealthStore {
 
     override suspend fun upsert(records: List<HealthRecord>) {
         calls += "upsert ${records.size}"
+        sent += records
         gate()
         failures.removeFirstOrNull()?.let { throw HealthFailure(it) }
         always?.let { throw HealthFailure(it) }
@@ -84,6 +102,7 @@ class FakeHealthStore : HealthStore {
 
     override suspend fun delete(clientRecordIds: List<String>) {
         calls += "delete ${clientRecordIds.size}"
+        deleted += clientRecordIds
         gate()
         failures.removeFirstOrNull()?.let { throw HealthFailure(it) }
         always?.let { throw HealthFailure(it) }

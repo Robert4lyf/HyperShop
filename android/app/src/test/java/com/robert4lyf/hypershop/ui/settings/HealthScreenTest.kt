@@ -172,6 +172,47 @@ class HealthScreenTest {
         assertEquals(listOf("allow"), events)
     }
 
+    @Test
+    fun whatWasLeftAloneAndWhatIsHeldBackAreEachSaidWithWhatWouldChangeIt() {
+        show(ui(on.copy(conflicts = 2, unverified = 3)))
+        // Neither is "waiting to be sent": nothing is going to send them as things stand.
+        state().assertTextEquals("On. Up to date.")
+        compose.onNodeWithText(
+            "2 entries in Health Connect are not what HyperShop last wrote (another install's, or from before a backup was " +
+                "restored), so they were left as they are. To replace them: Remove from Health Connect, then Share earlier meals.",
+        ).assertExists()
+        compose.onNodeWithText(
+            "3 meals from before wait until HyperShop has seen one of its own entries in Health Connect. Log a meal, and they follow.",
+        ).assertExists()
+        compose.onRoot().captureRoboImage(Shots.path("health-left-and-held-light.png"))
+        assertEquals(
+            "1 entry in Health Connect is not what HyperShop last wrote (another install's, or from before a backup was " +
+                "restored), so it was left as it is. To replace it: Remove from Health Connect, then Share earlier meals.",
+            HealthText.conflicts(1),
+        )
+        assertEquals(
+            "1 meal from before is not shared: HyperShop can't check what Health Connect holds here, and won't write over what " +
+                "it can't see.",
+            HealthText.unverified(1, false),
+        )
+        assertEquals(
+            "1 meal from before waits until HyperShop has seen one of its own entries in Health Connect. Log a meal, and it follows.",
+            HealthText.unverified(1, null),
+        )
+    }
+
+    @Test
+    fun shareEarlierMealsSaysBeforehandWhereTheyCannotGoYet() {
+        show(ui(on.copy(verified = null)))
+        compose.onNodeWithTag("health-earlier").performClick()
+        compose.onNodeWithTag("health-earlier-needs").assertTextEquals(HealthText.earlierNeeds(null)!!)
+        assertEquals(null, HealthText.earlierNeeds(true))
+        assertEquals(
+            "HyperShop can't check what Health Connect holds here, so earlier meals won't be written.",
+            HealthText.earlierNeeds(false),
+        )
+    }
+
     // ---- not there --------------------------------------------------------------------------
 
     @Test
@@ -267,19 +308,24 @@ class HealthScreenTest {
         assertEquals("Couldn't send everything. It will be tried again.", HealthText.synced(SyncResult.FAILED))
         assertEquals("Sending the rest", HealthText.synced(SyncResult.MORE))
         assertEquals("Health Connect doesn't let HyperShop write nutrition now", HealthText.synced(SyncResult.NO_PERMISSION))
-        assertEquals("Sharing is off. Removed 3 entries from Health Connect.", HealthText.removed(RemoveResult(3, looked = true)))
-        assertEquals("Sharing is off. Removed 1 entry from Health Connect.", HealthText.removed(RemoveResult(1, looked = true)))
+        assertEquals("Sharing is off. Removed 3 entries from Health Connect.", HealthText.removed(RemoveResult(3, complete = true)))
+        assertEquals("Sharing is off. Removed 1 entry from Health Connect.", HealthText.removed(RemoveResult(1, complete = true)))
+        // It went through, and nothing shows that nothing is left: said, with where to look.
         assertEquals(
-            "Sharing is off. Removed 2 entries. Any from an earlier install can be removed in Health Connect.",
-            HealthText.removed(RemoveResult(2, looked = false)),
+            "Sharing is off. Removed 2 entries. HyperShop couldn't check that none are left: look in Health Connect.",
+            HealthText.removed(RemoveResult(2, complete = false)),
+        )
+        assertEquals(
+            "Sharing is off. Removed 2 entries; 1 may still be there. Open Health Connect to remove what is left.",
+            HealthText.removed(RemoveResult(2, complete = false, retained = 1)),
         )
         assertEquals(
             "Sharing is off. HyperShop can't remove its entries now: open Health Connect to remove them.",
-            HealthText.removed(RemoveResult(0, looked = false, error = HealthError.NO_PERMISSION)),
+            HealthText.removed(RemoveResult(0, complete = false, error = HealthError.NO_PERMISSION)),
         )
         assertEquals(
             "Sharing is off. Removed 50 entries; the rest couldn't be removed. Try again.",
-            HealthText.removed(RemoveResult(50, looked = true, error = HealthError.TRANSIENT)),
+            HealthText.removed(RemoveResult(50, complete = false, error = HealthError.TRANSIENT)),
         )
         assertEquals("No earlier meals to share", HealthText.earlier(0))
         assertEquals("Sharing 1 meal from earlier", HealthText.earlier(1))
@@ -292,6 +338,8 @@ class HealthScreenTest {
                 ui(),
                 ui(on),
                 ui(on.copy(waiting = 3, failing = 2, removedOutside = 1, notWritten = 4, verified = false)),
+                ui(on.copy(conflicts = 2, unverified = 3)),
+                ui(on.copy(conflicts = 1, unverified = 1, verified = false)),
                 ui(on, allowed = false),
                 ui(availability = HealthAvailability.UNSUPPORTED),
                 ui(HealthStatus(stoppedBy = HealthShare.STOPPED_BY_RESTORE)),

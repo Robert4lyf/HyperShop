@@ -14,8 +14,14 @@ activities are exported.
   Jetpack client is what the official pages document and what a reader is likeliest to use, and it is coroutine-native.
   It is confined to one adapter (`HealthConnectStore`) behind `HealthStore`, so swapping it is one file.
 - **One permission**, `android.permission.health.WRITE_NUTRITION`. No read permission, no background or history
-  permission. HyperShop reads back only its own records (by data origin), which the write permission allows; where it
-  is refused the sync falls back to not checking.
+  permission. HyperShop reads back only its own records (by data origin), which the write permission is understood to
+  allow. Where that is refused, or shows nothing, a meal logged now is still shared (nothing can be under an id made a
+  moment ago) and everything else is withheld: restored meals, earlier meals, anything that could land on a record it
+  cannot see. "Read nutrition" would settle it and is not asked for: Health Connect has no read permission narrower
+  than every app's nutrition, and that is too much to hold for the sake of checking our own.
+- **Two data origins.** A release build is `com.robert4lyf.hypershop`; a debug build, which is what Obtainium installs
+  from `assembleDebug`, is `com.robert4lyf.hypershop.debug`. Each writes, reads and deletes only under its own
+  (Health Connect allows nothing else). The contract names both and tells a reader to count an id once.
 - **One more exported component**, the `ViewPermissionUsageActivity` alias Android 14 requires of any app that asks
   for a health permission. It is held to the system's `START_VIEW_PERMISSION_USAGE`, which `tools/check_manifest.py`
   already treats as not reachable by apps, and opens the page that says what is shared.

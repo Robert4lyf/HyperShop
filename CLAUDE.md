@@ -142,17 +142,27 @@ and retry; `verify.sh` already does.
   the only thing that asks for the permission (`WRITE_NUTRITION`, the only health permission: `check_manifest.py`).
   Only the meal log is shared, a record per logged meal, made from its snapshot and portions by `HealthMapper` and from
   nothing else: a figure that is not `Coverage.COMPLETE`, or is a trace, is absent, never 0; nothing is clipped; no
-  name, recipe or device. A change to what is shared or how is a change to `docs/health-connect-contract.md` and a new
+  name, recipe or device. A record's id is `hypershop.meal.1.` and the meal's UUID (`HealthContract.isMealId`), and
+  nothing else is one. A change to what is shared or how is a change to `docs/health-connect-contract.md` and a new
   `HealthContract.VERSION`.
 - **A meal is marked for Health Connect in its own transaction** (`HealthShare.changed` in `MealLog.log`, `edit`,
   `delete`, `restore`, `undo`): a new write to `MealLog` must mark too. The sync (`HealthShare.sync`) works from the
-  meal as it is, never a queued operation; notes an attempt before it calls and confirms after; runs one pass at a
-  time, in the foreground only (a committed mark, coming back to the app, "Sync now"), with no worker or timer; and
-  leaves a failure until its `retryAt`. Only `HealthConnectStore` knows the SDK.
-- **Health Connect is never made to match a backup, and never emptied by date.** A restore turns sharing off and sends
-  nothing (`HealthShare.restored`, in the restore's transaction); neither table is in a backup file; a database that
-  turns up on another install has its ledger emptied (`checkEpoch`). A record removed in Health Connect is not written
-  again. Deletes are by `clientRecordId` with the `hypershop.meal.1.` prefix only.
+  meal as it is, never a queued operation; runs one pass at a time, in the foreground only (a committed mark, coming
+  back to the app, "Sync now"), with no worker or timer; and leaves a failure until its `retryAt`. **Every call that
+  changes Health Connect goes through `admit` first**, singly: foreground, permission, then in one transaction the
+  switch, the log's `generation` and each meal still exactly the row that was read, with the attempt noted there. A new
+  outbound call must too. Only `HealthConnectStore` knows the SDK.
+- **A record is written over or deleted only when it is this install's own last write** (`HealthLedger.mine`,
+  `HealthPlanner`). Any other record under a meal's id is left and counted (`CONFLICT`), never gone above, whatever
+  its version; a write found not to have been taken is never called done. A meal that was here before (not `owned`:
+  restored, or logged while sharing was off) is written only after a look over everything shows nothing there, and is
+  held back where that cannot be seen (`UNVERIFIED`); "not there" is believed only once a look has shown a record of
+  ours. Do not add a path that raises a version above a record the ledger did not write.
+- **Health Connect is never made to match a backup, and never emptied by date.** A restore turns sharing off, sends
+  nothing, makes it another log (`generation`) and ends `owned` (`HealthShare.restored`, in the restore's transaction);
+  neither table is in a backup file; a database that turns up on another install has its ledger emptied (`checkEpoch`).
+  A record removed in Health Connect is not written again. Deletes are by a meal record's `clientRecordId` only, and
+  "Remove from Health Connect" forgets only what it saw go and is `complete` only on a look it can believe.
 - **The freezer is not stock.** `FreezerEntry` never touches the list or a review, moves no rev, and outlives its recipe.
 - **Room enums are stored by name**, never ordinal.
 - **An item's amount is the sum of its contributions.** Never store a total.

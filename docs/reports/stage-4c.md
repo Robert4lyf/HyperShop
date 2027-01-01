@@ -3,8 +3,10 @@
 1 January 2027. Branch `claude/sleepy-carson-v2tej9`, from `main` at `097d9ac` (the merge of #119). Design and
 invariants: `docs/design/health-connect.md`. What a reader goes by: `docs/health-connect-contract.md`. Why the
 dependency, the permission and the alias: `docs/decisions/004-health-connect.md`. The phone test owed:
-`docs/plans/stage-4c-phone-smoke.md`. Three commits: `[4C-1]` (the design, before any code), `[4C-2]` (the whole of it)
-and `[4C-3]` (this report). HyperShop is the writer only; BangGym's reader is another task.
+`docs/plans/stage-4c-phone-smoke.md`. Four commits: `[4C-1]` (the design, before any code), `[4C-2]` (the whole of it),
+`[4C-3]` (this report) and `[4C-4]`, the fixes to what an independent review of `75d623a` found ("The review of
+75d623a", at the end). Where they differ, what is said there is what is true now; rows above it that the review
+overturned have been corrected and say so. HyperShop is the writer only; BangGym's reader is another task.
 
 **Nothing here has run on a phone or against a real Health Connect.** Every claim below is one of two kinds, and says
 which.
@@ -36,16 +38,16 @@ parser, the catalogue, the list and `.github/` are untouched. No paid API was ca
 | Off by default; nothing asks but the switch; nothing from before is sent | `HealthShareTest`, `HealthJourneyTest.offUntilItsSwitchIsTapped…`, `refusedItStaysOff…` | smoke 1 to 5 |
 | A meal logged, changed, deleted and undone on the meal log's own screens turns up, changes, goes and comes back | `HealthJourneyTest` (through `HyperShopApp`, with a fake Health Connect) | smoke 7 to 11 |
 | Idempotent; nothing stale; no resurrection; a meal changed mid-send | `HealthShareTest` (one meal one record; edit, delete, undo before a sync; edited or deleted while being sent) | smoke 9, 11, 24 |
-| Nothing wakes itself: a refusing Health Connect is not asked without end; a record outbid twice waits | `HealthShareTest` (2) | — |
+| Nothing wakes itself: a refusing Health Connect is not asked without end; a record something else writes above ours is left and said, not chased (`[4C-4]`) | `HealthShareTest` (2) | — |
 | A look that is allowed and empty is not taken for "everything removed" | `HealthShareTest` (2) | smoke 15 |
 | The process dies after Health Connect took a write or delete and before it was noted | `HealthShareTest`, four ways each: read-back on or off, a not-higher version ignored or written | smoke 24 |
 | Failure waits, is not retried before its time, survives the process, goes on return or "Sync now" | `HealthShareTest` (3), `HealthJourneyTest.whatCouldNotBeSentWaits…` (the activity really stopped and resumed) | smoke 23 |
 | Permission refused, taken away, taken away between check and call | `HealthShareTest`, `HealthJourneyTest` (2) | smoke 4, 21, 22 |
-| A restore (older, newer, empty, mid-send) turns sharing off and sends nothing; a changed meal then goes above what is there | `HealthShareTest` (5), `HealthJourneyTest.aRestoreTurnsSharingOff…` | smoke 30, 31 |
-| Another install: ledger emptied; a stale higher version written over by a change; an orphan removed by a delete | `HealthShareTest` (3) | smoke 32 |
+| A restore (older, newer, empty, mid-send) turns sharing off and sends nothing; a restored meal changed or deleted afterwards leaves its record as it is, and the page says so (`[4C-4]`; before it, the change was written over it) | `HealthShareTest` (5), `HealthShareReviewTest`, `HealthJourneyTest.aRestoreTurnsSharingOff…` | smoke 30, 31 |
+| Another install: ledger emptied; what the old install left is neither written over nor deleted (`[4C-4]`; before it, both) | `HealthShareTest`, `HealthShareReviewTest` | smoke 32 |
 | Removed in Health Connect: not written again | `HealthShareTest`, `HealthPlannerTest` | smoke 19, 20 |
-| "Share earlier meals": bounded, only where nothing is, never removes | `HealthShareTest` (2), `HealthJourneyTest.earlierMeals…` | smoke 28 |
-| "Remove": by id, only the prefix, nothing else; sharing off | `HealthShareTest` (3), the same journey | smoke 29 |
+| "Share earlier meals": bounded, only where it is seen that nothing is, never removes, nothing where it cannot look (`[4C-4]`) | `HealthShareTest` (2), `HealthShareReviewTest` (5), `HealthJourneyTest.earlierMeals…` | smoke 2a, 2b, 28 |
+| "Remove": by id, only a meal record's id, nothing else; sharing off; forgets only what it saw go, and is complete only on a look it can believe (`[4C-4]`) | `HealthShareTest` (3), `HealthShareReviewTest` (5), the same journey | smoke 29 |
 | Batches of 50; one refused record holds up no other; 500 a pass | `HealthShareTest` (2) | smoke 18 |
 | The page in every state; switch semantics; 48 dp; 320 dp at 200%; dark; no advice | `HealthScreenTest` (14) | smoke 34 |
 | v23 to v24, and v1 to v24, with every row as it was | `MigrationTest` (2) | a real upgrade |
@@ -79,15 +81,16 @@ Each was found by a test or by the gate, and fixed before it was committed.
    ledger. Found by reading it through while the gate ran, not by a failing test: a Health Connect that reports the
    permission held and then refuses each call for want of it had the attempt noted again each time (an identical
    row, which still wakes it); and a record that something else keeps rewriting above ours was sent above it again
-   and again. A pass that changes nothing now writes nothing, and a second raise in one pass waits like a failure.
+   and again. A pass that changes nothing now writes nothing, and a second raise in one pass waits like a failure
+   (`[4C-4]` took raising out altogether: nothing is sent above a record that is not ours).
    Each has a test (`aHealthConnectThatSaysYesAndThenRefusesIsNotAskedWithoutEnd`,
    `aRecordSomethingElseKeepsWritingHigherIsTriedTwiceAndThenWaits`) that fails with the fix taken out (below).
 7. **A test of mine raced start-up**: sharing turned on before `checkEpoch` had run was turned off by it, correctly.
    The test was wrong, not the app; it now starts the app as the app starts.
 
-## Broken on purpose
+## Broken on purpose (`[4C-3]`)
 
-Seventeen changes to the code, one at a time, each undone afterwards, against the code as committed; the `:core`
+Seventeen changes to the code, one at a time, each undone afterwards, against the code as committed in `[4C-3]`; the `:core`
 health tests and `HealthShareTest` run against each. Every one failed at least one test.
 
 | Change | Tests that failed |
@@ -110,7 +113,7 @@ health tests and `HealthShareTest` run against each. Every one failed at least o
 | A raise is retried without end | 1 |
 | "Not there" is believed before reading back is proven | 2 |
 
-## The gate
+## The gate (`[4C-3]`)
 
 `HYPERSHOP_SKIP_WATCH=1 tools/verify.sh`, twice. Once before the last two fixes (finding 6): all checks passed, 1,751
 tests. Once on the tree that is committed as `[4C-3]`, this report included but for the counts in this sentence, which
@@ -155,10 +158,84 @@ repository (KNOWN_ISSUES 77, 85): the same artifacts, nothing committed.
 there, not shared, can't check), `health-not-allowed-light.png`, `health-unsupported-light.png`,
 `health-remove-light.png`, `health-earlier-light.png`, `health-small-large-text-dark.png` (320 dp, 200%);
 from the app itself, `health-journey-off-light.png`, `health-journey-on-light.png`, `health-journey-failing-light.png`,
-`health-journey-restored-light.png`.
+`health-journey-restored-light.png`; and with `[4C-4]`, `health-left-and-held-light.png` (entries left alone, meals
+held back) and `health-journey-held-light.png` (earlier meals waiting, in the app).
 
 Changed because a card was added: the Settings page.
 
+## The review of 75d623a (`[4C-4]`)
+
+An independent review of `75d623a` found four things. Each was reproduced before it was touched: twenty regression
+tests were written against `75d623a` as it stood (`HealthShareReviewTest`), and eighteen failed there. The two that
+passed were of things that already held (a restore after the first fifty stops the next fifty; "Remove" deletes found
+and known ids together) and are kept. Then the fixes, and more tests for what the fixes add. No new feature.
+
+| Found | Shown by (failing on `75d623a`) | Now |
+|---|---|---|
+| **1. A pass checked consent and the foreground once, at the start.** A restore (which does not wait for the sync), the app leaving the screen, the permission going, or a meal changing after that were not seen: the old log's meals were still sent | `aRestoreDuringTheLookSendsNothingOfTheLogThatWas`; `theAppLeavingTheScreenDuringTheLookSendsNothing` (answered DONE, not BACKGROUND); `thePermissionGoingDuringTheLook…` (the call was made, and refused); `aMealEditedDuringTheLookIsNeverSentAsItWas` (400 kcal sent, then 800); `aMealDeletedDuringTheLookIsNeverSent`; `aRestoreBetweenTheDeletesAndTheWritesStopsTheWrites`; `aRestoreWhileRecordsGoOneByOne…`; `aLogRestoredAndSharingTurnedOnAgainUnderAPass…` (the ledger took the new log's version 1 for the old log's) | Every call that changes Health Connect is let through singly by `admit`: foreground, Health Connect there, permission held; then in one transaction the switch on, the log's `generation` unchanged, and each meal still exactly the row read (a restored meal can have the same version number), with the attempt noted there. Between the deletes and the writes, and before each record sent on its own. Once any has gone, nothing more is sent; what was already taken is noted as taken |
+| **2. Records that were not ours could be written over or deleted.** "Share earlier meals" wrote under the meal's own version where it could not look; a change went one above whatever was found, or above what a failed write revealed, whoever's it was; a delete checked no version | `shareEarlierMealsWritesNothingWhereItCannotLook`, `…WhereALookShowsNothingOfOurs`, `…FindsARecordThatIsNotWhereTheMealNowIs`; `afterAReinstallARecordOfTheOldInstallIsNeitherWrittenOverNorDeleted`; `afterARestoreAChangedMealIsNotWrittenOverTheRecordOfTheLogThatWas`; `aRecordThatIsNotTheOneLastWrittenIsNeitherWrittenOverNorDeleted`; `aHigherVersionThatAppearsAsTheWriteGoes…` (sent twice, the second above it); `aVersionThatCannotBeGoneAboveIsNotWrappedRound` (a negative version was sent) | One rule (`HealthPlanner`): a record is written over or deleted only when it is this install's own last write, under the version the ledger noted. Any other record is left and counted on the page (`CONFLICT`), never gone above. A write found not to have been taken is not called done. A meal logged here with sharing on is `owned`; any other is written only after a look over everything HyperShop has there shows nothing under its id, and is held back where that cannot be seen (`UNVERIFIED`), going by itself once a look has shown a record of ours. No version is wrapped round. A restore ends `owned` |
+| **3. "Remove" deleted what it found or else what it knew.** Where a look was allowed and showed nothing, it deleted nothing, and put every known record down as removed by its owner | `removeWhereALookShowsNothingStillDeletesWhatTheLedgerKnows…` (two records left there, both marked removed outside); `removeKeepsTheLedgerOfARecordHealthConnectWouldNotDelete` (a refused delete was forgotten) | Found and known ids together, each a meal record's id, each call only in the foreground with the permission held. The ledger forgets only what it saw go; a refused delete, or a record still seen afterwards, is kept. "Removed by its owner" only on a look that can be believed. `RemoveResult.complete` only when such a look shows nothing left; otherwise the page says it could not check and to look in Health Connect |
+| **4. The contract said a lower-case UUID; the code took any suffix.** And the build Obtainium installs is the debug one, under another data origin | `theIdIsThePrefixAndTheMealsUuidAndNothingElseIsOne`, `aMealWhoseIdIsNotAUuidHasNoRecord` (`:core`) | `HealthContract.isMealId`: the canonical lower-case UUID and nothing else, in making an id, in reading one back, in deleting. No other form was ever written, so none is allowed for. A meal with any other id is not shared (`BAD_ID`). The contract names both origins (`HealthContract.ORIGINS`) and tells a reader to count an id once and how. Contract 1 is otherwise as it was: the five fields, known-only, the end and its offset, the 60 seconds, no names |
+
+### What that costs, said plainly
+
+- After a restore or a reinstall, changing or deleting a meal that had been shared no longer changes its record. It is
+  counted on the page as left alone until "Remove from Health Connect" and "Share earlier meals".
+- On a new install with nothing of HyperShop's in Health Connect, "Share earlier meals" writes nothing until one meal
+  logged now has been seen there; then the earlier ones follow by themselves. The dialog and the page say so.
+- On a phone where HyperShop cannot read back its own records, meals from before are never shared. Meals logged from
+  then on are, as before.
+- A check and the call after it are two acts. A restore in the instant between them is not stopped (KNOWN_ISSUES 86).
+
+### Broken on purpose again
+
+Twenty-one changes to the fixed code, one at a time, each undone. Every one failed at least one test. Two did not at
+first (the consent-and-log check inside the transaction, and the foreground check there): each was covered only
+together with a neighbouring check, so a test that tells them apart was added for each
+(`aRestoreOfTheVerySameMealsDuringTheLook…`, `aLogRestoredAndTheSwitchOnAgainDuringTheLook…`,
+`theAppLeavingTheScreenAsThePermissionIsAskedAbout…`), and they were run again. The early foreground check before the
+permission is asked about is only a short cut to the one in the transaction; no test tells those two apart.
+
+| Change | Tests that failed |
+|---|---|
+| A call is let through though the log or the switch has gone | 3 |
+| A meal changed since it was read is sent as it was | 2 |
+| The permission is not asked about before a call | 1 |
+| The foreground is not asked about in the last check before a call | 1 |
+| Records sent one by one are not let through one by one | 1 |
+| The log a pass began under is not asked about | 1 |
+| A pass goes on as if the log were the one it began under | 2 |
+| A restore does not make it another log | 3 |
+| A restored log keeps its records as its own | 3 |
+| A meal edited here is owned like one logged here | 1 |
+| A meal from before is written where nothing can be seen | 8 |
+| A meal from before is looked for only where it now is | 4 |
+| A look that shows nothing is believed at once | 4 |
+| Any record found is written over | 10 |
+| Any record found is deleted with its meal | 4 |
+| A write that was not taken is called done | 3 |
+| A version is wrapped round | 2 |
+| "Remove" deletes what it found, or else what it knows | 3 |
+| "Remove" forgets what was refused | 3 |
+| "Remove" says it is complete without a look it can believe | 2 |
+| Any suffix is a meal id | 2 |
+
+### Tests changed
+
+`HealthShareReviewTest` is new (29). `HealthPlannerTest` was rewritten for the one rule (21). In `HealthShareTest` (42)
+every id is a UUID now; three tests that held the old behaviour were taken out or turned round (a change going above
+an old install's record and a delete removing it; a higher version found after a write being written over; a record
+outbid twice waiting) and four had their last lines turned round (a restored meal changed, an earlier meal left alone
+and then changed, what "Remove" answers). `HealthMapperTest` gained the id and the origins (18).
+`HealthScreenTest` (16), `HealthConnectStoreTest` (11) and `HealthJourneyTest` (8, the earlier-meals journey now waits
+and follows) in `:app`. No test outside Stage 4C was touched. The schema is still v24: it has not been released, and
+its two tables gained a column each (`generation`, `owned`).
+
+### The gate (`[4C-4]`)
+
+`HYPERSHOP_SKIP_WATCH=1 tools/verify.sh`, once, on the tree that is committed as `[4C-4]`, this report included: all
+checks passed. The exact head, the counts and the run are in the pull request. Nothing was run on a phone.
+
 ## Limits
 
-KNOWN_ISSUES 83 to 85, and "Limits" in `docs/design/health-connect.md`.
+KNOWN_ISSUES 83 to 86, and "Limits" in `docs/design/health-connect.md`.

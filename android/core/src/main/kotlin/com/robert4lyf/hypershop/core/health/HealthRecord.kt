@@ -24,15 +24,32 @@ object HealthContract {
     /** What Health Connect takes of energy (kcal) and of any mass (grams): `NutritionRecord`'s documented range. */
     val MAX = Exact.of(100_000)
 
+    /**
+     * The data origins these records are under: the release build's package, and the debug build's, which is what an
+     * APK built with `assembleDebug` (Obtainium's) installs as. Each build reads, writes and deletes only under its
+     * own. A reader takes both, and a meal's id once: a backup carried from one build to the other has the same ids.
+     */
+    val ORIGINS = listOf("com.robert4lyf.hypershop", "com.robert4lyf.hypershop.debug")
+
     private const val VERSION_BITS = 20
     private const val MAX_STAMP = (1L shl 42) - 1
     private const val MAX_MEAL_VERSION = (1 shl VERSION_BITS) - 1
 
-    fun clientRecordId(mealId: String): String = ID_PREFIX + mealId
+    /**
+     * A meal's id as contract 1 has it: a UUID in its canonical form, lower case, 36 characters. It is the only form
+     * the meal log has ever made (`UUID.randomUUID().toString()`), so no other is allowed for: a meal whose id is
+     * anything else is not shared, and a record whose id does not end in one is not one of these.
+     */
+    private val UUID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
-    /** The meal a record is of, or null for an id that is not one of these. */
+    fun isMealId(id: String): Boolean = UUID.matches(id)
+
+    /** The record id of the meal [mealId], or null when that is not an id a record can have. */
+    fun clientRecordId(mealId: String): String? = mealId.takeIf(::isMealId)?.let { ID_PREFIX + it }
+
+    /** The meal a record is of, or null for an id that is not exactly the prefix and a meal's id. */
     fun mealId(clientRecordId: String?): String? =
-        clientRecordId?.takeIf { it.startsWith(ID_PREFIX) && it.length > ID_PREFIX.length }?.removePrefix(ID_PREFIX)
+        clientRecordId?.takeIf { it.startsWith(ID_PREFIX) }?.removePrefix(ID_PREFIX)?.takeIf(::isMealId)
 
     /**
      * The `clientRecordVersion` a meal's record has of itself: when the meal last changed, then its own version. On one
@@ -94,6 +111,9 @@ enum class NoRecord {
 
     /** The row is not one the app could have written. */
     UNREADABLE,
+
+    /** Its id is not a UUID, so there is no record id for it under the contract. The app never makes one. */
+    BAD_ID,
 }
 
 /** What Health Connect should hold of a meal as it is now. */
@@ -131,10 +151,11 @@ object HealthMapper {
         nowMillis: Long,
     ): Wanted {
         if (meal == null) return Wanted.Nothing(NoRecord.UNREADABLE)
+        val id = HealthContract.clientRecordId(meal.id) ?: return Wanted.Nothing(NoRecord.BAD_ID)
         if (meal.deleted) return Wanted.Nothing(NoRecord.DELETED)
         val record =
             HealthRecord(
-                clientRecordId = HealthContract.clientRecordId(meal.id),
+                clientRecordId = id,
                 version = HealthContract.naturalVersion(meal.updatedAt, meal.version),
                 endMillis = meal.at.instant.toEpochMilli(),
                 offsetSeconds = meal.at.offsetSeconds,

@@ -14,6 +14,7 @@ import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
 import com.robert4lyf.hypershop.core.nutrition.Usual
 import com.robert4lyf.hypershop.core.parse.RuleParser
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -281,14 +282,56 @@ class HealthMapperTest {
     // ---- ids and versions ------------------------------------------------------------------
 
     @Test
-    fun theIdIsThePrefixAndTheMealsOwnId() {
+    fun theIdIsThePrefixAndTheMealsUuidAndNothingElseIsOne() {
         val r = record(meal())
         assertEquals("hypershop.meal.1.5f0c1d7e-0000-4000-8000-000000000001", r.clientRecordId)
         assertEquals("5f0c1d7e-0000-4000-8000-000000000001", HealthContract.mealId(r.clientRecordId))
-        assertNull(HealthContract.mealId("hypershop.meal.2.abc"))
+        assertEquals(r.clientRecordId, HealthContract.clientRecordId("5f0c1d7e-0000-4000-8000-000000000001"))
+        // What the app makes is what is allowed: java.util.UUID's own text.
+        repeat(20) { assertTrue(HealthContract.isMealId(java.util.UUID.randomUUID().toString())) }
+        val notOne =
+            listOf(
+                "",
+                "abc",
+                "meal-test-0001",
+                // Upper case, braces, no hyphens, a character too many or too few, a space, something after it.
+                "5F0C1D7E-0000-4000-8000-000000000001",
+                "{5f0c1d7e-0000-4000-8000-000000000001}",
+                "5f0c1d7e00004000800000000000000001",
+                "5f0c1d7e-0000-4000-8000-0000000000011",
+                "5f0c1d7e-0000-4000-8000-00000000000",
+                " 5f0c1d7e-0000-4000-8000-000000000001",
+                "5f0c1d7e-0000-4000-8000-000000000001\n",
+                "5f0c1d7e-0000-4000-8000-000000000001.x",
+                "5f0c1d7g-0000-4000-8000-000000000001",
+            )
+        for (bad in notOne) {
+            assertFalse(HealthContract.isMealId(bad), bad)
+            assertNull(HealthContract.clientRecordId(bad), bad)
+            assertNull(HealthContract.mealId(HealthContract.ID_PREFIX + bad), bad)
+        }
+        // Another contract's, another app's, the prefix alone, nothing.
+        assertNull(HealthContract.mealId("hypershop.meal.2.5f0c1d7e-0000-4000-8000-000000000001"))
         assertNull(HealthContract.mealId("someone.else"))
         assertNull(HealthContract.mealId(HealthContract.ID_PREFIX))
         assertNull(HealthContract.mealId(null))
+    }
+
+    @Test
+    fun aMealWhoseIdIsNotAUuidHasNoRecord() {
+        // The app never makes one; a file could hold one. There is no record id for it, so nothing is shared of it.
+        for (bad in listOf("meal-test-0001", "5F0C1D7E-0000-4000-8000-000000000001")) {
+            assertEquals(NoRecord.BAD_ID, why(meal().copy(id = bad)))
+            assertEquals(NoRecord.BAD_ID, why(meal(deleted = true).copy(id = bad)))
+        }
+    }
+
+    @Test
+    fun bothBuildsOriginsAreNamedAndTheContractIsStillTheFirst() {
+        assertEquals(listOf("com.robert4lyf.hypershop", "com.robert4lyf.hypershop.debug"), HealthContract.ORIGINS)
+        assertEquals(1, HealthContract.VERSION)
+        assertEquals("hypershop.meal.1.", HealthContract.ID_PREFIX)
+        assertEquals(60_000, HealthContract.INTERVAL_MILLIS)
     }
 
     @Test

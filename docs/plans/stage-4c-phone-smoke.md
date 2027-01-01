@@ -1,8 +1,9 @@
 # Stage 4C on a phone: the smoke test still owed
 
 Everything in Stage 4C has run only on the JVM, against a fake Health Connect (`docs/reports/stage-4c.md`). This is the
-test on a real phone that turns "designed for" into "seen". About 30 minutes. Android 14 or later, a debug build
-(`com.robert4lyf.hypershop.debug`), the system's Health Connect (Settings › Security & privacy › Privacy controls ›
+test on a real phone that turns "designed for" into "seen". About 40 minutes. Android 14 or later, the build you
+actually use: Obtainium's is a debug build, whose entries are under `com.robert4lyf.hypershop.debug` and listed in
+Health Connect as that app, apart from a release build's. The system's Health Connect (Settings › Security & privacy › Privacy controls ›
 Health Connect, or Settings › Health Connect).
 
 Use made-up meals ("Test soup", 400 kcal). To see what Health Connect holds: Health Connect › Data and access ›
@@ -17,6 +18,17 @@ Write down the phone, its Android version and the build's `git describe` with th
    **Expect:** nothing in Health Connect; HyperShop is not listed under App permissions (or has nothing allowed).
 2. Settings › Health Connect. **Expect:** the five lines of what is shared, the switch off, "Off. Nothing is shared.",
    and no permission screen shown by opening the page.
+
+## A2. Earlier meals, before anything of HyperShop's has been seen there
+
+Do this once, on a phone whose Health Connect has no HyperShop entries yet, straight after step 5 below.
+
+2a. "Share earlier meals". **Expect:** the dialog says they "wait until HyperShop has seen one of its own entries in
+    Health Connect". Share the last 7 days. **Expect:** nothing is written; the page says "1 meal from before waits…".
+2b. Log "First", 50 kcal. **Expect:** "First" appears in Health Connect and, with no further tap, so does "Before";
+    the "waits" line is gone. *(If "Before" never follows, or the page says "HyperShop can't check what Health Connect
+    holds here": reading back its own entries does not work on this phone, and earlier meals cannot be shared on it.
+    Record which.)*
 
 ## B. The permission
 
@@ -47,8 +59,9 @@ Write down the phone, its Android version and the build's `git describe` with th
 ## D. What the pages do not say (record exactly what happens)
 
 15. **Reading back our own with the write permission only.** After step 7 the page must not show "HyperShop can't
-    check what Health Connect holds here". If it does, the fallback is in use on this phone: say so, and steps 17
-    and 20 will behave as the fallback describes.
+    check what Health Connect holds here". If it does, that is the answer for this phone: meals logged from now on are
+    still shared and kept true; meals from before (A2, 28, 31, 32) are held back and never written; step 20 cannot
+    see the removal; step 29 will say it could not check.
 16. **A version that is not higher.** Not reachable from the UI; covered if step 9 and 11 leave exactly one entry.
 17. **A delete of an entry that is not there.** In Health Connect, delete the "Test soup" entry by hand. In HyperShop
     delete the meal. **Expect:** no error, "On. Up to date."
@@ -82,19 +95,32 @@ Write down the phone, its Android version and the build's `git describe` with th
 27. Change a meal that was shared. Turn the switch on. **Expect:** that entry is brought up to date; "While off" is
     still not there.
 28. "Share earlier meals", the last 7 days. **Expect:** the count is right, and after "Share" the meals with figures
-    that had no entry have one ("Before", "While off"); nothing that was there changed; "Keep out" stays out.
+    that had no entry have one ("While off"); nothing that was there changed; "Keep out" stays out.
 29. Add a Nutrition entry in another app or Health Connect's own test tool. "Remove from Health Connect", confirm.
-    **Expect:** every HyperShop entry gone, the other app's untouched, the switch off.
+    **Expect:** every HyperShop entry gone, the other app's untouched, the switch off, and the message "Removed N
+    entries from Health Connect." *(If it says it "couldn't check that none are left", or that some "may still be
+    there": record the exact words and what Health Connect then shows.)*
 
 ## I. Restore and reinstall
+
+HyperShop does not rewrite Health Connect to match a backup, and does not write over or delete an entry it cannot show
+to be its own last write. These steps are where that is seen.
 
 30. Turn on, log "A". Settings › Back up to a file. Change "A" to 2 portions; log "B". Restore the backup.
     **Expect:** the switch is off and says it was turned off by the restore; Health Connect still has "A" at 2
     portions and "B".
-31. Turn on. **Expect:** nothing changes in Health Connect. Change "A" to 3 portions. **Expect:** "A"'s entry is 3
-    portions.
+31. Turn on. **Expect:** nothing changes in Health Connect. Change "A" to 3 portions. **Expect:** "A"'s entry is
+    **still 2 portions**, and the page says "1 entry in Health Connect is not what HyperShop last wrote … left as it
+    is". Delete "A" here. **Expect:** its entry is still there. Log "C". **Expect:** "C" gets an entry as usual.
 32. Uninstall. **Expect (record it):** whether HyperShop's entries stay in Health Connect. Reinstall, restore the
-    backup. **Expect:** switch off. Turn on, change "A". **Expect:** one entry for "A", with the new figures.
+    backup. **Expect:** switch off. Turn on, change "B" or any meal that has an entry. **Expect:** that entry is not
+    changed, and the page counts it as left alone.
+32a. Start over: "Remove from Health Connect", confirm. **Expect:** every HyperShop entry gone. Turn on, log one
+    meal, then "Share earlier meals", 7 days. **Expect:** one entry for each meal now in the log, with the log's
+    figures.
+32b. Only if you ever have both a release and a debug build on the phone: each shows its own entries under its own
+    name in Health Connect, and "Remove" in one leaves the other's. A meal restored from one build's backup into the
+    other can then be there twice, once under each; that is for the reader to count once (the contract says how).
 
 ## J. The rest of the app
 
@@ -106,5 +132,13 @@ Write down the phone, its Android version and the build's `git describe` with th
 
 ## What to send back
 
-For each step: as expected, or what happened instead. For 15, 17 and 32 the plain fact either way: these decide
-whether the fallback and the "removed there" rule work as designed on this phone.
+For each step: as expected, or what happened instead. For 2b, 15, 17, 29 and 32 the plain fact either way: these
+decide whether reading back works on this phone, and so whether earlier meals can be shared on it at all, whether a
+removal there is seen, and whether "Remove" can say that nothing is left.
+
+## What this plan cannot show
+
+- That a restore landing in the instant between HyperShop's last check and Health Connect taking a call is harmless:
+  it cannot be timed by hand. The design says what happens (the entry is noted as there, never as up to date).
+- What Health Connect does with a version that is not higher: HyperShop no longer sends one knowingly.
+- Anything about BangGym's reader.

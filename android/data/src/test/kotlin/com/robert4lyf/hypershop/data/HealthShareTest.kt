@@ -3,6 +3,7 @@ package com.robert4lyf.hypershop.data
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.robert4lyf.hypershop.core.health.HealthContract
+import com.robert4lyf.hypershop.core.health.HealthPlanner
 import com.robert4lyf.hypershop.core.health.HealthRecord
 import com.robert4lyf.hypershop.core.health.Held
 import com.robert4lyf.hypershop.core.nutrition.EatenAt
@@ -82,7 +83,7 @@ class HealthShareTest {
         portions: Exact = Exact.ONE,
     ): LoggedMeal {
         val source = other(name, kcal)
-        val id = "meal-test-%04d".format(ids++)
+        val id = "00000000-0000-4000-8000-%012d".format(ids++)
         return (meals.log(LogRequest(id, source, at, portions, meals.preview(source)!!)) as LogResult.Logged).meal
     }
 
@@ -95,7 +96,7 @@ class HealthShareTest {
         kcal: String? = "400",
     ): LoggedMeal = meals.edit(m.id, now(m).version, MealEdit(at, portions, other(m.name, kcal)))!!
 
-    private fun cid(m: LoggedMeal) = HealthContract.clientRecordId(m.id)
+    private fun cid(m: LoggedMeal) = HealthContract.clientRecordId(m.id)!!
 
     private fun rec(m: LoggedMeal): HealthRecord? = fake.records[cid(m)]
 
@@ -224,7 +225,10 @@ class HealthShareTest {
         runBlocking {
             on()
             val source = other("Stew", "500")
-            val logged = meals.log(LogRequest("meal-undo-0001", source, at(), Exact.ONE, meals.preview(source)!!)) as LogResult.Logged
+            val logged =
+                meals.log(
+                    LogRequest("00000000-0000-4000-9000-000000000001", source, at(), Exact.ONE, meals.preview(source)!!),
+                ) as LogResult.Logged
             health.sync()
             assertEquals(1, fake.records.size)
             assertEquals(UndoResult.UNDONE, meals.undo(logged))
@@ -266,7 +270,13 @@ class HealthShareTest {
             on()
             val unknown =
                 meals.log(
-                    LogRequest("meal-none-0001", other("Pie", null, null), at(), Exact.ONE, meals.preview(other("Pie", null, null))!!),
+                    LogRequest(
+                        "00000000-0000-4000-9000-000000000002",
+                        other("Pie", null, null),
+                        at(),
+                        Exact.ONE,
+                        meals.preview(other("Pie", null, null))!!,
+                    ),
                 )
             val none = (unknown as LogResult.Logged).meal
             assertEquals(SyncResult.DONE, health.sync())
@@ -556,26 +566,32 @@ class HealthShareTest {
         }
 
     @Test
-    fun aRecordSomethingElseKeepsWritingHigherIsTriedTwiceAndThenWaits() =
+    fun aRecordSomethingElseWritesHigherIsNotChasedAndNotCalledShared() =
         runBlocking {
             on()
             val m = log()
+            // Whatever is written, something writes it again at once under a higher version.
             fake.outbid = 1_000
-            assertEquals(SyncResult.FAILED, health.sync())
-            // Once, then once above what was found, and no more.
-            assertEquals(2, fake.writes)
+            health.sync()
+            // Sent once. What is there is not what was sent: it is left, said, and not sent again above it.
+            assertEquals(1, fake.writes)
+            val there = rec(m)!!
             val l = ledger(m)!!
-            assertTrue(l.pending)
-            assertEquals(HealthShare.RAISED, l.error)
-            assertEquals(r.now + 60_000, l.retryAt)
+            assertFalse(l.pending)
+            assertEquals(HealthPlanner.CONFLICT, l.skipped)
+            assertNull(l.hcVersion)
+            assertFalse(l.owned)
+            assertEquals(1, status().conflicts)
             val calls = fake.calls.size
             repeat(5) { assertEquals(SyncResult.IDLE, health.sync()) }
+            assertEquals(SyncResult.IDLE, health.sync(manual = true))
             assertEquals(calls, fake.calls.size)
-            // Left alone, the next try goes above it and stands.
+            // A change here does not make it ours: still left.
             fake.outbid = 0
-            assertEquals(SyncResult.DONE, health.sync(manual = true))
-            assertEquals(x("400"), rec(m)!!.energyKcal)
-            assertEquals(0, ledger(m)!!.failures)
+            edit(m, portions = Exact.of(2))
+            health.sync()
+            assertEquals(1, fake.writes)
+            assertEquals(there, rec(m))
         }
 
     // ---- a meal changed while it is being sent ----------------------------------------------
@@ -816,13 +832,22 @@ class HealthShareTest {
             // The restored A is at version 1 again and will be 2 again: the ledger must not take that for the 2 it sent.
             assertEquals(Held.PRESENT.name, ledger(a)!!.hc)
             assertNull(ledger(a)!!.hcVersion)
-            // A change made now to the restored meal is sent, above the newer record that was there.
+            assertFalse(ledger(a)!!.owned)
+            // A change made now to the restored meal does not make it newer than what was shared from the log that
+            // was: that record is left as it is, and the page says one is.
             assertEquals(1, now(a).version)
+            val changes = fake.changes
             edit(a, kcal = "111")
             assertEquals(SyncResult.DONE, health.sync())
-            assertEquals(x("111"), rec(a)!!.energyKcal)
-            assertTrue(rec(a)!!.version > newer.version)
+            assertEquals(newer, rec(a))
+            assertEquals(changes, fake.changes)
+            assertEquals(HealthPlanner.CONFLICT, ledger(a)!!.skipped)
+            assertEquals(1, status().conflicts)
             assertEquals(inHealthConnect[cid(b)], rec(b))
+            // A meal logged now is this log's own, and goes as ever.
+            val c = log("C")
+            assertEquals(SyncResult.DONE, health.sync())
+            assertEquals(x("400"), rec(c)!!.energyKcal)
         }
 
     @Test
@@ -901,58 +926,6 @@ class HealthShareTest {
             assertNotNull(rec(m))
         }
 
-    @Test
-    fun afterAReinstallAChangeGoesAboveARecordTheOldInstallLeftAndADeleteRemovesIt() =
-        runBlocking {
-            on()
-            val m = log()
-            val d = log("To delete")
-            health.sync()
-            r.repo.checkEpoch(marker())
-            // The old install's records are still in Health Connect, one under a version this install could not reach.
-            val stale = rec(m)!!.copy(version = Long.MAX_VALUE / 4, energyKcal = x("999"))
-            fake.records[cid(m)] = stale
-            on()
-            assertEquals(SyncResult.IDLE, health.sync())
-            assertEquals(stale, rec(m))
-
-            edit(m, portions = Exact.of(2))
-            meals.delete(d.id, 1)
-            assertEquals(SyncResult.DONE, health.sync())
-            assertEquals(x("800"), rec(m)!!.energyKcal)
-            assertEquals(stale.version + 1, rec(m)!!.version)
-            assertNull(rec(d))
-            // And the next change goes above that again.
-            edit(m, portions = Exact.of(3))
-            health.sync()
-            assertEquals(stale.version + 2, rec(m)!!.version)
-            assertEquals(x("1200"), rec(m)!!.energyKcal)
-        }
-
-    @Test
-    fun aHigherVersionThatAppearsBetweenTheLookAndTheWriteIsFoundAndWrittenOver() =
-        runBlocking {
-            on()
-            val m = log()
-            // Not there at the look, there at the write (another copy of the app got in first), under a higher version.
-            fake.failures += HealthError.TRANSIENT
-            assertEquals(SyncResult.FAILED, health.sync())
-            val stale = HealthRecord(cid(m), Long.MAX_VALUE / 4, m.at.instant.toEpochMilli(), 0, energyKcal = x("999"))
-            val real = fake.refuses
-            var first = true
-            fake.refuses = {
-                if (first) {
-                    first = false
-                    fake.records[cid(m)] = stale
-                }
-                real(it)
-            }
-            assertEquals(SyncResult.DONE, health.sync(manual = true))
-            assertEquals(x("400"), rec(m)!!.energyKcal)
-            assertEquals(stale.version + 1, rec(m)!!.version)
-            assertFalse(ledger(m)!!.pending)
-        }
-
     // ---- "Share earlier meals" --------------------------------------------------------------
 
     @Test
@@ -966,7 +939,7 @@ class HealthShareTest {
                 (
                     meals.log(
                         LogRequest(
-                            "meal-bf-none",
+                            "00000000-0000-4000-9000-000000000003",
                             other("No figures", null, null),
                             at(),
                             Exact.ONE,
@@ -1007,11 +980,16 @@ class HealthShareTest {
             assertEquals(1, health.backfill(day, 90))
             health.sync()
             assertNotNull(rec(old))
-            // A change made to the one that was left alone is a change: it is written, above what was there.
+            // A change made to the one that was left alone does not make the record ours: it is still left, and said.
             edit(ten, portions = Exact.of(2))
             health.sync()
-            assertEquals(x("800"), rec(ten)!!.energyKcal)
-            assertTrue(rec(ten)!!.version > there.version)
+            assertEquals(there, rec(ten))
+            assertEquals(1, status().conflicts)
+            // One that was written where nothing was is this install's own from then on: a change goes over it.
+            edit(six, portions = Exact.of(2))
+            health.sync()
+            assertEquals(x("800"), rec(six)!!.energyKcal)
+            assertTrue(ledger(six)!!.owned)
         }
 
     @Test
@@ -1022,7 +1000,7 @@ class HealthShareTest {
                 (
                     meals.log(
                         LogRequest(
-                            "meal-bf-keep",
+                            "00000000-0000-4000-9000-000000000004",
                             other("No figures", null, null),
                             at(),
                             Exact.ONE,
@@ -1054,14 +1032,15 @@ class HealthShareTest {
             fake.records.remove(cid(outside))
             // An earlier install's record the ledger has never heard of, and one that is not a meal record at all.
             val orphan =
-                HealthRecord(HealthContract.clientRecordId("11111111-1111-4111-8111-111111111111"), 3, 1_000_000, 0, energyKcal = x("1"))
+                HealthRecord(HealthContract.clientRecordId("11111111-1111-4111-8111-111111111111")!!, 3, 1_000_000, 0, energyKcal = x("1"))
             val notOurs = HealthRecord("something.else.entirely", 3, 2_000_000, 0, energyKcal = x("1"))
             fake.records[orphan.clientRecordId] = orphan
             fake.records[notOurs.clientRecordId] = notOurs
 
             val result = health.removeAll()
             assertNull(result.error)
-            assertTrue(result.looked)
+            assertTrue(result.complete)
+            assertEquals(0, result.retained)
             assertEquals(3, result.removed)
             assertEquals(setOf(notOurs.clientRecordId), fake.records.keys)
             assertFalse(status().enabled)
@@ -1073,7 +1052,8 @@ class HealthShareTest {
             assertEquals(Held.REMOVED_OUTSIDE.name, ledger(outside)!!.hc)
             assertFalse(ledger(waiting)!!.pending)
             // Every delete named ids; none was of a range.
-            assertTrue(fake.calls.filter { it.startsWith("delete") }.all { it == "delete 3" })
+            assertEquals(listOf("delete 4"), fake.calls.filter { it.startsWith("delete") })
+            assertTrue(fake.deleted.all { HealthContract.mealId(it) != null })
 
             // Starting over: on, and "Share earlier meals" writes what is in the log again.
             on()
@@ -1092,17 +1072,20 @@ class HealthShareTest {
             val b = log("B")
             health.sync()
             val orphan =
-                HealthRecord(HealthContract.clientRecordId("11111111-1111-4111-8111-111111111111"), 3, 1_000_000, 0, energyKcal = x("1"))
+                HealthRecord(HealthContract.clientRecordId("11111111-1111-4111-8111-111111111111")!!, 3, 1_000_000, 0, energyKcal = x("1"))
             fake.records[orphan.clientRecordId] = orphan
-            // One the ledger believes is there and is not: the delete of it is refused, and passed over.
+            // One the ledger believes is there and is not: the delete of it is refused. Nothing says what became of it,
+            // so the ledger keeps it; and nothing could be looked at, so nobody can say that nothing is left.
             fake.records.remove(cid(b))
             val result = health.removeAll()
             assertNull(result.error)
-            assertFalse(result.looked)
+            assertFalse(result.complete)
             assertEquals(1, result.removed)
+            assertEquals(1, result.retained)
             assertNull(rec(a))
             assertEquals(setOf(orphan.clientRecordId), fake.records.keys)
-            assertEquals(0, status().shared)
+            assertEquals(1, status().shared)
+            assertEquals(Held.PRESENT.name, ledger(b)!!.hc)
         }
 
     @Test

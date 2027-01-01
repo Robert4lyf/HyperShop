@@ -323,12 +323,14 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 override fun migrateTables(db: SupportSQLiteDatabase) {
                     db.execSQL(
                         "CREATE TABLE IF NOT EXISTS `HealthSharing` (`id` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, " +
-                            "`stoppedBy` TEXT, `lastSyncAt` INTEGER, `lastResult` TEXT, `verified` INTEGER, PRIMARY KEY(`id`))",
+                            "`stoppedBy` TEXT, `lastSyncAt` INTEGER, `lastResult` TEXT, `verified` INTEGER, " +
+                            "`generation` INTEGER NOT NULL, PRIMARY KEY(`id`))",
                     )
                     db.execSQL(
                         "CREATE TABLE IF NOT EXISTS `HealthLedger` (`mealId` TEXT NOT NULL, `pending` INTEGER NOT NULL, " +
-                            "`insertOnly` INTEGER NOT NULL, `hc` TEXT NOT NULL, `hcVersion` INTEGER, `hcExport` INTEGER, " +
-                            "`hcEnd` INTEGER, `tryOp` TEXT, `tryVersion` INTEGER, `tryExport` INTEGER, `tryEnd` INTEGER, " +
+                            "`insertOnly` INTEGER NOT NULL, `owned` INTEGER NOT NULL, `hc` TEXT NOT NULL, `hcVersion` INTEGER, " +
+                            "`hcExport` INTEGER, `hcEnd` INTEGER, `tryOp` TEXT, `tryVersion` INTEGER, `tryExport` INTEGER, " +
+                            "`tryEnd` INTEGER, " +
                             "`failures` INTEGER NOT NULL, `retryAt` INTEGER NOT NULL, `error` TEXT, `skipped` TEXT, " +
                             "PRIMARY KEY(`mealId`))",
                     )

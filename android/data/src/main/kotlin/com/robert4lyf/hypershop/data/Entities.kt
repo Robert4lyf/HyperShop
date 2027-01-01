@@ -564,6 +564,12 @@ data class HealthSharingEntity(
     val lastSyncAt: Long? = null,
     val lastResult: String? = null,
     val verified: Boolean? = null,
+    /**
+     * Which log this is: it goes up when a backup is restored or the database turns up on another install. A pass of
+     * the sync belongs to the one it began under, and sends nothing once it has moved on: a restored meal can have the
+     * very version number the old one had.
+     */
+    val generation: Long = 0,
 )
 
 /**
@@ -576,6 +582,7 @@ data class HealthLedgerEntity(
     @PrimaryKey val mealId: String,
     val pending: Boolean = false,
     val insertOnly: Boolean = false,
+    val owned: Boolean = false,
     val hc: String = "NONE",
     val hcVersion: Int? = null,
     val hcExport: Long? = null,
@@ -597,6 +604,8 @@ data class HealthCounts(
     val failing: Int,
     val removedOutside: Int,
     val notWritten: Int,
+    val conflicts: Int,
+    val unverified: Int,
 )
 
 /** A collection and its rows, read together so neither is seen without the other. */

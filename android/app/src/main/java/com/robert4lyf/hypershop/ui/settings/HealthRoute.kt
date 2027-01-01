@@ -150,6 +150,8 @@ object HealthText {
                 s.notWritten,
             )} not shared: nothing complete is known of ${if (s.notWritten == 1) "it" else "them"}, or a figure is too large."
                 .takeIf { s.notWritten > 0 },
+            conflicts(s.conflicts).takeIf { s.conflicts > 0 },
+            unverified(s.unverified, s.verified).takeIf { s.unverified > 0 },
             "HyperShop can't check what Health Connect holds here, so it can't tell when an entry is removed there."
                 .takeIf { s.enabled && s.verified == false },
             s.lastSyncAt?.takeIf { s.enabled }?.let { "Last sent ${WHEN.format(Instant.ofEpochMilli(it).atZone(ui.zone))}." },
@@ -167,13 +169,45 @@ object HealthText {
             SyncResult.FAILED -> "Couldn't send everything. It will be tried again."
         }
 
+    /** Records that are there and are not this install's last write: said, and what would replace them. */
+    fun conflicts(n: Int): String =
+        "${entries(n)} in Health Connect ${if (n == 1) "is" else "are"} not what HyperShop last wrote (another install's, or from " +
+            "before a backup was restored), so ${if (n == 1) "it was" else "they were"} left as ${if (n == 1) "it is" else "they are"}. " +
+            "To replace ${if (n == 1) "it" else "them"}: Remove from Health Connect, then Share earlier meals."
+
+    /** Meals held back because what Health Connect holds cannot be seen: why, and what would let them go. */
+    fun unverified(
+        n: Int,
+        verified: Boolean?,
+    ): String =
+        if (verified == false) {
+            "${meals(n)} from before ${if (n == 1) "is" else "are"} not shared: HyperShop can't check what Health Connect holds here, " +
+                "and won't write over what it can't see."
+        } else {
+            "${meals(n)} from before ${if (n == 1) "waits" else "wait"} until HyperShop has seen one of its own entries in " +
+                "Health Connect. Log a meal, and ${if (n == 1) "it follows" else "they follow"}."
+        }
+
     fun removed(r: RemoveResult): String =
         when {
             r.error == HealthError.NO_PERMISSION || r.error == HealthError.UNAVAILABLE ->
                 "Sharing is off. HyperShop can't remove its entries now: open Health Connect to remove them."
             r.error != null -> "Sharing is off. Removed ${entries(r.removed)}; the rest couldn't be removed. Try again."
-            !r.looked -> "Sharing is off. Removed ${entries(r.removed)}. Any from an earlier install can be removed in Health Connect."
-            else -> "Sharing is off. Removed ${entries(r.removed)} from Health Connect."
+            r.complete -> "Sharing is off. Removed ${entries(r.removed)} from Health Connect."
+            r.retained > 0 ->
+                "Sharing is off. Removed ${entries(r.removed)}; ${r.retained} may still be there. Open Health Connect to remove " +
+                    "what is left."
+            // Nothing is known to be left, and nothing shows that nothing is.
+            else ->
+                "Sharing is off. Removed ${entries(r.removed)}. HyperShop couldn't check that none are left: look in Health Connect."
+        }
+
+    /** Said before earlier meals are shared, where they cannot go yet: nothing is written over what cannot be seen. */
+    fun earlierNeeds(verified: Boolean?): String? =
+        when (verified) {
+            true -> null
+            false -> "HyperShop can't check what Health Connect holds here, so earlier meals won't be written."
+            null -> "They wait until HyperShop has seen one of its own entries in Health Connect: log a meal after this, and they follow."
         }
 
     fun earlier(n: Int): String = if (n == 0) "No earlier meals to share" else "Sharing ${meals(n)} from earlier"
@@ -383,7 +417,7 @@ fun HealthScreen(
         )
     }
     if (pickEarlier) {
-        EarlierDialog(earlier, onShare = {
+        EarlierDialog(earlier, ui.status.verified, onShare = {
             pickEarlier = false
             onEarlier(it)
         }) { pickEarlier = false }
@@ -491,6 +525,7 @@ fun HealthScreen(
 @Composable
 private fun EarlierDialog(
     earlier: suspend () -> Map<Int, Int>,
+    verified: Boolean?,
     onShare: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -506,6 +541,9 @@ private fun EarlierDialog(
                     "Meals you logged before sharing was on. Only complete figures are shared, and an entry already in " +
                         "Health Connect is left as it is.",
                 )
+                HealthText.earlierNeeds(verified)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("health-earlier-needs"))
+                }
                 Column(Modifier.selectableGroup()) {
                     for (d in HealthShare.BACKFILL_DAYS) {
                         Row(

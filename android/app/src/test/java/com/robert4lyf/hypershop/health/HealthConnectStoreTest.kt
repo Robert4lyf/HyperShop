@@ -183,6 +183,14 @@ class HealthConnectStoreTest {
     }
 
     @Test
+    fun thisBuildsOwnPackageIsOneOfTheTwoOriginsTheContractNames() {
+        // Unit tests run the debug build, which is also what Obtainium installs: its records are under the .debug origin.
+        assertTrue(com.robert4lyf.hypershop.BuildConfig.APPLICATION_ID in HealthContract.ORIGINS)
+        assertEquals("com.robert4lyf.hypershop.debug", com.robert4lyf.hypershop.BuildConfig.APPLICATION_ID)
+        assertEquals(HealthContract.ORIGINS[0] + ".debug", HealthContract.ORIGINS[1])
+    }
+
+    @Test
     fun theOnePermissionIsToWriteNutrition() {
         assertEquals("android.permission.health.WRITE_NUTRITION", HealthConnectStore.WRITE_NUTRITION)
     }

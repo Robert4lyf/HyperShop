@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 24,
-    "identityHash": "34d2451f91f5ce1e689aa8ab2feb9c4d",
+    "identityHash": "a51f62b574a89790969ce57bff3cf1c1",
     "entities": [
       {
         "tableName": "Meta",
@@ -1716,7 +1716,7 @@
       },
       {
         "tableName": "HealthSharing",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `stoppedBy` TEXT, `lastSyncAt` INTEGER, `lastResult` TEXT, `verified` INTEGER, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `stoppedBy` TEXT, `lastSyncAt` INTEGER, `lastResult` TEXT, `verified` INTEGER, `generation` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -1749,6 +1749,12 @@
             "fieldPath": "verified",
             "columnName": "verified",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "generation",
+            "columnName": "generation",
+            "affinity": "INTEGER",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -1760,7 +1766,7 @@
       },
       {
         "tableName": "HealthLedger",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`mealId` TEXT NOT NULL, `pending` INTEGER NOT NULL, `insertOnly` INTEGER NOT NULL, `hc` TEXT NOT NULL, `hcVersion` INTEGER, `hcExport` INTEGER, `hcEnd` INTEGER, `tryOp` TEXT, `tryVersion` INTEGER, `tryExport` INTEGER, `tryEnd` INTEGER, `failures` INTEGER NOT NULL, `retryAt` INTEGER NOT NULL, `error` TEXT, `skipped` TEXT, PRIMARY KEY(`mealId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`mealId` TEXT NOT NULL, `pending` INTEGER NOT NULL, `insertOnly` INTEGER NOT NULL, `owned` INTEGER NOT NULL, `hc` TEXT NOT NULL, `hcVersion` INTEGER, `hcExport` INTEGER, `hcEnd` INTEGER, `tryOp` TEXT, `tryVersion` INTEGER, `tryExport` INTEGER, `tryEnd` INTEGER, `failures` INTEGER NOT NULL, `retryAt` INTEGER NOT NULL, `error` TEXT, `skipped` TEXT, PRIMARY KEY(`mealId`))",
         "fields": [
           {
             "fieldPath": "mealId",
@@ -1777,6 +1783,12 @@
           {
             "fieldPath": "insertOnly",
             "columnName": "insertOnly",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "owned",
+            "columnName": "owned",
             "affinity": "INTEGER",
             "notNull": true
           },
@@ -1865,7 +1877,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '34d2451f91f5ce1e689aa8ab2feb9c4d')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a51f62b574a89790969ce57bff3cf1c1')"
     ]
   }
 }

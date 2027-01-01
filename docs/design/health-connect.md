@@ -86,12 +86,15 @@ Settings › Health Connect: what is shared, one switch (off), and a status line
 - **On**: tapping the switch is what asks Health Connect for the one permission (write nutrition). Nothing asks before
   that tap. Refused: it stays off and says so.
 - **From then on**: meals logged or changed while it is on. **Nothing from before is sent** unless you ask ("Share
-  earlier meals": the last 7, 30 or 90 days, at most 500 meals, and never over a record already there).
+  earlier meals": the last 7, 30 or 90 days, at most 500 meals, and never over a record already there). A meal from
+  before is written only once HyperShop has seen that nothing is under its id; where it cannot see, it is held back and
+  the page says so.
 - **Off**: nothing more is written. What was shared stays in Health Connect; it is not removed.
 - **A record HyperShop already wrote is kept true**: if its meal is changed or deleted while sharing is off, that is
   sent when sharing is next on. A meal first logged while it was off is not.
 - **"Remove from Health Connect"**, confirmed: turns sharing off and deletes the records HyperShop wrote, by their ids,
-  and nothing else. Or "Open Health Connect" to manage them there.
+  and nothing else. It says "removed" of what it saw go, and says so when it could not check that nothing is left. Or
+  "Open Health Connect" to manage them there.
 - **Permission taken away** (in Health Connect or Settings): nothing is sent, nothing is lost, the page says so and
   offers "Allow again". It is never asked for unprompted.
 - **Not there** (no Health Connect, or it needs an update): the switch is disabled and the page says why.
@@ -101,7 +104,8 @@ Settings › Health Connect: what is shared, one switch (off), and a status line
 Two tables. Neither is in a backup file; no existing table, column or row changes.
 
 `HealthSharing`, one row: `enabled`; `stoppedBy` (why it was turned off for you: a restore); `lastSyncAt`,
-`lastResult`; `verified` (whether reading back our own records worked last time).
+`lastResult`; `verified` (whether a look has shown HyperShop a record of its own); `generation` (which log this is: it
+goes up at a restore, and when the database turns up on another install).
 
 `HealthLedger`, a row for each meal that has been marked to share, by `mealId`:
 
@@ -109,10 +113,11 @@ Two tables. Neither is in a backup file; no existing table, column or row change
 |---|---|
 | `pending` | there is something to do for this meal |
 | `insertOnly` | it was marked by "Share earlier meals": write it only if no record is there |
-| `hc`, `hcVersion`, `hcExport`, `hcEnd` | what Health Connect is known to hold of it: `NONE`, `PRESENT` (which version of the meal, under which `clientRecordVersion`, ending when), or `REMOVED_OUTSIDE` |
-| `tryOp`, `tryVersion`, `tryExport`, `tryEnd` | the write or delete last started and not yet confirmed |
+| `owned` | only this install, in this log, has ever written this record: the meal was logged here with sharing on, or nothing was there when it was first written. A restore ends it |
+| `hc`, `hcVersion`, `hcExport`, `hcEnd` | what Health Connect is known to hold of it: `NONE`, `PRESENT` (which version of the meal, under which `clientRecordVersion`, ending when), or `REMOVED_OUTSIDE`. `hcVersion` is null for a record that is there and not known to be any state of this log's meal |
+| `tryOp`, `tryVersion`, `tryExport`, `tryEnd` | the write or delete last let through and not yet confirmed |
 | `failures`, `retryAt`, `error` | how often it has failed, and not before when to try again |
-| `skipped` | why the meal as it is has no record (`NO_FIGURES`, `OUT_OF_RANGE`) |
+| `skipped` | why nothing is written for the meal as it is: `NO_FIGURES`, `OUT_OF_RANGE`, `BAD_ID`; `CONFLICT` (a record is there that is not this install's last write); `UNVERIFIED` (what is there cannot be seen) |
 
 ## The sync
 
@@ -120,29 +125,56 @@ Two tables. Neither is in a backup file; no existing table, column or row change
 when the sync looks, and the ledger. So there is no stale edit to arrive late: an edit, a delete and an undo in any
 order end as whatever the meal is at the end.
 
+**One rule for what may be touched.** A record is written over or deleted only when it is the very record this install
+last wrote: under the version the ledger noted, for a known state of this log's meal. Anything else that is there is
+someone else's to keep (an earlier install's, a newer log's, nobody knows whose): it is left as it is, and the page
+says one is (`CONFLICT`). It is never gone above, however low its version. And where HyperShop cannot see what is
+there, it sends nothing that could land on top of it (`UNVERIFIED`).
+
 1. **Mark, in the meal's own transaction.** `MealLog.log`, `edit`, `delete`, `restore` and `undo` mark the meal as they
-   write it: when sharing is on, or when the ledger already has a row for it. A process death after the commit loses
-   nothing.
-2. **One pass at a time** (a mutex), in batches of 50, at most 10 batches a pass. A pass needs: sharing on, Health
-   Connect there, the permission held, the app in the foreground.
-3. **Look** (when reading back is allowed): HyperShop's own records over the batch's times, by data origin. A record
-   that is found is there. One that is not found counts as "not there" only once a look has shown a record this install
-   wrote (`verified`); until then, and whenever a write Health Connect has just taken is not shown by the look after
-   it, nothing is concluded from not finding. A Health Connect that lets an app look and shows it nothing is then the
-   same as one that refuses: the fallback below, not every record taken for removed.
+   write it: when sharing is on, or when the ledger already has a row for it. `log` also notes that the record is this
+   log's own (`owned`): its id was made a moment ago, so nothing can be under it. A process death after the commit
+   loses nothing.
+2. **One pass at a time** (a mutex), in batches of 50, at most 10 batches a pass, under the log (`generation`) it
+   began with. A pass needs: sharing on, Health Connect there, the permission held, the app in the foreground.
+3. **Look**: HyperShop's own records, by data origin. For a batch of `owned` meals, over the times this install put
+   them at. If any meal in it is not `owned`, over **everything** HyperShop has there: such a record may be at another
+   time than the meal now is. A record that is found is there. One that is not found counts as "not there" only once a
+   look has shown a record of ours (`verified`), and for a meal that is not `owned` only from a look over everything;
+   otherwise nothing is concluded. A Health Connect that lets an app look and shows it nothing is the same as one that
+   refuses.
 4. **Decide**, for each meal (`HealthPlanner`, pure):
-   - it should have a record and the ledger says one was written and it is **not there**: it was removed in Health
-     Connect. `REMOVED_OUTSIDE`: not written again, by an edit or by "Share earlier meals". Said on the page.
-   - the write last started is **already there** with that version (the process died after Health Connect took it and
-     before it was noted): confirmed, nothing sent.
-   - `insertOnly` and a record is there: left as it is, and noted as present.
-   - it should have a record: write, under a `clientRecordVersion` above any known for it.
-   - it should have none (deleted, nothing complete, out of range): delete if one is or may be there; else nothing.
-5. **Note the attempt, then call.** `tryOp`, `tryVersion` and `tryExport` are written before Health Connect is called.
-   A version is never used for two different contents.
+
+   | The meal | What is seen | Done |
+   |---|---|---|
+   | any | the ledger says a record was there, it is **not there**, and no delete of ours was under way | `REMOVED_OUTSIDE`: not written again, by an edit or by "Share earlier meals" |
+   | should have a record | the write last let through, **already there** (the process died before it was noted) | confirmed, nothing sent |
+   | should have a record | **our last write** | written over, one version above it at least |
+   | should have a record | **another record** (any version, higher or lower) | left; `CONFLICT` |
+   | should have a record, `owned` | nothing, or cannot look | written |
+   | should have a record, not `owned` | **nothing**, by a look over everything | written; it is `owned` from then on |
+   | should have a record, not `owned` | **cannot look** | held back; `UNVERIFIED`, until a look has shown a record of ours |
+   | `insertOnly` | a record | left as it is, and noted. Not a conflict: it was asked only to fill what is missing |
+   | should have none | **our last write** | deleted |
+   | should have none | **another record** | left; `CONFLICT` |
+   | should have none, `owned` | cannot look, and one was or may have been written | deleted |
+   | should have none, not `owned` | cannot look, and one is known to be there | held back; `UNVERIFIED` |
+   | should have none | nothing, or nothing known | nothing |
+
+   Where there is no version above our own last write (it is the highest there is), nothing is sent: a version is
+   never wrapped round.
+5. **Let each call through, singly** (`admit`). Immediately before every call that changes Health Connect (the
+   deletes, then the writes, and each record sent on its own after a batch is refused): the app still on the screen,
+   Health Connect there, the permission held; then, in one transaction, the switch still on, the log still the one the
+   pass began under, and each meal still exactly the row that was read. A meal that is not is left out (whatever
+   changed it has marked it again). In the same transaction the attempt is noted (`tryOp`, `tryVersion`,
+   `tryExport`). If the switch, the foreground or the log has gone, nothing more is sent. A version is never used for
+   two different contents.
 6. **Look again, then confirm.** A write is confirmed when the record is there under the version sent; a delete when it
-   is gone. Confirmed in one transaction that also asks whether the meal is still the version that was sent: if it has
-   moved on, the mark stays.
+   is gone. If what is there is above what was sent, the write was not taken or was written over: it is **not** called
+   done and not sent again above it (`CONFLICT`). Confirmed in one transaction that also asks whether the meal is still
+   the row that was sent and the log still that log. Whatever stopped a pass, what Health Connect had already taken is
+   noted as taken.
    More marked than a pass takes (500) is not a failure: the pass says there is more, and the next goes on.
 7. **Failure.** Not reachable or refused for now: `failures` goes up and `retryAt` is set (1 min, 5 min, 30 min, 2 h,
    12 h), the pass stops, and nothing spins: only the three triggers above start another, and only "Sync now" ignores
@@ -150,43 +182,69 @@ order end as whatever the meal is at the end.
    Permission gone: the pass stops, nothing counts as a failure.
 8. **Nothing wakes itself.** The sync is woken by a write to the ledger, and writes to it. So a pass that ends where
    the last one did writes nothing: a Health Connect that says the permission is held and then refuses every call is
-   asked twice, not without end. A record something else keeps rewriting above ours is sent above it once in a pass,
-   and after that waits like any failure.
+   asked twice, not without end.
+
+**What a check before a call cannot do.** The check and the call are not one act: Health Connect is another process.
+A restore, an edit or the permission going in the instant between the last check and Health Connect taking the call
+is not stopped. The call is then noted as what it is, a record that is there (after a restore: not this log's own,
+and of no known version of its meal), and never as up to date.
 
 **The version.** `clientRecordVersion = (updatedAt in ms << 20) | version`, which only goes up for a meal on one
-phone (`updatedAt` never goes back, `version` always goes up, and is under 2^20). It is also later for a later edit
-after a restore or a reinstall, when the meal's own `version` would have started again below what Health Connect
-holds. Where a look finds a higher version there already, a change you made is sent above it (the ledger remembers
-the floor); "Share earlier meals" never is.
+phone (`updatedAt` never goes back, `version` always goes up, and is under 2^20). The ledger keeps what it last wrote,
+and a write goes one above that where the meal's own is not already higher. It is never raised above a record that is
+not ours.
 
-## When reading back is refused
+## Where HyperShop cannot look
 
-Or allowed and empty. Then nothing can be looked at, and the page says so (`verified` = no: "HyperShop can't check
-what Health Connect holds here"):
+Reading back its own records with only the write permission is how the platform is understood to work; it has not
+been run on a phone. Where it is refused, or allowed and empty (`verified` is not yes; the page says "HyperShop can't
+check what Health Connect holds here"):
 
-- a write or delete is taken as done when Health Connect accepts the call;
-- a record removed in Health Connect cannot be seen to be gone, so a later change to that meal writes it again. An
-  unchanged meal is never re-sent either way;
-- a delete is sent only for a record the ledger says was written or started;
-- "Share earlier meals" writes under the meal's own version, so a newer record already there is Health Connect's to
-  keep (by its own rule);
-- "Remove from Health Connect" removes what the ledger knows; anything older is removed in Health Connect itself.
+- **A meal logged now is shared and kept true as ever.** Its record is `owned`: nothing can be under an id made a
+  moment ago but what this install writes. A write or delete of it is taken as done when Health Connect accepts the
+  call.
+- **A meal from before is not shared**: one restored, one logged while sharing was off, one marked by "Share earlier
+  meals". Something may be under its id, and it cannot be seen. It is held back (`UNVERIFIED`) and the page says so.
+  It goes by itself once a look has shown a record of ours, which happens as soon as a meal logged now is found there.
+- A record removed in Health Connect cannot be seen to be gone, so a later change to that (owned) meal writes it
+  again. An unchanged meal is never re-sent either way.
+- "Remove from Health Connect" deletes what the ledger knows by id, and says that it could not check that nothing is
+  left.
+
+No read permission is asked for to get round this. Health Connect has none narrower than "read nutrition", which is
+every app's; holding that to be sure of our own would be the wrong trade. What cannot be verified is withheld.
 
 ## Restore, reinstall, another phone
 
 - **A backup file holds none of this**: not the switch, not the ledger. Restoring one **turns sharing off** (in the
-  restore's own transaction), drops every mark and leaves the ledger's knowledge of what Health Connect holds: that a
-  record is there, and under which version. Which version of the meal it was of is forgotten, since a restored log
-  counts its versions again and the same number can be another state of the meal. Nothing is sent because of a
-  restore, older, newer or empty. The page says why it is off.
-- **Health Connect is not rewritten to match a backup.** What was shared before a restore stays: a meal the backup
-  has in an older form, or does not have, keeps its record. Turned on again, a restored meal is sent only when you
-  change it, and then above whatever is there. To start over: "Remove from Health Connect", then "Share earlier meals".
+  restore's own transaction), drops every mark, and makes it another log (`generation`): a pass under way sends nothing
+  more. The ledger keeps that a record is there and under which version; it forgets which version of the meal that
+  was, and that the record is this log's own. Nothing is sent because of a restore, older, newer or empty. The page
+  says why it is off.
+- **Health Connect is not rewritten to match a backup, even by a later change.** A restored meal is not known to be
+  newer than the record shared from the log that was, whatever is done to it afterwards: change it or delete it, and
+  the record is left as it is and counted on the page (`CONFLICT`). A meal logged after the restore is this log's own
+  and goes as ever. To make Health Connect match the log: "Remove from Health Connect", then "Share earlier meals".
 - **A system restore, a transfer to another phone, a reinstall** (the database arrives without this phone's marker
   file, `checkEpoch`): sharing is off and the ledger is emptied, since it described another install's Health Connect.
-  Records from an earlier install are found by the look, not by the ledger.
+  What an earlier install left there is found by the look over everything, and left: not written over, not deleted.
 - **Health Connect reset, or a record deleted there**: respected. Seen at the next change to that meal, and not
   written again.
+
+## "Remove from Health Connect"
+
+Sharing goes off first. The ids are those the ledger says were or may have been written **and** those a look finds,
+together; each is a meal record's id (`hypershop.meal.1.` and a UUID) or it is not named. Deleted by id, in batches of
+50, each call only with the app on the screen and the permission held. Then a second look.
+
+- The ledger forgets a record only when Health Connect took its delete and it is not seen afterwards.
+- One whose delete is refused (it may not be there; what a delete of a missing id does is not documented), or that is
+  still seen afterwards, is **kept** in the ledger, and counted as possibly still there.
+- One the ledger knew that a believable look did not find before anything was deleted was removed in Health Connect by
+  its owner, and is noted as that. A look that shows nothing without ever having shown anything is not believed: the
+  known ids are deleted by id all the same, and none is put down as removed by its owner.
+- It is **complete** only when a look that can be believed shows nothing of HyperShop's left and nothing is kept.
+  Otherwise the page says how many were removed, that it could not check, and to look in Health Connect.
 
 ## Invariants
 
@@ -195,22 +253,32 @@ what Health Connect holds here"):
    the plan, "cooked", "ready to cook" or the freezer.
 3. Absent is never 0, and 0 is never absent. Nothing is clipped.
 4. A record is made from the meal's snapshot and portions, and from nothing else.
-5. Nothing before sharing was turned on is sent, unless "Share earlier meals" was asked and confirmed.
-6. Nothing is removed from Health Connect except the record of a meal you deleted (or whose figures went), or by
-   "Remove from Health Connect". Never by date, never another app's.
+5. Nothing before sharing was turned on is sent, unless "Share earlier meals" was asked and confirmed; and then only
+   where it is seen that nothing is there.
+6. A record is written over or deleted only when it is this install's own last write. Never by date, never another
+   app's, never a record whose id is not a meal's.
 7. A record removed in Health Connect is not written again, where that can be seen.
-8. A restore never turns sharing on and never sends anything.
-9. One pass at a time; an attempt is noted before it is made and confirmed after; a version means one content.
+8. A restore never turns sharing on, never sends anything, and ends every claim that a record is this log's own.
+9. One pass at a time; each call is let through on its own, noted before it is made and confirmed after; a version
+   means one content; a write that was not taken is never called done.
 10. No figure, name or id of a meal is logged, and none leaves the phone except into Health Connect.
 11. No advice, no target, and nothing in HyperShop changes because of what is shared.
 
 ## Limits
 
 - Not run on a phone: everything here is JVM evidence against a fake Health Connect (`docs/reports/stage-4c.md`).
-- "Sync now" after a failure tries everything that is waiting, at most 500 meals a pass; the rest goes on the next.
+- Strict on purpose: after a restore or a reinstall, a meal that was shared before is not updated in Health Connect by
+  changing it here; it is counted as left alone until "Remove from Health Connect" and "Share earlier meals". On a
+  new install with an empty Health Connect, "Share earlier meals" waits until one meal logged now has been seen there.
+- Where HyperShop cannot read back its own records, meals from before are never shared.
+- The check before a call and the call are two acts: see "What a check before a call cannot do".
+- A look over everything reads at most 5,000 of HyperShop's records; past that it counts as not being able to look.
+- "Not there" rests on Health Connect showing an app all of its own records once it shows it any. Its pages say an app
+  has no limit on reading its own data; if a phone hid some, a meal from before could be written over one.
 - Health Connect's own day totals add every app's nutrition together and may put a meal eaten at exactly 00:00 on the
   day before (its record starts at 23:59). The contract tells a reader to go by the end time.
 - A change made while the app is closed cannot happen; a sync that failed waits until the app is next opened.
 - A record removed in Health Connect stays removed for good; there is no "share it again" for one meal.
-- With a clock set back by more than the time since a meal's last change on another install, a write could be below
-  the version already there; the look finds and corrects that, the fallback cannot.
+- "Sync now" tries everything that is waiting, at most 500 meals a pass; the rest goes on the next.
+- A process that dies between Health Connect taking the first write of a meal logged now and the ledger noting it,
+  with the record then removed in Health Connect before the app is next opened, writes it once more.

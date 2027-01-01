@@ -790,10 +790,13 @@ interface ListDao {
     fun observeHealthPending(): Flow<Int>
 
     @Query(
-        "SELECT COALESCE(SUM(hc = 'PRESENT'), 0) AS shared, COALESCE(SUM(pending), 0) AS waiting, " +
+        "SELECT COALESCE(SUM(hc = 'PRESENT' AND (skipped IS NULL OR skipped <> 'CONFLICT')), 0) AS shared, " +
+            "COALESCE(SUM(pending = 1 AND (skipped IS NULL OR skipped <> 'UNVERIFIED')), 0) AS waiting, " +
             "COALESCE(SUM(pending = 1 AND failures > 0), 0) AS failing, " +
             "COALESCE(SUM(hc = 'REMOVED_OUTSIDE'), 0) AS removedOutside, " +
-            "COALESCE(SUM(pending = 0 AND skipped IS NOT NULL), 0) AS notWritten FROM HealthLedger",
+            "COALESCE(SUM(pending = 0 AND skipped IS NOT NULL AND skipped NOT IN ('CONFLICT', 'UNVERIFIED')), 0) AS notWritten, " +
+            "COALESCE(SUM(skipped = 'CONFLICT'), 0) AS conflicts, " +
+            "COALESCE(SUM(skipped = 'UNVERIFIED'), 0) AS unverified FROM HealthLedger",
     )
     fun observeHealthCounts(): Flow<HealthCounts>
 
@@ -805,9 +808,16 @@ interface ListDao {
     @Query("UPDATE HealthLedger SET pending = 0, insertOnly = 0, failures = 0, retryAt = 0, error = NULL")
     suspend fun clearHealthPending()
 
-    /** After a restore: which version of a meal a record is of no longer means anything. */
-    @Query("UPDATE HealthLedger SET hcVersion = NULL, tryVersion = NULL")
+    /**
+     * After a restore: which version of a meal a record is of no longer means anything, and no record is this log's
+     * own any more.
+     */
+    @Query("UPDATE HealthLedger SET hcVersion = NULL, tryVersion = NULL, owned = 0")
     suspend fun forgetHealthVersions()
+
+    /** Reading back has been seen to work: what was waiting for that, and for nothing else, can be tried. */
+    @Query("UPDATE HealthLedger SET retryAt = 0 WHERE pending = 1 AND skipped = 'UNVERIFIED' AND retryAt = :never")
+    suspend fun releaseUnverifiedHealth(never: Long)
 
     @Query("DELETE FROM HealthLedger")
     suspend fun clearHealthLedger()

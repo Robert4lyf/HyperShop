@@ -198,7 +198,7 @@ class HealthJourneyTest {
             val at = EatenAt.of(today, LocalTime.of(12, 0), london)
             (
                 c.meals.log(
-                    LogRequest("journey-%04d-meal".format(ids++), source, at, Exact.ONE, c.meals.preview(source)!!),
+                    LogRequest("00000000-0000-4000-a000-%012d".format(ids++), source, at, Exact.ONE, c.meals.preview(source)!!),
                 ) as LogResult.Logged
             ).meal
         }
@@ -393,27 +393,37 @@ class HealthJourneyTest {
         assertTrue(fake.held().isEmpty())
         compose.onNodeWithTag("health-earlier").performClick()
         waitText("The last 7 days · 2 meals")
+        // Nothing of HyperShop's has been seen in Health Connect yet, and the dialog says what that means.
+        compose.onNodeWithTag("health-earlier-needs").assertTextEquals(HealthText.earlierNeeds(null)!!)
         // Looking at the ranges sends nothing.
         assertEquals(0, fake.changes)
         compose.onNodeWithTag("health-earlier-confirm").performClick()
-        waitFor { fake.held().size == 2 }
-        waitText("2 entries in Health Connect.")
+        // An empty Health Connect cannot yet be told from one that shows HyperShop nothing: they are held back, and said to be.
+        waitText(HealthText.unverified(2, null))
+        assertTrue(fake.held().isEmpty())
+        assertEquals(0, fake.changes)
+        compose.onRoot().captureRoboImage(Shots.path("health-journey-held-light.png"))
+        // A meal logged now is HyperShop's own and goes; once it is seen there, the two from before follow by themselves.
+        log(c, "Three")
+        waitFor { fake.held().size == 3 }
+        waitText("3 entries in Health Connect.")
+        assertEquals(0, status(c).unverified)
 
         // Something in Health Connect that is not a meal of HyperShop's.
         val other = fake.held().first().copy(clientRecordId = "not.a.hypershop.meal")
         fake.records[other.clientRecordId] = other
-        // The message about the earlier meals lies over the foot of the page, and under the test runner a message
-        // never times out (KNOWN_ISSUES 82): the button is pressed as TalkBack presses it, not by a tap through it.
+        // A message lies over the foot of the page, and under the test runner a message never times out
+        // (KNOWN_ISSUES 82): the button is pressed as TalkBack presses it, not by a tap through it.
         compose.onNodeWithTag("health-remove").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         wait("health-remove-confirm")
         // Nothing goes until it is confirmed.
-        assertEquals(3, fake.held().size)
+        assertEquals(4, fake.held().size)
         compose.onNodeWithTag("health-remove-confirm").performClick()
         waitFor { fake.held().size == 1 }
         assertEquals(other, fake.held().single())
         waitText("Off. Nothing is shared.")
         assertFalse(status(c).enabled)
-        assertEquals(2, live(c).size)
+        assertEquals(3, live(c).size)
     }
 
     // ---- a restore ---------------------------------------------------------------------------

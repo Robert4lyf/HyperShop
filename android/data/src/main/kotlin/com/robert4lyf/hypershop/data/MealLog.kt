@@ -242,7 +242,7 @@ class MealLog(
             // Nothing has been changed before this line, and nothing after it refuses: both writes, or (thrown) neither.
             line?.let { repo.setPortions(it.id, it.portions - takeOut) }
             dao.insertMealLog(row)
-            HealthShare.changed(dao, row.id)
+            HealthShare.changed(dao, row.id, created = true)
             LogResult.Logged(read(row)!!, line, takeOut, repo.listEpoch())
         }
 
