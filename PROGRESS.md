@@ -1856,3 +1856,11 @@ the watch or the list. Not started: 4D.
     a tin, through a backup) (`:data`); `NutritionChoiceJourneyTest` (4, one at 320 dp with text at 200%) (`:app`). The
     remembered-weight tests use eggs of no stated or a small size where they need something that is asked.
   - Counts: the fifteen 102 / 28 / 46; the eighteen 108 / 40 / 55. Limits: KNOWN_ISSUES 91. Not run on a phone.
+- [x] [4E-4] A pack's figures are never multiplied by a drained tin. One fix, no schema change.
+  - A label per 100 g on "400g can black beans drained but not rinsed" went by 400 g. `writtenGrams` no longer gives a tin's
+    weight where the line says "drained", the food's figures are for it drained, or the table doesn't know the food;
+    `LineNutrition.tinDrained` has the page ask for "Drained weight, g". A drained weight in the recipe is used as it is; a
+    tin of chopped tomatoes keeps its own. No ratio is applied to a label.
+  - "400g black beans, 240g drained" took the 400 g for the drained weight (since [4E-1]): only the amount it is said of.
+  - Check: `NutritionTinLabelTest` (6) (`:core`); `NutritionStoreTest` (+1, through a backup), `MealLogStoreTest` (+1, a
+    logged meal is left as it was) (`:data`); `NutritionChoiceJourneyTest` (+2) (`:app`). Counts as in [4E-3].

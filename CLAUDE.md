@@ -124,7 +124,8 @@ and retry; `verify.sh` already does.
   too, and is not used for the other or for the whole line once the choice is gone (`choiceGone`). A spoon of a spice is weighed as the source weighed it
   (`PortionForm`) or not at all; a weight with "drained" after it is not drained again; a can with no sourced proportion
   asks for its label's drained weight, and another food's proportion is never borrowed; remembered (`UsualEntry.tin`), it is
-  offered for the same food and size of tin and never used by itself.
+  offered for the same food and size of tin and never used by itself. A label per 100 g never goes by a tin that is drained,
+  nor by one of a food the table doesn't know (`writtenGrams`).
 - **An estimate says how much of it there is** (`Coverage`): "About" only when every line is counted, settled (not eaten;
   salt, water) or left out with your agreement. Lines the app leaves out (optional, to serve, seasonings with no weight)
   make it "Estimated so far"; a gap makes it "Partial estimate"; a figure nobody has is "not known", never 0, and never

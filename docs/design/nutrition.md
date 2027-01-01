@@ -288,7 +288,12 @@ makes a name the table has ("shot or cube" of chicken stock, "vegetable or sunfl
 **A tin.** A weight with "drained" straight after it ("240g drained black beans") is what was drained and is not
 drained again. A can's weight is the can's: drained once by CoFID's own proportion for that food, and where there is
 none (a FoodData Central food) the line asks for the drained weight from the label. Another bean's proportion is not
-borrowed. What the label said can be remembered, if that is ticked (`UsualEntry.tin`, `[4E-3]`): for that food and that
+borrowed. **A pack's figures per 100 g are never multiplied by a drained tin** (`[4E-4]`): where the line says "drained", or
+the food's figures are for it drained, the weight on the line is the tin's and the drained weight is asked for, by that
+name. A drained weight the recipe gives is used as it is ("240g drained …", "400g can … (240g drained)"). A tin keeps its
+own weight only where the table knows the food as one eaten with all that is in it (chopped tomatoes, baked beans); of a
+food it doesn't know, a weight is asked. No ratio is applied to a label, CoFID's included: it is that pack's, not a
+typical one's. What the label said can be remembered, if that is ticked (`UsualEntry.tin`, `[4E-3]`): for that food and that
 size of tin, no more than the tin holds. It is then **offered** on another recipe with the same tin, one tap to put in
 and Save to keep, and never used by itself: another brand's tin may hold another weight. It is not offered for another
 size, another food, a line that gives its drained weight, or a food whose proportion the table has. It is an entry like

@@ -229,7 +229,7 @@ internal object NutritionText {
             // Of two seasonings nobody chose between: not said of either.
             is Outcome.NotCounted ->
                 if (o.why == Skip.SEASONING && l.options.size > 1 && l.option == null) "One of two seasonings: left out" else skip(o.why)
-            is Outcome.Unresolved -> gap(o)
+            is Outcome.Unresolved -> if (o.why == Gap.NEEDS_EDIBLE_WEIGHT && l.tinDrained) DRAINED else gap(o)
         }
 
     private fun caveats(c: Set<Caveat>): String? =
@@ -297,6 +297,8 @@ internal object NutritionText {
 
     private fun plain1(e: Exact): String = e.rounded(1).stripTrailingZeros().toPlainString()
 
+    private const val DRAINED = "Needs its drained weight"
+
     const val USUAL_SCOPE = "Used in every saved recipe that says this, now and later."
 
     /**
@@ -324,7 +326,7 @@ internal object NutritionText {
 
     /** What a line still needs. A tin's weight is asked for as the drained weight its label gives. */
     fun gap(o: Outcome.Unresolved): String =
-        if (o.why == Gap.NEEDS_EDIBLE_WEIGHT && o.food?.state == FoodState.CANNED_DRAINED) "Needs its drained weight" else gap(o.why)
+        if (o.why == Gap.NEEDS_EDIBLE_WEIGHT && o.food?.state == FoodState.CANNED_DRAINED) DRAINED else gap(o.why)
 
     fun gap(g: Gap): String =
         when (g) {

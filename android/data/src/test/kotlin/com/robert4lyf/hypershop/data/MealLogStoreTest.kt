@@ -9,6 +9,9 @@ import com.robert4lyf.hypershop.core.nutrition.DayLog
 import com.robert4lyf.hypershop.core.nutrition.EatenAt
 import com.robert4lyf.hypershop.core.nutrition.Exact
 import com.robert4lyf.hypershop.core.nutrition.FigureSource
+import com.robert4lyf.hypershop.core.nutrition.LabelBasis
+import com.robert4lyf.hypershop.core.nutrition.LabelEdit
+import com.robert4lyf.hypershop.core.nutrition.LineEdit
 import com.robert4lyf.hypershop.core.nutrition.LoggedPortions
 import com.robert4lyf.hypershop.core.nutrition.MealKind
 import com.robert4lyf.hypershop.core.nutrition.MealSnapshot
@@ -113,6 +116,28 @@ class MealLogStoreTest {
     /** Everything that is not the meal log, as the tests of the list dump it, and the notes and revs beside it. */
     private suspend fun everythingElse(): String =
         r.dump() + r.db.dao().recipeNotes().map { it.copy(updatedAt = 0) } + r.repo.snapshot().listRev + planner.week(planner.currentWeek())
+
+    /**
+     * [4E-4] A meal logged when a drained tin's label went by the whole tin keeps the figures it was logged with. Only the
+     * recipe is asked again: nobody knows today what was in the tin that was eaten.
+     */
+    @Test
+    fun aMealLoggedByTheWholeTinIsNotWorkedOutAgain() =
+        runBlocking {
+            val key = r.save("Beans", "400g can black beans drained but not rinsed")
+            val n = r.repo.nutritionSource(key)!!.let { calc.estimate(it.lines, it.locale, it.servings) }
+            val line = n.lines.single().key
+            val said = LineEdit(line.hash, line.nth, line.of, label = LabelEdit(LabelBasis.PER_100G, "120", "8"))
+            // The whole tin, as an earlier version took it: 480 kcal for four.
+            assertTrue(r.repo.setNutritionEdits(key, NutritionEdits(lines = listOf(said.copy(grams = "400")))))
+            val meal = logged(MealSource.Recipe(key)).meal
+            assertEquals(Exact.of(120), kcal(meal.snapshot))
+            // The same label with no weight is a question now, and the meal is what it was, figure for figure.
+            assertTrue(r.repo.setNutritionEdits(key, NutritionEdits(lines = listOf(said))))
+            val now = r.repo.nutritionSource(key)!!.let { calc.estimate(it.lines, it.locale, it.servings, it.edits) }
+            assertEquals(1, now.toReview.size)
+            assertEquals(meal, meals.meal(meal.id))
+        }
 
     // ---- nothing logs but "Log" ------------------------------------------------------------
 

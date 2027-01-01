@@ -196,6 +196,26 @@ Seen and not added: "kidney beans in water" (the line was "240g can … drained"
 tin than its size, so reading the name would have drained it twice); tuna "in olive oil" (CoFID's row is sunflower oil);
 "waxy potatoes"; a brand of tinned tomatoes.
 
+## The third pass (`[4E-4]`)
+
+The second pass left one thing as a limit that was a fault: a label per 100 g on "400g can black beans drained but not
+rinsed" went by 400 g, the whole tin, and the page saying "400 g in the recipe" was not enough. 120 kcal per 100 g counted
+as 480 kcal where the 240 g in the tin is 288. Six tests were written first (`NutritionTinLabelTest`); five failed on
+`2d14bdb`.
+
+- The drained weight is asked for ("Drained weight, g · From the tin's label") and Save waits for it. A weight remembered
+  for that tin is offered there too. Nothing is assumed: no ratio, CoFID's included, is applied to a pack's own figures.
+- A drained weight the recipe gives is used as it is, now also written "(240g drained)".
+- A tin of chopped tomatoes or baked beans, eaten with all that is in it, still goes by its own weight. A tin of a food the
+  table doesn't know asks for a weight.
+- "400g can chopped tomatoes or black beans", with a label and no side chosen, is asked: the same tin is not the same
+  weight eaten.
+- **A fault of `[4E-1]`, found by these tests:** "400g black beans, 240g drained" took the 400 g for the drained weight. Only
+  the amount the word is said of is drained now.
+
+A label kept earlier with no weight for such a line is asked again, its figures still in the fields. A meal already logged
+keeps what it was logged with (`aMealLoggedByTheWholeTinIsNotWorkedOutAgain`). The coverage counts did not move.
+
 ## What does not change
 
 A logged meal's figures are its snapshot, and its Health Connect record is made from that
@@ -210,10 +230,12 @@ weight or food you gave, and what you asked to be remembered, come before every 
 - `tools/verify.sh` with `HYPERSHOP_SKIP_WATCH=1` (nothing of the watch is touched): ktlint, every unit test of
   `:core`, `:extract`, `:claude`, `:data` and `:app`, the debug, test and release builds, the catalogue, the nutrition
   reference's freshness, both merged manifests, the secrets scan, the golden checksum, protocol parity and the sync
-  model. Run on each of the three commits' trees. The last run is on the exact head, from a clean tree, and its test
+  model. Run on each of the four commits' trees. The last run is on the exact head, from a clean tree, and its test
   counts are in the pull request: a commit can't hold the result of a run on itself.
-- `MealLogJourneyTest`, whose freezer journey timed out once in a release job elsewhere, ran and passed here each
-  time. It was not touched, skipped or retried.
+- Two whole-gate runs on `[4E-4]` failed, each on one test that this branch doesn't touch, and were not hidden: no test was
+  changed, skipped or retried inside a run. `WidgetSaysTest` (KNOWN_ISSUES 92) fails the same way on untouched `main`, three
+  runs of six. `MealLogJourneyTest`'s freezer journey, the one that timed out in a release job, failed once (KNOWN_ISSUES 82,
+  where the cause of this one is). Both runs had three Gradle workers, to be quicker; the gate's own one passed.
 - `tools/nutrition/build_reference.py` from the pinned sources, and `verify_reference.py` against them (above).
 - Not run: anything on a phone; the watch compile; any CI; any paid API. The Claude parser was not called, so every
   figure here is of lines as the rule parser reads them. A line Claude read differently (a "400g can" read as 400 g

@@ -19,8 +19,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.UnitLocale
+import com.robert4lyf.hypershop.core.nutrition.LabelBasis
+import com.robert4lyf.hypershop.core.nutrition.LabelEdit
 import com.robert4lyf.hypershop.core.nutrition.LineEdit
 import com.robert4lyf.hypershop.core.nutrition.NutritionCalculator
+import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
 import com.robert4lyf.hypershop.core.nutrition.NutritionReferenceLoader
 import com.robert4lyf.hypershop.core.nutrition.UsualEntry
 import com.robert4lyf.hypershop.core.parse.RuleParser
@@ -202,11 +205,66 @@ class NutritionChoiceJourneyTest {
         line(0)
         compose.onNodeWithTag("nutrition-offer-weight").performScrollTo().assertTextEquals("Use your usual: 240 g a tin, 480 g")
         compose.onRoot().captureRoboImage(Shots.path("recipe-nutrition-tin-offer-light.png"))
+        // With the pack's figures on too: what is left of the tin is what they go by.
+        tap("nutrition-label")
+        compose.onNodeWithTag("nutrition-offer-weight").performScrollTo().assertIsDisplayed()
+        tap("nutrition-label")
         tap("nutrition-offer-weight")
         tap("nutrition-save")
         gone("nutrition-editor")
         says(0, "Beans, black, canned, sodium added, drained and rinsed (USDA) · 480 g · 553 kcal · yours")
         assertEquals("480", kept(c, soup).single().grams)
+    }
+
+    /** [4E-4] The chilli's own beans with their pack's figures: never by the whole tin, which the page no longer offers. */
+    @Test
+    fun aPacksFiguresForADrainedTinAskWhatIsLeftInIt() {
+        val c = saved()
+        app(c)
+        review(stew)
+        line(1)
+        tap("nutrition-label")
+        compose.onNodeWithTag("nutrition-grams").performScrollTo().assertTextEquals("Drained weight, g", "", "From the tin's label")
+        compose.onNode(hasText("400 g in the recipe")).assertDoesNotExist()
+        type("label-kcal", "120")
+        type("label-protein", "8")
+        compose.onNodeWithTag("nutrition-save").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("nutrition-grams").performScrollTo()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage(Shots.path("recipe-nutrition-tin-label-light.png"))
+        type("nutrition-grams", "240")
+        tap("nutrition-save")
+        gone("nutrition-editor")
+        says(1, "From the label · 240 g · 288 kcal")
+        // Opened again, both are as they were typed.
+        line(1)
+        compose.onNodeWithTag("nutrition-grams").performScrollTo().assertTextEquals("Drained weight, g", "240", "From the tin's label")
+        compose.onNodeWithTag("label-kcal").performScrollTo().assertTextEquals("Energy, kcal", "120")
+        assertEquals("240", kept(c, stew).single().grams)
+    }
+
+    /** One kept by an earlier version with no weight is not counted by the tin: it is asked, with its figures still there. */
+    @Test
+    fun aLabelKeptWithNoWeightForADrainedTinIsAskedAgain() {
+        val c = saved()
+        runBlocking {
+            val source = c.repository.nutritionSource(stew)!!
+            val key = NutritionCalculator().estimate(source.lines, source.locale, source.servings).lines[1].key
+            val label = LabelEdit(LabelBasis.PER_100G, "120", "8")
+            assertTrue(
+                c.repository.setNutritionEdits(stew, NutritionEdits(lines = listOf(LineEdit(key.hash, key.nth, key.of, label = label)))),
+            )
+        }
+        app(c)
+        review(stew)
+        says(1, "Needs its drained weight")
+        line(1)
+        compose.onNodeWithTag("label-kcal").performScrollTo().assertTextEquals("Energy, kcal", "120")
+        compose.onNodeWithTag("nutrition-save").performScrollTo().assertIsNotEnabled()
+        type("nutrition-grams", "240")
+        tap("nutrition-save")
+        gone("nutrition-editor")
+        says(1, "From the label · 240 g · 288 kcal")
     }
 
     /** A small phone with its text at 200%: the side, the label's fields and the weight it needs can all be reached. */

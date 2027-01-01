@@ -371,6 +371,35 @@ class NutritionStoreTest {
             val bad = b.nutritionUsual.single().let { it.copy(entry = it.entry.replace("\"240\"", "\"900\"")) }
             assertTrue(BackupValidator.validate(b.copy(nutritionUsual = listOf(bad))).isNotEmpty())
         }
+
+    /** [4E-4] A pack's figures for a drained tin, with and without its drained weight, through a backup. */
+    @Test
+    fun aDrainedTinsLabelComesBackFromABackupAskedOrCountedAsItWas() =
+        runBlocking {
+            val key = r.save("Chilli", "400g can black beans drained but not rinsed", "200g cheddar")
+            val n = estimate(key)
+            val label = LabelEdit(LabelBasis.PER_100G, "120", "8")
+            val bare = NutritionEdits(lines = listOf(edit(n, 0) { it.copy(label = label) }))
+            val weighed = NutritionEdits(lines = listOf(edit(n, 0) { it.copy(label = label, grams = "240") }))
+            assertTrue(r.repo.setNutritionEdits(key, bare))
+            assertEquals(Gap.NEEDS_EDIBLE_WEIGHT, (estimate(key).lines[0].outcome as Outcome.Unresolved).why)
+            for (edits in listOf(bare, weighed)) {
+                assertTrue(r.repo.setNutritionEdits(key, edits))
+                val b = r.repo.exportBackup()
+                assertEquals(emptyList<String>(), BackupValidator.validate(b))
+                val fresh = DbRule().also { it.open() }
+                try {
+                    assertEquals(emptyList<String>(), fresh.repo.restoreBackup(b, marker()))
+                    assertEquals(edits, fresh.repo.nutritionSource(key)!!.edits)
+                    assertEquals(estimate(key).lines.map { it.outcome }, estimate(key, fresh.repo).lines.map { it.outcome })
+                } finally {
+                    fresh.close()
+                }
+            }
+            val counted = estimate(key).lines[0].outcome as Outcome.Counted
+            assertEquals(Exact.of(240), counted.grams)
+            assertEquals(Share.Known(Exact.of(288)), counted.shares.getValue(Nutrient.ENERGY))
+        }
 }
 
 /** The library's row for [key], once. */

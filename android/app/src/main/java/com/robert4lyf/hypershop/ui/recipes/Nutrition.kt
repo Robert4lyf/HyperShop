@@ -355,7 +355,7 @@ private fun LineEditor(
     val option = l.option?.text
     // Not chosen yet: the page asks only that. A food or a weight here would be of one side without saying which.
     val choosing = l.options.size > 1 && option == null && counted == null
-    val drained = (asked?.food ?: counted?.food)?.state == FoodState.CANNED_DRAINED && asked?.why == Gap.NEEDS_EDIBLE_WEIGHT
+    val needsDrained = (asked?.food ?: counted?.food)?.state == FoodState.CANNED_DRAINED && asked?.why == Gap.NEEDS_EDIBLE_WEIGHT
     var label by rememberSaveable { mutableStateOf(from?.label != null) }
     var perPortion by rememberSaveable { mutableStateOf(from?.label?.per == LabelBasis.PER_PORTION) }
     var kcal by rememberSaveable { mutableStateOf(from?.label?.kcal.orEmpty()) }
@@ -419,6 +419,8 @@ private fun LineEditor(
         )
     // A label half typed isn't wrong yet: say what is, once both figures it needs are there.
     val per100 = label && !perPortion
+    // What a tin's label is per 100 g of is what is left in it drained: never the tin.
+    val drained = needsDrained || (per100 && l.tinDrained)
     val noWeight = per100 && grams.isBlank() && l.writtenGrams == null
     val unfinished = label && !excluded && (kcal.isBlank() || protein.isBlank() || noWeight)
     val problem = if (unfinished) null else edit.problem()
@@ -514,15 +516,16 @@ private fun LineEditor(
                 }
                 // Remembered for a line that says this, and not used by itself because something about this line is in
                 // doubt: one tap puts it in, for this recipe, to be looked at and saved.
-                if (!excluded && !label) {
-                    memory.offeredFood?.takeIf { food != it.food }?.let { e ->
+                if (!excluded && !(label && perPortion)) {
+                    memory.offeredFood?.takeIf { !label && food != it.food }?.let { e ->
                         FilledTonalButton(
                             onClick = { choose(e.food, e.foodName) },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-offer-food"),
                         ) { Text("Use your usual: ${e.foodName}") }
                     }
                     // One of a food weighs what one of that food weighs: with another food chosen here, it is not offered.
-                    memory.offeredWeight?.takeIf { it.food == effective }?.let { e ->
+                    // With a label per 100 g, only what was left of this tin drained: that is what its figures go by.
+                    memory.offeredWeight?.takeIf { it.food == effective && (!label || it.tin != null) }?.let { e ->
                         val total = memory.weight?.count?.let { n -> e.gramsValue?.let { NutritionText.plain(n * it) } }
                         if (total != null && grams != total) {
                             FilledTonalButton(
@@ -551,9 +554,9 @@ private fun LineEditor(
                             supporting =
                                 when {
                                     // What figures per 100 g go by: the line's own weight, or one that is needed.
+                                    drained -> "From the tin's label"
                                     per100 && grams.isBlank() ->
                                         l.writtenGrams?.let { "${NutritionText.plain(it)} g in the recipe" } ?: "Needed"
-                                    drained -> "From the tin's label"
                                     else -> countedAs + "Without bone, skin or peel"
                                 },
                         )
