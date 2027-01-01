@@ -60,50 +60,59 @@ class NutritionUsualTest {
 
     private fun gap(l: LineNutrition): Gap = (l.outcome as Outcome.Unresolved).why
 
+    /** The table has a typical weight for a medium egg: remembered, this comes before it. */
     private val egg = weight("2 medium eggs", "58")
+
+    /** And none for a small one in a UK recipe: unaided it is asked. */
+    private val small = weight("2 small eggs", "47")
     private val breast = weight("2 chicken breasts", "150")
 
     @Test
     fun aUkRecipesEggsAreAskedUntilYouSayWhatOneWeighsAndThenScaleExactly() {
-        assertEquals(Gap.NEEDS_WEIGHT, gap(one("2 medium eggs")))
-        assertEquals(UsualKind.WEIGHT, egg.kind)
+        for (text in listOf("2 small eggs", "4 eggs", "4 eggs beaten")) assertEquals(Gap.NEEDS_WEIGHT, gap(one(text)), text)
+        assertEquals(UsualKind.WEIGHT, small.kind)
         assertEquals(
-            listOf("metric", "egg", "each", "medium", "egg_raw", "58"),
-            listOf(egg.region, egg.name, egg.measure, egg.size, egg.food, egg.grams),
+            listOf("metric", "egg", "each", "small", "egg_raw", "47"),
+            listOf(small.region, small.name, small.measure, small.size, small.food, small.grams),
         )
-        val usual = Usual(listOf(egg))
-        // Two, four, half of one, one and a half: so many times 58, exactly. 131 kcal in 100 g.
+        val usual = Usual(listOf(small))
+        // Two, four, half of one, one and a half: so many times 47, exactly. 131 kcal in 100 g.
         for ((text, g) in listOf(
-            "2 medium eggs" to "116",
-            "4 medium eggs" to "232",
-            "1/2 medium egg" to "29",
-            "1 1/2 medium eggs" to "87",
+            "2 small eggs" to "94",
+            "4 small eggs" to "188",
+            "1/2 small egg" to "23.5",
+            "1 1/2 small eggs" to "70.5",
         )) {
             val l = one(text, usual)
             assertEquals(x(g), grams(l), text)
             assertEquals(setOf(Caveat.USUAL_WEIGHT), caveats(l), text)
-            assertEquals(egg, l.memory.usedWeight, text)
+            assertEquals(small, l.memory.usedWeight, text)
             assertEquals(Share.Known(x(g) * x("1.31")), (l.outcome as Outcome.Counted).shares.getValue(Nutrient.ENERGY), text)
             // Said to be yours, and an amount read from the recipe: never a weight the recipe gave.
             assertNull((l.outcome as Outcome.Counted).portion)
         }
-        val n = estimate(listOf("4 medium eggs", "200g caster sugar"), usual)
+        val n = estimate(listOf("4 small eggs", "200g caster sugar"), usual)
         assertEquals(1, n.estimatedAmounts)
         assertEquals(Coverage.COMPLETE, n.coverage(Nutrient.ENERGY))
-        // A third of an egg is a third of 58, not a rounded one.
-        assertEquals(Exact.of(58, 3), grams(one("1/3 medium egg", usual)))
+        // A third of an egg is a third of 47, not a rounded one.
+        assertEquals(Exact.of(47, 3), grams(one("1/3 small egg", usual)))
     }
 
     @Test
     fun aSizeIsThatSizeAndNoOther() {
         val usual = Usual(listOf(egg))
         // Large, extra large, small, and no size said: none of them is a medium egg.
-        for (text in listOf("2 large eggs", "2 extra large eggs", "2 small eggs", "2 eggs", "4 eggs beaten")) {
+        for (text in listOf("2 extra large eggs", "2 small eggs", "2 eggs", "4 eggs beaten")) {
             val l = one(text, usual)
             assertEquals(Gap.NEEDS_WEIGHT, gap(l), text)
             assertNull(l.memory.usedWeight, text)
             assertNull(l.memory.offeredWeight, text)
         }
+        // A large one has the table's own weight for a large one, and still not yours for a medium one.
+        val big = one("2 large eggs", usual)
+        assertEquals(x("115.362"), grams(big))
+        assertEquals(setOf(Caveat.PORTION), caveats(big))
+        assertNull(big.memory.usedWeight)
         // Each has a weight of its own to remember, under a key of its own.
         val unsized = weight("4 eggs beaten", "60")
         val large = weight("2 large eggs", "68")
@@ -251,7 +260,12 @@ class NutritionUsualTest {
         val us = weight("2 large eggs", "57", UnitLocale.US)
         assertEquals(setOf(Caveat.PORTION), caveats(one("2 large eggs", locale = UnitLocale.US)))
         assertEquals(x("114"), grams(one("2 large eggs", Usual(listOf(us)), UnitLocale.US)))
-        assertEquals(Gap.NEEDS_WEIGHT, gap(one("2 large eggs", Usual(listOf(us)))))
+        // And in a UK recipe yours for an American one is nobody's: a UK large egg's own weight, and no US grade.
+        val uk = one("2 large eggs", Usual(listOf(us)))
+        assertEquals(listOf(x("115.362"), "eggs2012"), listOf(grams(uk), (uk.outcome as Outcome.Counted).portion?.ukReport))
+        // Yours for a medium egg comes before the table's (59.2 g whole, 0.87 of it eaten), and forgotten, the table's is back.
+        assertEquals(x("116"), grams(one("2 medium eggs", Usual(listOf(egg)))))
+        assertEquals(x("103.008"), grams(one("2 medium eggs")))
         // Oil by the spoon goes by CoFID's density, unless you said what a spoon of yours weighs.
         val oil = weight("2 tbsp olive oil", "13")
         assertEquals(x("26"), grams(one("2 tbsp olive oil", Usual(listOf(oil)))))
@@ -381,8 +395,8 @@ class NutritionUsualTest {
     fun whatWasRememberedForAFoodTheTableNoLongerHasThatWayIsNotUsed() {
         val text = NutritionReferenceLoader::class.java.getResourceAsStream("/nutrition/reference.tsv")!!.bufferedReader().readText()
         val milk = food("125ml milk", "whole_milk")
-        val recipe = listOf("2 chicken breasts", "125ml milk", "2 medium eggs")
-        val usual = Usual(listOf(breast, milk, egg))
+        val recipe = listOf("2 chicken breasts", "125ml milk", "2 small eggs")
+        val usual = Usual(listOf(breast, milk, small))
         assertTrue(estimate(recipe, usual).toReview.isEmpty())
 
         fun later(table: String) = estimate(recipe, usual, with = NutritionCalculator(NutritionReference.parse(table)))
@@ -392,7 +406,7 @@ class NutritionUsualTest {
         val moved = later(text.replace("F\tchicken_breast_raw\t18-290\t", "F\tchicken_breast_raw\t18-999\t"))
         assertEquals(Gap.NEEDS_WEIGHT, gap(moved.lines[0]))
         assertNull(moved.lines[0].memory.usedWeight)
-        assertEquals(x("116"), grams(moved.lines[2]))
+        assertEquals(x("94"), grams(moved.lines[2]))
         // The same id in another state (raw became cooked).
         val cooked =
             later(
@@ -457,9 +471,9 @@ class NutritionUsualTest {
     @Test
     fun whatIsNotKnownStaysNotKnown() {
         // One line answered by what is remembered; the others are exactly as unknown as they were, and it says partial.
-        val recipe = listOf("2 medium eggs", "230g fresh salsa", "olive oil", "1 tsp ground cumin", "2 new potatoes")
+        val recipe = listOf("2 small eggs", "230g fresh salsa", "olive oil", "1 tsp ground cumin", "2 new potatoes")
         val unaided = estimate(recipe)
-        val with = estimate(recipe, Usual(listOf(egg, breast)))
+        val with = estimate(recipe, Usual(listOf(small, breast)))
         assertEquals(listOf(0, 1, 2, 4), unaided.toReview.map { it.index })
         assertEquals(listOf(1, 2, 4), with.toReview.map { it.index })
         for (i in listOf(1, 2, 3, 4)) assertEquals(unaided.lines[i].outcome, with.lines[i].outcome)

@@ -1791,7 +1791,7 @@ seventeen lines were counted, with the chicken, the beans and the passata all as
 now a food with a source, a measured seasoning is counted, and a line that gives a choice is chosen, never added up and
 never guessed. Design: `docs/design/nutrition.md`, "Stage 4E". Sources: `nutrition/SOURCES.md`. What was run and what it
 did to the counts: `docs/reports/stage-4e.md`. No schema change, no migration, nothing of the meal log, Health Connect,
-the watch or the list. Not started: UK eggs by size (verified, left for its own step), 4D.
+the watch or the list. Not started: 4D.
 
 - [x] [4E-1] The table, the calculator, the review, and what they were tested with.
   - **The table** (`nutrition/`, `tools/nutrition/`): 450 CoFID foods chosen for what recipes say (211 before), 933
@@ -1838,4 +1838,21 @@ the watch or the list. Not started: UK eggs by size (verified, left for its own 
     `docs/reports/stage-4e.md`, "What is still asked".
   - Check: `NutritionWiderTableTest.oneOfTwoIsChosenNeverAddedAndNeverGuessed` (the pearl onions),
     `NutritionHeldOutTest` (re-pinned). The gate on this tree.
-
+- [x] [4E-3] The review of `a055065`: one finding, and five more like it; UK eggs; a tin remembered. No schema change.
+  - **What is said of a chosen side is of that side** (`NutritionCalculator.line`, rewritten; `LineEditor`): a label per
+    100 g went by the first side's grams. A choice the line no longer has now takes nothing with it to another side
+    (`LineNutrition.choiceGone`); an optional line stays optional once a side is chosen; choosing settles no other
+    doubt; a label kept with no side is asked where its weight would be the first side's. "500ml chicken or vegetable
+    stock" offers chicken stock, as the line was read, and not 500 ml of chicken.
+  - **UK medium and large eggs** (59.2 g and 66.3 g, 0.87 eaten; Department of Health, 2012). "2 eggs" is still asked. The
+    second reading now checks each against its size's band.
+  - **A tin's drained weight, remembered if ticked** (`UsualEntry.tin`): for that food and size of tin, offered on another
+    recipe and never used by itself. The same table and backup as the rest.
+  - Six names and two rules (celery sticks, plum tomatoes in a tin, fresh egg lasagne sheets, lardons, mixed peppers, a
+    cinnamon stick, chicken tikka masala paste). The eighteen recipes are no longer held out; their last held-out
+    report is kept as it was.
+  - "Coffee, Irish" out of the rows to search (per 100 ml). "US figures: a UK product may differ" on a line's page.
+  - Check: `NutritionChoiceTest` (9), `NutritionTinTest` (6) (`:core`); `NutritionStoreTest` (+1: a side with its label, and
+    a tin, through a backup) (`:data`); `NutritionChoiceJourneyTest` (4, one at 320 dp with text at 200%) (`:app`). The
+    remembered-weight tests use eggs of no stated or a small size where they need something that is asked.
+  - Counts: the fifteen 102 / 28 / 46; the eighteen 108 / 40 / 55. Limits: KNOWN_ISSUES 91. Not run on a phone.

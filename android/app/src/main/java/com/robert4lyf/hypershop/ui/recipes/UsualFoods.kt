@@ -265,10 +265,14 @@ internal fun UsualDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(NutritionText.usualDetail(e), style = MaterialTheme.typography.bodyMedium)
                 if (weight) {
-                    NumberField(grams, { grams = it }, "One weighs, g", "usual-grams", supporting = "Without shell, bone, skin or peel")
+                    if (e.tin == null) {
+                        NumberField(grams, { grams = it }, "One weighs, g", "usual-grams", supporting = "Without shell, bone, skin or peel")
+                    } else {
+                        NumberField(grams, { grams = it }, "One tin, drained, g", "usual-grams", supporting = "From the tin's label")
+                    }
                 }
                 Text(
-                    NutritionText.USUAL_SCOPE,
+                    NutritionText.usualScope(e),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

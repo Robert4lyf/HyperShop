@@ -89,7 +89,7 @@ class NutritionTextTest {
         assertEquals("Tomato, puree, canned (USDA) · 350 g · 122 kcal", NutritionText.status(n.lines[0]))
         assertEquals("Tomato puree · 50 g · 34 kcal", NutritionText.status(n.lines[4]))
         val passata = (n.lines[0].outcome as Outcome.Counted).food!!
-        assertEquals("USDA FoodData Central 2685582", NutritionText.foodSource(passata))
+        assertEquals("USDA FoodData Central 2685582. US figures: a UK product may differ.", NutritionText.foodSource(passata))
         assertEquals("CoFID 2021, 13-531", NutritionText.foodSource((n.lines[4].outcome as Outcome.Counted).food!!))
         // A tin is asked for what its label says is in it, drained.
         assertEquals("Needs its drained weight", NutritionText.status(n.lines[1]))

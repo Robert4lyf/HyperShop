@@ -28,9 +28,9 @@ thighs, 240 g of beans drained, the paste from its pack, the cube agreed to be l
 
 ## What was built
 
-1. **A wider table.** 450 CoFID rows chosen for what recipes say (211 before) under 933 names (428); 53 foods of
-   USDA FoodData Central, each only because CoFID has no such food or no energy figure for it; the other 2,407 rows of
-   CoFID to be searched and chosen by hand; 205 FoodData Central portion weights (102); 13 weights measured in UK shops.
+1. **A wider table.** 450 CoFID rows chosen for what recipes say (211 before) under 939 names (428); 53 foods of
+   USDA FoodData Central, each only because CoFID has no such food or no energy figure for it; the other 2,406 rows of
+   CoFID to be searched and chosen by hand; 205 FoodData Central portion weights (102); 15 weights measured in the UK.
 2. **Source-aware figures.** A FoodData Central food's carbohydrate is by difference with its own fibre taken out and
    no CoFID factor; its energy and fibre are its own; what it does not give is missing, not nought.
 3. **One of two.** An "A or B" line is read into its sides, each with its own amount. Unchosen, neither is counted.
@@ -39,7 +39,7 @@ thighs, 240 g of beans drained, the paste from its pack, the cube agreed to be l
    the label's drained weight; a spoon of a dried herb or spice is weighed as the source weighed it, or not at all.
 5. **The review.** The choice; "Drained weight, g"; "(USDA)" on a food that is not CoFID's, and on its page the row.
 
-Not built: UK eggs by size (below), anything of 4D. No schema change, no migration, no permission, no dependency, no
+Not built: anything of 4D. No schema change, no migration, no permission, no dependency, no
 network call. `garmin/`, `WatchProtocol.kt`, `.github/`, the meal log, Health Connect and the contract are untouched. No
 paid API call was made and no CI run was started.
 
@@ -113,14 +113,14 @@ light coconut milk.
 
 `tools/nutrition/verify_reference.py`, a second reading that shares no code with the build
 (`docs/reports/stage-4e-reference.md`; the rows to search in `stage-4e-reference-search.md`), reference
-`cofid2021-e7088bac0781`:
+`cofid2021-cc7822209268` (as of `[4E-3]`):
 
 - 450 CoFID foods, 4,500 figures, each the same as its cell in the workbook (parsed from its XML).
 - 53 FoodData Central foods, 265 figures, each the same as its row in the download, found by the nutrient's name.
 - 205 portion weights, each looked up by the portion row's own id.
-- 13 UK weights, each quoted line found once in its report (read with pypdf; the build reads it with pdftotext), with
+- 15 UK weights, each quoted line found once in its report (read with pypdf; the build reads it with pdftotext), with
   the proportion eaten after it.
-- 2,407 more CoFID rows, 24,070 figures, each the same as its cell.
+- 2,406 more CoFID rows, 24,060 figures, each the same as its cell.
 
 Writing it found a fault in the verifier itself: it had been skipping the first two data rows of CoFID's sheet 1.2, which
 no food used until now. Fixed.
@@ -136,8 +136,8 @@ no food used until now. Fixed.
 - **Produce, each, in UK shops.** Two government sampling reports (2013, 2017, Open Government Licence) give the
   average weight as bought and the proportion eaten. Thirteen foods that had no weight now have one.
 - **UK eggs by size.** A Department of Health report (2012) has them: medium 59.2 g and 0.87 eaten, large 66.3 g and
-  0.87. **Verified and not wired in.** It would change how every UK recipe with eggs reads, and some 240 assertions of
-  the remembered-weights tests use an egg as the thing that is asked until you say; it is a step of its own.
+  0.87. Wired in at `[4E-3]`. "2 eggs" with no size is still asked. (At `[4E-2]` this report said some 240 test assertions
+  stood in the way. That was a guess and far too high: five tests used a medium egg as the thing that is asked.)
 - **A tin's drained weight.** CoFID's own proportion is used where it has one. The 2017 report shows it was measured
   cold, about 3% generous against labels (248 g for a 400 g tin of chickpeas that says 240 g). Left as CoFID has it.
 
@@ -146,15 +146,55 @@ no food used until now. Fixed.
 - **Two sources, two energy conventions.** CoFID gives fibre no energy; FoodData Central takes it as carbohydrate.
   Neither is reworked. A high-fibre FoodData Central food reads a few kcal per 100 g above what a CoFID row would: of
   the order of 30 to 60 kcal on 240 g of drained black beans, so 8 to 15 kcal a portion of that chilli.
-- **Passata** is FoodData Central's American "tomato puree": the same kind of thing, typically a little thicker. It
-  probably reads 10 to 25% high against a UK jar (about 10 kcal a portion here). A label can be typed instead.
+- **Passata** is FoodData Central's American "tomato puree", and not a UK passata's figures: 34.8 kcal in 100 g, where
+  the UK labels seen gave 21 to 36. (An earlier draft said 10 to 25% high; against the leanest label it is two thirds
+  high.) No official UK figure was found. The line says "(USDA)" and its page that a UK product may differ.
 - **Chipotle** in adobo and chipotle paste are in no table used. After the choice the line still asks for a label or
   to be left out.
-- **A tin of black or pinto beans** asks for its drained weight in every recipe that has one; it is not remembered.
+- **A tin of black or pinto beans** asks for its drained weight; remembered if you tick it, it is offered for the same tin
+  on another recipe, one tap and Save, and never used by itself.
 - **Ground cumin and ground coriander by the spoon** are still left out and listed: the source weighed the seeds.
 - **130 of the 450 CoFID foods** have no AOAC fibre figure, so fibre is more often partial than energy is.
 - **Every recipe's agreement** to what is left out is asked once more, as after any new table.
 - **Not run on a phone.** Robolectric only, at 360 dp and at 320 dp with text at 200%.
+
+## The second pass (`[4E-3]`)
+
+An independent review of `a055065` found one fault, and looking at it found five more of the same kind. They
+were written as failing tests first (`NutritionChoiceTest`: seven of its first eight failed on `a055065`).
+
+- **A label on a chosen side went by the first side's weight.** "200g zorb paste or 50g quix paste", the second chosen, a
+  label of 300 kcal per 100 g: counted as 600 kcal, not 150. The editor dropped the choice when a label was typed, the
+  calculator read the label against the whole line, and a correction with both was refused. Now the two go together.
+- **A choice the line no longer has** left its weight, food or label to be applied to the line as a whole. Now none of it
+  is used and the line is asked again.
+- **Choosing the first side of an optional line counted it**, though the line is optional. Now it stays left out.
+- **Choosing a side answered every other doubt about it** ("1 heaped tbsp honey"). Now only which side it was.
+- **A label kept with no side chosen** went by the first side's weight. Now it is asked, unless a weight was typed, the
+  label is per portion, or both sides weigh the same.
+
+- **"500ml chicken or vegetable stock" offered 500 ml of chicken**, since chicken is a food by itself (found last, reading
+  lines against the fix). Now the first side is completed where the line itself was read that way: chicken stock.
+
+Also in this pass: UK medium and large eggs; a tin's drained weight remembered and offered; six names and two rules from
+what the reports showed to be common ("celery sticks" are sticks of celery; plum tomatoes in a tin are the tinned ones);
+"Coffee, Irish" taken out of the rows to search (alcoholic drinks are per 100 ml in CoFID); and "US figures: a UK product
+may differ" on a line counted by one.
+
+| | Lines | Counted | Left out and listed | Nothing in it | Asked |
+|---|---|---|---|---|---|
+| Stage 4A's fifteen, at `[4E-2]` | 186 | 100 | 28 | 10 | 48 |
+| The same, at `[4E-3]` (`stage-4e-coverage.md`) | 186 | 102 | 28 | 10 | 46 |
+| The eighteen, last time they were held out (`[4E-2]`, `stage-4e-held-out.md`) | 203 | 104 | 39 | 0 | 60 |
+| The same, at `[4E-3]`, **no longer held out** (`stage-4e-held-out-after.md`) | 203 | 108 | 40 | 0 | 55 |
+
+The eighteen's gain in the last row is from names added after reading them, so it says nothing about recipes nobody has
+looked at: for that, the figure is still 104 of 203. None of it is from eggs. The egg weights answer one line in both sets
+together, because most recipes here don't give a size.
+
+Seen and not added: "kidney beans in water" (the line was "240g can … drained", and 240 g is more likely what is in the
+tin than its size, so reading the name would have drained it twice); tuna "in olive oil" (CoFID's row is sunflower oil);
+"waxy potatoes"; a brand of tinned tomatoes.
 
 ## What does not change
 
@@ -170,9 +210,10 @@ weight or food you gave, and what you asked to be remembered, come before every 
 - `tools/verify.sh` with `HYPERSHOP_SKIP_WATCH=1` (nothing of the watch is touched): ktlint, every unit test of
   `:core`, `:extract`, `:claude`, `:data` and `:app`, the debug, test and release builds, the catalogue, the nutrition
   reference's freshness, both merged manifests, the secrets scan, the golden checksum, protocol parity and the sync
-  model. Green on the tree of `[4E-1]` and again on the final head.
-- `MealLogJourneyTest`, whose freezer journey timed out once in a release job elsewhere, ran and passed here both
-  times. It was not touched, skipped or retried.
+  model. Run on each of the three commits' trees. The last run is on the exact head, from a clean tree, and its test
+  counts are in the pull request: a commit can't hold the result of a run on itself.
+- `MealLogJourneyTest`, whose freezer journey timed out once in a release job elsewhere, ran and passed here each
+  time. It was not touched, skipped or retried.
 - `tools/nutrition/build_reference.py` from the pinned sources, and `verify_reference.py` against them (above).
 - Not run: anything on a phone; the watch compile; any CI; any paid API. The Claude parser was not called, so every
   figure here is of lines as the rule parser reads them. A line Claude read differently (a "400g can" read as 400 g

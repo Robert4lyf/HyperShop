@@ -140,7 +140,18 @@ data class LineNutrition(
     /** The sides of the line, when it is "A or B"; and the one you chose, which is what [outcome] is of. */
     val options: List<LineOption> = emptyList(),
     val option: LineOption? = null,
-)
+    /**
+     * What the recipe itself says this weighs, of the side you chose where there is a choice: what a label's figures per
+     * 100 g go by when you give no weight. Null when it gives none, or when which side it is hasn't been said.
+     */
+    val writtenGrams: Exact? = null,
+) {
+    /**
+     * You chose a side this line no longer has (another reading of it, another table). Nothing that was said with that
+     * choice is used: it was of that side, and the line is asked again.
+     */
+    val choiceGone: Boolean get() = edit?.option != null && !edit.excluded && option == null
+}
 
 /** One nutrient over the counted lines. */
 data class NutrientTotal(
@@ -301,7 +312,7 @@ class NutritionCalculator(
             lines.mapIndexed { i, p ->
                 val e = byKey[keys[i]]
                 val r = line(p, locale, e, usual, alone = p.sourceLine !in shared)
-                LineNutrition(i, p, keys[i], e, r.outcome, r.memory, r.options, r.option)
+                LineNutrition(i, p, keys[i], e, r.outcome, r.memory, r.options, r.option, r.writtenGrams)
             }
         // An agreement is to the list that was shown: these lines, for these reasons, by this table. Anything else
         // left out since (a correction taken back, a table that reads a line another way) was never agreed to.
@@ -427,20 +438,49 @@ class NutritionCalculator(
         )
     }
 
+    /**
+     * A tin whose size the recipe gives, of a food nothing says the drained part of: what you read off its label may be
+     * remembered for that food and that size of tin ([UsualEntry.tin]). Not where the line says its drained weight, and
+     * not where the food table has its own proportion: there is nothing to ask there.
+     */
+    private fun tinScope(
+        p: ParsedIngredient,
+        locale: UnitLocale,
+        amount: Amount,
+        food: Food,
+    ): WeightScope? {
+        if (oneRecipeOnly(p) || p.check || p.unit != QtyUnit.TIN || amount !is Amount.Grams) return null
+        if (amount.range || amount.drained || !UsualEntry.tinned(food)) return null
+        val n = p.quantity?.let { Exact.of(it) }?.takeIf { it.isPositive } ?: return null
+        val size = (amount.grams / n).decimalText() ?: return null
+        return WeightScope(
+            said = Said(if (locale == UnitLocale.US) UsualEntry.US else UsualEntry.METRIC, UsualEntry.tinName(food), emptyList()),
+            measure = UsualEntry.TIN,
+            size = "",
+            prep = emptyList(),
+            count = n,
+            doubt = false,
+            uncertain = p.estimated,
+            tin = size,
+        )
+    }
+
     /** Optional, a pinch, "A or B": what is said of such a line is said of this recipe and no other. */
     private fun oneRecipeOnly(p: ParsedIngredient) = p.optional || p.unit == QtyUnit.PINCH || p.unit == QtyUnit.DASH || alternative(p)
 
     private class Read(
         val outcome: Outcome,
-        val memory: LineMemory,
+        val memory: LineMemory = LineMemory.NONE,
         val options: List<LineOption> = emptyList(),
         val option: LineOption? = null,
+        val writtenGrams: Exact? = null,
     )
 
     /**
-     * One line, with the choice an "A or B" line gives taken first. A side you chose is read by itself: its own amount,
-     * its own food. With none chosen the line is a question, unless either side comes to the very same thing. The
-     * sides are never added up, and the first is never taken for being first.
+     * One line, with the choice an "A or B" line gives taken first. Whatever you said of a side you chose (a food, a
+     * weight, a label, "count it") is of that side alone: its own amount, its own food. With none chosen the line is a
+     * question, unless either side comes to the very same thing. The sides are never added up, the first is never taken
+     * for being first, and a choice the line no longer has takes nothing with it to another side.
      */
     private fun line(
         p: ParsedIngredient,
@@ -449,39 +489,77 @@ class NutritionCalculator(
         usual: Usual,
         alone: Boolean,
     ): Read {
-        if (edit?.excluded == true) return Read(Outcome.NotCounted(Skip.EXCLUDED), LineMemory.NONE)
-        edit?.label?.let { return Read(labelled(p, locale, edit, it), LineMemory.NONE) }
-        val options = if (alone) optionReader.options(p) else emptyList()
-        val plain = { one(p, locale, edit, usual, chosen = false).let { Read(it.first, it.second, options) } }
-        if (options.isEmpty()) return plain()
-        // "A or another like it": the one thing the recipe names, read by itself; of this recipe only.
-        if (options.size == 1) {
-            return Read(
-                one(options.single().line.copy(optional = p.optional), locale, edit, Usual.NONE, chosen = false).first,
-                LineMemory.NONE,
-            )
-        }
-        val chosen = edit?.option?.let { text -> options.firstOrNull { it.text == text } }
-        if (chosen != null) return Read(one(chosen.line, locale, edit, Usual.NONE, chosen = true).first, LineMemory.NONE, options, chosen)
-        // Said before there was a choice to make: the food or the weight is yours, of the line as it was read then.
-        if (edit?.answers == true && (edit.food != null || edit.grams != null)) return plain()
-        if (edit == null && (p.optional || (p.garnish && p.quantity == null))) return plain()
-        // Seasonings either way, and nothing weighed: a doubt not worth a question. Left out and listed, as it always was.
-        val unweighed = options.all { seasoning(reader.match(it.line)) && reader.amount(it.line, locale) !is Amount.Grams }
-        if (edit == null && unweighed) return plain()
-        // A choice that changes nothing is not asked: both sides the same food and weight, or both left out alike.
-        val each = options.map { one(it.line.copy(optional = p.optional), locale, edit, Usual.NONE, chosen = false).first }
-        val alike =
-            each.map {
-                when (it) {
-                    is Outcome.Counted -> it.food?.let { f -> "${f.id} ${it.grams}" }
-                    is Outcome.NotCounted -> it.why.name
-                    is Outcome.Unresolved -> null
+        val read = if (alone) optionReader.options(p) else emptyList()
+        val sides = read.takeIf { it.size > 1 }.orEmpty()
+
+        fun ask() = Read(Outcome.Unresolved(Gap.ALTERNATIVE, choices = sides), options = sides)
+
+        if (edit?.excluded == true) return Read(Outcome.NotCounted(Skip.EXCLUDED), options = sides)
+        if (edit?.option != null) {
+            val chosen = sides.firstOrNull { it.text == edit.option } ?: return ask()
+            val side = chosen.line.copy(optional = p.optional)
+            val outcome =
+                when {
+                    edit.label != null -> labelled(side, locale, edit, edit.label)
+                    // "To serve" is said of the line; the side may not have the words.
+                    !edit.answers && p.garnish && side.quantity == null -> Outcome.NotCounted(Skip.TO_SERVE)
+                    else -> one(side, locale, edit, Usual.NONE, chosen = true).first
                 }
+            return Read(outcome, options = sides, option = chosen, writtenGrams = writtenGrams(side, locale))
+        }
+        if (sides.isEmpty()) {
+            // "A or another like it": the one thing the recipe names, read by itself; of this recipe only.
+            val only = read.singleOrNull() ?: return whole(p, locale, edit, usual)
+            val one = whole(only.line.copy(optional = p.optional), locale, edit, Usual.NONE)
+            return Read(one.outcome, writtenGrams = one.writtenGrams)
+        }
+        // A choice that changes nothing is no choice: the same food and weight either way ("fresh or frozen peas").
+        val each = sides.map { one(it.line.copy(optional = false), locale, null, Usual.NONE, chosen = false).first }
+        val counted = each.map { o -> (o as? Outcome.Counted)?.let { it.food?.id to it.grams } }
+        if (null !in counted && counted.distinct().size == 1) {
+            val same = whole(sides.first().line.copy(optional = p.optional), locale, edit, Usual.NONE)
+            return Read(same.outcome, writtenGrams = same.writtenGrams)
+        }
+        // Said before there was a choice to make. It stands where it doesn't turn on which side was meant: the weight is
+        // given, or is the same for both. Where the weight would be the first side's for being first, it is asked.
+        val sameWeight = sides.map { reader.amount(it.line, locale) to reader.size(it.line) }.distinct().size == 1
+        if (edit?.label != null) {
+            val needsNone = edit.label.per == LabelBasis.PER_PORTION || edit.grams != null
+            return if (needsNone || sameWeight) Read(labelled(sides.first().line, locale, edit, edit.label), options = sides) else ask()
+        }
+        if (edit?.food != null || edit?.grams != null) {
+            return if (edit.grams != null || sameWeight) Read(one(p, locale, edit, usual, chosen = false).first, options = sides) else ask()
+        }
+        if (edit?.include != true) {
+            if (p.optional) return Read(Outcome.NotCounted(Skip.OPTIONAL), options = sides)
+            if (p.garnish && p.quantity == null) return Read(Outcome.NotCounted(Skip.TO_SERVE), options = sides)
+            // Seasonings either way, and none weighed by the recipe: not worth a question. Left out, listed as a choice
+            // nobody made, and never counted as the first of them.
+            if (sides.all { seasoning(reader.match(it.line)) && reader.amount(it.line, locale) !is Amount.Grams }) {
+                return Read(Outcome.NotCounted(Skip.SEASONING), options = sides)
             }
-        if (alike.none { it == null } && alike.distinct().size == 1) return Read(each.first(), LineMemory.NONE, options)
-        return Read(Outcome.Unresolved(Gap.ALTERNATIVE, choices = options), LineMemory.NONE, options)
+        }
+        if (each.all { (it as? Outcome.NotCounted)?.why == Skip.NOTHING_IN_IT }) return Read(each.first())
+        return ask()
     }
+
+    /** A line that is one thing, with what you said of it. */
+    private fun whole(
+        p: ParsedIngredient,
+        locale: UnitLocale,
+        edit: LineEdit?,
+        usual: Usual,
+    ): Read {
+        val written = writtenGrams(p, locale)
+        edit?.label?.let { return Read(labelled(p, locale, edit, it), writtenGrams = written) }
+        return one(p, locale, edit, usual, chosen = false).let { Read(it.first, it.second, writtenGrams = written) }
+    }
+
+    /** Grams the recipe itself gives for [p], as a label's figures per 100 g go by them; not of whole things with their waste. */
+    private fun writtenGrams(
+        p: ParsedIngredient,
+        locale: UnitLocale,
+    ): Exact? = (reader.amount(p, locale) as? Amount.Grams)?.takeIf { !it.asBought }?.grams
 
     private fun one(
         p: ParsedIngredient,
@@ -513,9 +591,10 @@ class NutritionCalculator(
         val food =
             (match as? FoodMatch.One)?.food
                 ?: (match as? FoodMatch.WithWaste)?.takeIf { edit?.grams != null }?.foods?.singleOrNull { it.isDefault }
-        val weightScope = weightScope(p, locale, written, size)
+        val weightScope = weightScope(p, locale, written, size) ?: food?.let { tinScope(p, locale, written, it) }
         val knownWeight = food?.let { f -> weightScope?.let { usual.weight(it, f) } }?.takeIf { edit?.grams == null }
-        val usedWeight = knownWeight?.takeIf { !weightScope!!.doubt }
+        // What a tin held is that tin's: another recipe's is offered it, to be looked at, and never given it.
+        val usedWeight = knownWeight?.takeIf { !weightScope!!.doubt && weightScope.tin == null }
         val usualGrams = usedWeight?.let { weightScope!!.count * it.gramsValue!! }
         val outcome = decide(p, locale, edit, match, food, amount, size, corrected, usedFood != null, usualGrams)
         val weighedAsUsual = (outcome as? Outcome.Counted)?.caveats?.contains(Caveat.USUAL_WEIGHT) == true
@@ -566,7 +645,8 @@ class NutritionCalculator(
         if (food?.addsNothing == true && amount !is Amount.Grams) return Outcome.NotCounted(Skip.NOTHING_IN_IT)
         if (!asked && (p.unit == QtyUnit.PINCH || p.unit == QtyUnit.DASH)) return Outcome.NotCounted(Skip.A_PINCH)
         // What the reader wasn't sure of stays a question until you say what it is or what it weighs.
-        if (p.check && !corrected && !(juiceOfTheFruit(p) && food?.concept?.endsWith("_juice") == true)) {
+        // Choosing a side of "A or B" says which, and nothing of any other doubt about it.
+        if (p.check && edit?.food == null && edit?.grams == null && !(juiceOfTheFruit(p) && food?.concept?.endsWith("_juice") == true)) {
             return Outcome.Unresolved(
                 if (alternative(p)) Gap.ALTERNATIVE else Gap.CHECK,
                 candidates(match),
@@ -729,7 +809,7 @@ class NutritionCalculator(
         val measure =
             when (unit) {
                 // "1 head of cauliflower" is one cauliflower.
-                null, QtyUnit.HEAD -> Measure.EACH
+                null, QtyUnit.HEAD -> if (reader.namesAStick(p)) Measure.STALK else Measure.EACH
                 QtyUnit.CLOVE -> Measure.CLOVE
                 QtyUnit.STALK, QtyUnit.STICK -> Measure.STALK
                 else -> return null
@@ -743,7 +823,8 @@ class NutritionCalculator(
                 food.id,
             ).filter { it.measure == measure && (!it.usOnly || us) && (!it.ukOnly || !us) && reader.allows(p, it.form) }
         if (size != null) return of.firstOrNull { it.size == size }
-        return of.firstOrNull { it.size.isEmpty() } ?: of.firstOrNull { it.size == "medium" }
+        // A UK weight given by size is of that size: "2 eggs" doesn't say which, and is not taken for medium ones.
+        return of.firstOrNull { it.size.isEmpty() } ?: of.firstOrNull { it.size == "medium" && !it.ukOnly }
     }
 
     private fun edible(food: Food): Exact? = (food.edibleProportion as? Figure.Amount)?.value?.takeIf { it.isPositive && it <= Exact.ONE }
@@ -772,8 +853,7 @@ class NutritionCalculator(
                 LabelBasis.PER_PORTION -> (label.portions?.let(Exact::parseDecimal) ?: return Outcome.Unresolved(Gap.NO_AMOUNT)) to null
                 LabelBasis.PER_100G -> {
                     val g =
-                        edit.gramsValue ?: (reader.amount(p, locale) as? Amount.Grams)?.takeIf { !it.asBought }?.grams
-                            ?: return Outcome.Unresolved(Gap.NEEDS_WEIGHT)
+                        edit.gramsValue ?: writtenGrams(p, locale) ?: return Outcome.Unresolved(Gap.NEEDS_WEIGHT)
                     g / Exact.HUNDRED to g
                 }
             }

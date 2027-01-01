@@ -249,7 +249,7 @@ class NutritionCoverageTest {
                 append("- Of those, the lines the answers were given on: ${onSeed.size}. Each was a question once, answered once; a ")
                 append("correction kept for that recipe alone would have answered it there just the same.\n")
                 append("- **Repeat questions genuinely avoided in these fifteen: ${elsewhere.size}.** No two of them ask about the ")
-                append("same thing said the same way (\"4 eggs beaten\" and \"1 large egg\"; a cup of green onions \"chopped\" and ")
+                append("same thing said the same way (a cup of green onions \"chopped\" and ")
                 append("\"finely sliced\"; \"2 tbsp milk\" and milk with a note about dairy-free), and nothing is matched nearly.\n")
                 for ((id, l) in elsewhere) append("  - $id: ${l.line.raw.trim()}\n")
                 append("\n## Lines written for this test: the same things in other amounts\n\n")
@@ -299,14 +299,14 @@ class NutritionCoverageTest {
 
     private companion object {
         /** Lines, counted, left out, nothing in it, asked, recipes with nothing asked, recipes complete unaided. */
-        val PINNED = listOf(186, 100, 28, 10, 48, 0, 0)
+        val PINNED = listOf(186, 102, 28, 10, 46, 0, 0)
 
         /**
          * With [CONFIRMED]: counted, left out, nothing in it, asked, recipes with nothing asked; lines answered by what is
          * remembered, of them the lines it was said on, and any other (a repeat avoided); of [REPEATS], asked unaided and
          * answered; of [NEAR_MISSES], changed.
          */
-        val REMEMBERED = listOf(107, 29, 10, 40, 1, 8, 8, 0, 7, 7, 0)
+        val REMEMBERED = listOf(108, 29, 10, 39, 1, 7, 7, 0, 6, 6, 0)
 
         /** Simulated. A person's own answers would be their own; these only say where an answer would be used. */
         val CONFIRMED =
@@ -315,7 +315,6 @@ class NutritionCoverageTest {
                 Confirmed("bk-01", "8 tortillas", each = "62"),
                 Confirmed("bk-04", "4 eggs beaten", each = "50"),
                 Confirmed("bk-04", "2 tbsp milk", food = "whole_milk"),
-                Confirmed("bk-07", "1 large egg", each = "58"),
                 Confirmed("bk-07", "pepper", food = "black_pepper"),
                 Confirmed("bk-14", "1/2 cup chopped green onions", each = "50"),
                 Confirmed("bk-15", "1 tablespoon brown sugar (more to taste)", each = "13"),

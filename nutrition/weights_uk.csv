@@ -12,3 +12,5 @@ kiwi,each,,fv2017,Average weight of kiwi fruit = 83.8g,1,Average edible portion 
 nectarine,each,,fv2017,Average weight of a nectarine = 131.6g,1,Average edible portion = 0.92,1,
 grapefruit,each,,fv2017,Average weight of a grapefruit = 331.7g,1,Average edible portion = 0.71,1,
 pineapple,each,,fv2017,Average weight of a pineapple = 1198.4g,1,Average edible portion = 0.43,1,
+egg_raw,each,medium,eggs2012,Average 59.2 7.6 0.87 66.3 8.3 0.87,1,Average 59.2 7.6 0.87 66.3 8.3 0.87,3,"Sample 1, raw: medium eggs (53 - 62.9g) whole, shell, edible portion; then the same of large"
+egg_raw,each,large,eggs2012,Average 59.2 7.6 0.87 66.3 8.3 0.87,4,Average 59.2 7.6 0.87 66.3 8.3 0.87,6,"Sample 1, raw: large eggs (63 - 73g); a few of 62 g were used to make up the numbers"

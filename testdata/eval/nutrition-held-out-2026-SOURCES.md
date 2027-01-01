@@ -27,6 +27,11 @@ reading, not a missing one; it was put right in `[4E-2]` and the line is asked a
 39 left out and 60 asked. Several cheaper gains the reading showed were not taken, so that the set stays held out
 (`docs/reports/stage-4e.md`, "What is still asked").
 
+**Since `[4E-3]` it is not held out.** A few common names seen to be asked about here were then added on purpose (celery
+sticks, a tin of plum tomatoes, fresh egg lasagne sheets, lardons, chicken tikka masala paste, a cinnamon stick, mixed
+peppers). `docs/reports/stage-4e-held-out.md` is the last run while it was, and is left as it is;
+`stage-4e-held-out-after.md` is a count to catch a regression by. A new measure needs new recipes.
+
 What it is not: large, or a sample of anyone's cooking. Three of the eighteen are chicken tikka masala, because that is
 what the parser's sets happened to hold. Servings are not in the source files, so nothing here is per portion.
 

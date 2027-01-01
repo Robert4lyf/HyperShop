@@ -55,7 +55,8 @@ internal class OptionReader(
             read.mapIndexed { i, s ->
                 val other = if (i == 0) read[1] else first
                 val amount = s.amount.ifEmpty { first.amount }
-                val words = named(s) ?: completed(s, other, amount) ?: s.words
+                val whole = if (i == 0 && read[1].amount.isEmpty()) asTheLineWasRead(p, s, other, amount) else null
+                val words = whole ?: named(s) ?: completed(s, other, amount) ?: s.words
                 val text = (amount + words).joinToString(" ").trim().trimEnd(',', ';').trim()
                 LineOption(text, parser.parse(text))
             }
@@ -118,6 +119,22 @@ internal class OptionReader(
         amount: List<String>,
         words: List<String>,
     ): Boolean = reader.match(parser.parse((amount + words).joinToString(" "))) !is FoodMatch.None
+
+    /**
+     * "500ml chicken or vegetable stock" is chicken stock, though "chicken" alone is a food: the first side with the
+     * other's last words, where that is exactly the name the line itself was read as. Not worked out here.
+     */
+    private fun asTheLineWasRead(
+        p: ParsedIngredient,
+        s: Side,
+        other: Side,
+        amount: List<String>,
+    ): List<String>? {
+        val name = FoodNames.key(p.name)
+        return (1 until other.words.size).map { s.words + other.words.drop(it) }.firstOrNull {
+            FoodNames.key(it.joinToString(" ")) == name && known(amount, it)
+        }
+    }
 
     /** The side's own words, when they name a food the table has. */
     private fun named(s: Side): List<String>? = s.words.takeIf { known(s.amount, it) }

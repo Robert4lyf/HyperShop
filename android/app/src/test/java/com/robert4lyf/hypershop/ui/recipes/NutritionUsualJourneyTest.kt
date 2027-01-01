@@ -63,8 +63,8 @@ class NutritionUsualJourneyTest {
 
     private val cake = "https://example.com/sponge"
     private val omelette = "https://example.com/omelette"
-    private val cakeLines = listOf("4 medium eggs", "200g caster sugar", "200g self-raising flour")
-    private val omeletteLines = listOf("2 medium eggs", "10g butter")
+    private val cakeLines = listOf("4 eggs", "200g caster sugar", "200g self-raising flour")
+    private val omeletteLines = listOf("2 eggs", "10g butter")
     private val calc = NutritionCalculator()
 
     private fun store(
@@ -144,7 +144,7 @@ class NutritionUsualJourneyTest {
         compose.setContent { HyperShopTheme(dynamicColor = false) { HyperShopApp(c, rememberNavController()) } }
         wait("tab-${Routes.RECIPES}")
         compose.onNode(hasTestTag("tab-${Routes.RECIPES}"), useUnmergedTree = true).performClick()
-        // The sponge: four medium eggs in a British recipe, and nothing says what they weigh.
+        // The sponge: four eggs in a British recipe, and nothing says what they weigh.
         openCard(cake)
         wait("nutrition-review")
         compose.onNodeWithTag("nutrition-review").assertTextEquals("Review 1 ingredient").performClick()
@@ -152,12 +152,12 @@ class NutritionUsualJourneyTest {
         compose.onNodeWithTag("nutrition-line-0").performClick()
         compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("232")
         compose.onNodeWithTag("nutrition-remember").performScrollTo().assertIsOff().performClick()
-        compose.onNode(hasText("1 medium egg = 58 g")).assertExists()
+        compose.onNode(hasText("1 egg = 58 g")).assertExists()
         compose.onNodeWithTag("nutrition-save").performScrollTo().performClick()
         // Counted here as what was typed for this recipe; and one egg is remembered.
         waitText("Eggs, chicken, whole, raw · 232 g · 304 kcal · yours")
         compose.waitUntil(10_000) { usual(c).size == 1 }
-        assertEquals("1 medium egg = 58 g", NutritionText.usualTitle(usual(c).single()))
+        assertEquals("1 egg = 58 g", NutritionText.usualTitle(usual(c).single()))
         compose.onNodeWithTag("nutrition-back").performClick()
         waitGone("nutrition-review-screen")
         Espresso.pressBack()
@@ -172,7 +172,7 @@ class NutritionUsualJourneyTest {
         wait("nutrition-review-screen")
         waitText("Eggs, chicken, whole, raw · 116 g · 152 kcal · your usual weight")
         compose.onNodeWithTag("nutrition-line-0").performClick()
-        compose.onNode(hasText("Your usual weight: 1 medium egg = 58 g. Not weighed for this recipe.")).assertExists()
+        compose.onNode(hasText("Your usual weight: 1 egg = 58 g. Not weighed for this recipe.")).assertExists()
         compose.onNodeWithTag("nutrition-cancel").performScrollTo().performClick()
         compose.onNodeWithTag("nutrition-back").performClick()
         waitGone("nutrition-review-screen")
@@ -192,7 +192,7 @@ class NutritionUsualJourneyTest {
         compose.onNodeWithTag("usual-${egg.key}").performClick()
         compose.onNodeWithTag("usual-grams").performTextReplacement("61")
         compose.onNodeWithTag("usual-save").performClick()
-        waitText("1 medium egg = 61 g")
+        waitText("1 egg = 61 g")
         assertEquals(Exact.of(122), grams(estimate(c, omelette), 0))
         // The sponge's own 232 g is the sponge's.
         assertEquals(Exact.of(232), grams(estimate(c, cake), 0))

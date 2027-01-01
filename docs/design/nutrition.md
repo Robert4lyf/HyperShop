@@ -12,7 +12,7 @@ and have their own notes: `docs/design/meal-log.md`, `docs/design/health-connect
 
 | Part | Where |
 |---|---|
-| The food table (as of 4E): 450 CoFID 2021 foods and 53 of USDA FoodData Central where CoFID has none, 933 names for them, 205 USDA portion weights, 13 UK measured weights, the other 2,407 CoFID rows to search, provenance | `nutrition/`, `tools/nutrition/`, `nutrition/SOURCES.md` |
+| The food table (as of 4E): 450 CoFID 2021 foods and 53 of USDA FoodData Central where CoFID has none, 939 names for them, 205 USDA portion weights, 15 UK measured weights, the other 2,406 CoFID rows to search, provenance | `nutrition/`, `tools/nutrition/`, `nutrition/SOURCES.md` |
 | The calculator: pure Kotlin, exact arithmetic, no Android | `android/core/.../core/nutrition/` |
 | What you said about a recipe, kept | `RecipeNote.nutrition` (schema v21), `ListRepository.nutritionSource` / `setNutritionEdits` |
 | What you asked to be remembered for every recipe | `core/nutrition/Usual.kt`, table `NutritionUsual` (schema v22), `ListRepository.rememberUsual` and friends |
@@ -250,7 +250,7 @@ now reads as another row (dried oregano: CoFID's has no energy, FoodData Central
 is found by searching; nothing kept about any recipe changes what it means. Something remembered names its row as
 `fdc:` and the id for a FoodData Central food (`Food.row`).
 
-**The rest of CoFID, to search.** The other 2,407 rows (alcoholic drinks aside) are in the table as foods nobody chose
+**The rest of CoFID, to search.** The other 2,406 rows (alcoholic drinks aside) are in the table as foods nobody chose
 a name for (`Food.curated` false, id `cofid_` and the code). No line is ever read as one. They are found on a line's
 page by their own name, after the chosen foods, and a food picked there is a correction like any other.
 
@@ -271,13 +271,29 @@ makes a name the table has ("shot or cube" of chicken stock, "vegetable or sunfl
 - Not a choice, and not asked: how it was cut ("sliced or diced"), a range ("1 or 2"), "or to taste", "or another like
   it" (the one thing named is what it is), and two sides that come to the same food and weight ("fresh or frozen
   peas"). Two seasonings with nothing weighed are left out and listed, as they always were.
-- A food or weight said of such a line before there was a choice to make stands as it was said.
+- **Whatever is said of a chosen side is of that side** (`[4E-3]`): a food, a weight, "count it", and the figures off a
+  pack. A label per 100 g goes by that side's own weight, and the page says which weight that is ("50 g in the
+  recipe") or that one is needed. Choosing the other side starts again with nothing said.
+- **A choice the line no longer has takes nothing with it** (`LineNutrition.choiceGone`): after another reading or another
+  table, the weight, food or label said with it is not used for the other side or for the line as a whole. It is kept,
+  shown to nobody as an answer, and the line is asked again.
+- Said before there was a choice to make, a food, weight or label stands where it doesn't turn on which side was meant:
+  the weight is given, or is the same either way, or the label is per portion. Where the weight would have been the
+  first side's for being first, it is asked.
+- Choosing settles which side, and no other doubt ("1 heaped tbsp …" is still to check). An optional line is still
+  optional once a side is chosen, until "Count it". Two seasonings nobody chose between are "One of two seasonings:
+  left out", and never counted as the first.
 - Nothing is remembered from or applied to such a line: it is a decision about one recipe.
 
 **A tin.** A weight with "drained" straight after it ("240g drained black beans") is what was drained and is not
 drained again. A can's weight is the can's: drained once by CoFID's own proportion for that food, and where there is
 none (a FoodData Central food) the line asks for the drained weight from the label. Another bean's proportion is not
-borrowed.
+borrowed. What the label said can be remembered, if that is ticked (`UsualEntry.tin`, `[4E-3]`): for that food and that
+size of tin, no more than the tin holds. It is then **offered** on another recipe with the same tin, one tap to put in
+and Save to keep, and never used by itself: another brand's tin may hold another weight. It is not offered for another
+size, another food, a line that gives its drained weight, or a food whose proportion the table has. It is an entry like
+any other remembered one, in the same table and the same place in a backup: no schema change. (An app older than this
+one refuses a backup that has one, as it does any entry it can't read.)
 
 **A stock cube** is a seasoning: left out and listed unless the recipe weighs it. Nothing measured says what one
 weighs, and CoFID has no energy figure for one.
@@ -295,9 +311,9 @@ list under a table's version, so every recipe's is asked once more, as after any
 
 - The estimate is of the ingredients. Cooking losses, fat left in the pan, water boiled off and what is left on a plate
   are not modelled. Raw and cooked foods are different rows, chosen by what the line says.
-- Still asked, by kind (as of 4E: 48 of 186 lines on the fifteen recipes of `docs/reports/stage-4a-coverage.md`, where
+- Still asked, by kind (as of 4E: 46 of 186 lines on the fifteen recipes of `docs/reports/stage-4a-coverage.md`, where
   it was 57; 60 of 203 on eighteen held-out UK recipes, where it was 71; `docs/reports/stage-4e.md`):
-  - *No typical weight*: chicken breasts and other cuts, eggs in a UK recipe, a cup of something chopped or shredded,
+  - *No typical weight*: chicken breasts and other cuts, eggs of no stated size in a UK recipe, a cup of something chopped or shredded,
     brown sugar by the spoon, tortillas by the each, a tin of a food with no sourced drained proportion.
   - *Not in the table*: chipotle, Thai curry pastes, salsa, wine and spirits.
   - *The recipe doesn't say*: "olive oil" with no amount, "milk" (which?), "A or B" until a side is chosen.

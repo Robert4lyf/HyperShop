@@ -2,7 +2,7 @@
 """A second reading of the CoFID 2021 workbook, to compare with the app's nutrition reference.
 
   tools/nutrition/verify_reference.py --workbook PATH --fdc-foundation ZIP --fdc-sr ZIP --uk-fv2013 PDF --uk-fv2017 PDF
-                                      [--report PATH] [--search-report PATH]
+                                      --uk-eggs2012 PDF [--report PATH] [--search-report PATH]
 
 build_reference.py reads the workbook with openpyxl. This reads the same file another way: the .xlsx is a
 zip of XML, and the sheets and their shared strings are parsed here directly. Every food in reference.tsv
@@ -154,7 +154,7 @@ def report_text(path: Path, pinned: str) -> str:
 def main() -> None:
     args = sys.argv[1:]
     named = dict(zip(args[0::2], args[1::2]))
-    needed = {"--workbook", "--fdc-foundation", "--fdc-sr", "--uk-fv2013", "--uk-fv2017"}
+    needed = {"--workbook", "--fdc-foundation", "--fdc-sr", "--uk-fv2013", "--uk-fv2017", "--uk-eggs2012"}
     if len(args) % 2 or not needed <= set(named) or set(named) - needed - {"--report", "--search-report"}:
         sys.exit(__doc__)
     workbook = Path(named["--workbook"])
@@ -197,6 +197,7 @@ def main() -> None:
     uk_text = {
         "fv2013": report_text(Path(named["--uk-fv2013"]), said("uk_fv2013_sha256")),
         "fv2017": report_text(Path(named["--uk-fv2017"]), said("uk_fv2017_sha256")),
+        "eggs2012": report_text(Path(named["--uk-eggs2012"]), said("uk_eggs2012_sha256")),
     }
     utable = [
         "| id | FDC id | dataset | FDC food | kcal | energy is | protein_g | fat_g | carbohydrate_by_difference_g | fibre_total_dietary_g | fibre is |",
@@ -252,6 +253,14 @@ def main() -> None:
                 problems.append(f"{row['food_id']}: '{row['edible_line']}' does not follow its weight in {row['report']}")
             if row["whole_grams"] not in re.findall(r"\d+(?:\.\d+)?", row["weight_line"]) or row["edible_proportion"] not in re.findall(r"\d+(?:\.\d+)?", row["edible_line"]):
                 problems.append(f"{row['food_id']}: {row['whole_grams']} or {row['edible_proportion']} is not a number of its line")
+            # One line gives medium eggs and large ones: each weight is inside the band its own size is headed by there.
+            if row["size"]:
+                low, high = {"medium": ("MediumEggs(53", "62.9g)"), "large": ("LargeEggs(63", "73g)")}[row["size"]]
+                heading = text[:at[0]].rfind(low)
+                if heading < 0 or high not in text[heading:heading + len(low) + 8]:
+                    problems.append(f"{row['food_id']}: no heading for {row['size']} over its line in {row['report']}")
+                elif not float(low.split("(")[1]) <= float(row["whole_grams"]) <= float(high[:-2]):
+                    problems.append(f"{row['food_id']}: {row['whole_grams']} g is not a {row['size']} one by {row['report']}")
             wtable.append(
                 f"| {row['food_id']} | {row['size']} | {row['whole_grams']} | {row['edible_proportion']} | {row['report']} | {row['weight_line']} | {row['edible_line']} |"
             )
@@ -359,7 +368,7 @@ def main() -> None:
             + "\n".join(ptable)
             + "\n\n## UK measured weights\n\nOne as bought, whole, and the proportion of it eaten: each number from the quoted line "
             f"of its report. SHA-256 `{said('uk_fv2013_sha256')}` (fv2013: {said('uk_fv2013')}) and `{said('uk_fv2017_sha256')}` "
-            f"(fv2017: {said('uk_fv2017')}).\n\n"
+            f"(fv2017: {said('uk_fv2017')}), `{said('uk_eggs2012_sha256')}` (eggs2012: {said('uk_eggs2012')}).\n\n"
             + "\n".join(wtable) + "\n",
             encoding="utf-8",
         )

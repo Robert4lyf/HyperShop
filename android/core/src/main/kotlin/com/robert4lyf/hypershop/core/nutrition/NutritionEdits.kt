@@ -207,7 +207,6 @@ data class LineEdit(
             of !in 1..MAX_LINES || nth !in 0 until of -> "A line that isn't one"
             (food?.length ?: 0) > MAX_ID -> "A food that isn't one"
             option != null && (option.isBlank() || option.length > MAX_OPTION) -> "A choice that isn't one"
-            option != null && label != null -> "A label, and one of two"
             grams != null && (gramsValue == null || !gramsValue!!.isPositive || gramsValue!! > MAX_GRAMS) -> "A weight out of range"
             excluded && (include || food != null || grams != null || label != null) -> "Left out, and counted"
             label != null && food != null -> "A label, and a food from the table"

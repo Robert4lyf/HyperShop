@@ -352,9 +352,11 @@ class NutritionCalculatorTest {
         assertEquals(listOf("lime_juice", x("44")), counted("1 lime juiced").let { listOf(it.food!!.id, it.grams) })
         // A size the source doesn't have is not the nearest one.
         assertEquals(Gap.NEEDS_WEIGHT, gap("1 small tomato"))
-        // An egg's sizes are US grades: for an American recipe, and no other.
-        assertEquals(Gap.NEEDS_WEIGHT, gap("3 eggs"))
-        assertEquals(Gap.NEEDS_WEIGHT, gap("2 large eggs"))
+        // FoodData Central's eggs are US grades, for an American recipe; a UK one's medium and large were weighed in the
+        // UK. One of no stated size is not taken for a medium one, and nothing was weighed for a small one.
+        assertEquals(x("103.008"), counted("2 medium eggs").grams)
+        assertEquals(x("115.362"), counted("2 large eggs").grams)
+        for (line in listOf("3 eggs", "2 small eggs", "2 extra large eggs")) assertEquals(Gap.NEEDS_WEIGHT, gap(line), line)
         assertEquals(x("150.9"), counted("3 eggs", UnitLocale.US).grams)
         assertEquals(x("100"), counted("2 large eggs", UnitLocale.US).grams)
         assertEquals(x("112"), counted("2 extra large eggs", UnitLocale.US).grams)

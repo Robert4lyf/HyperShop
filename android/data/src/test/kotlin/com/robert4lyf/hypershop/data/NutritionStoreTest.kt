@@ -14,10 +14,14 @@ import com.robert4lyf.hypershop.core.nutrition.LineEdit
 import com.robert4lyf.hypershop.core.nutrition.Nutrient
 import com.robert4lyf.hypershop.core.nutrition.NutritionCalculator
 import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
+import com.robert4lyf.hypershop.core.nutrition.NutritionReferenceLoader
 import com.robert4lyf.hypershop.core.nutrition.Outcome
 import com.robert4lyf.hypershop.core.nutrition.PortionsEdit
 import com.robert4lyf.hypershop.core.nutrition.PortionsFrom
 import com.robert4lyf.hypershop.core.nutrition.RecipeNutrition
+import com.robert4lyf.hypershop.core.nutrition.Share
+import com.robert4lyf.hypershop.core.nutrition.UsualChange
+import com.robert4lyf.hypershop.core.nutrition.UsualEntry
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -320,6 +324,52 @@ class NutritionStoreTest {
             }
             // The refused files changed nothing here.
             assertEquals(edits, r.repo.nutritionSource(key)!!.edits)
+        }
+
+    /** [4E-3] A side of "A or B" with its label, and a tin's drained weight, through a backup's text onto another phone. */
+    @Test
+    fun aChosenSideWithItsLabelAndARememberedTinComeBackFromABackup() =
+        runBlocking {
+            val key = r.save("Stew", "200g zorb paste or 50g quix paste", "400g can black beans, drained")
+            val n = estimate(key)
+            val ref = NutritionReferenceLoader.default
+            val tin = UsualEntry.weight(n.lines[1].memory.weight!!, ref.food("black_beans_canned_drained")!!, "240")!!
+            val label = LabelEdit(LabelBasis.PER_100G, "300", "10")
+            val edits =
+                NutritionEdits(
+                    lines =
+                        listOf(
+                            edit(n, 0) { it.copy(option = "50g quix paste", label = label) },
+                            edit(n, 1) { it.copy(grams = "240") },
+                        ),
+                )
+            assertEquals(NutritionKept.KEPT, r.repo.changeNutrition(key) { NutritionWrite(edits, listOf(UsualChange(tin, null))) })
+            val told = estimate(key)
+            // 50 g of the side that was chosen, at 300 kcal in 100 g: not 200 g of the other.
+            assertEquals(Share.Known(Exact.of(150)), (told.lines[0].outcome as Outcome.Counted).shares.getValue(Nutrient.ENERGY))
+            val b = r.repo.exportBackup()
+            assertEquals(emptyList<String>(), BackupValidator.validate(b))
+            val json = Json { ignoreUnknownKeys = true }
+            val fresh = DbRule().also { it.open() }
+            try {
+                val text = json.encodeToString(BackupData.serializer(), b)
+                assertEquals(emptyList<String>(), fresh.repo.restoreBackup(json.decodeFromString(BackupData.serializer(), text), marker()))
+                assertEquals(edits, fresh.repo.nutritionSource(key)!!.edits)
+                assertEquals(listOf(tin), fresh.repo.usual().entries)
+                assertEquals(told.lines.map { it.outcome }, estimate(key, fresh.repo).lines.map { it.outcome })
+                // Changed for every recipe, and never to more than the tin holds; then forgotten.
+                assertFalse(fresh.repo.changeUsualWeight(tin, "401"))
+                assertTrue(fresh.repo.changeUsualWeight(tin, "235"))
+                assertTrue(fresh.repo.forgetUsual(tin.copy(grams = "235")))
+                assertTrue(fresh.repo.usual().isEmpty)
+                // What was said of this recipe's tin stays with this recipe.
+                assertEquals("240", fresh.repo.nutritionSource(key)!!.edits.lines[1].grams)
+            } finally {
+                fresh.close()
+            }
+            // A tin that holds more than it is, made by hand: the file is refused whole.
+            val bad = b.nutritionUsual.single().let { it.copy(entry = it.entry.replace("\"240\"", "\"900\"")) }
+            assertTrue(BackupValidator.validate(b.copy(nutritionUsual = listOf(bad))).isNotEmpty())
         }
 }
 

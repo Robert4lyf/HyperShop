@@ -210,7 +210,7 @@ internal object NutritionText {
             .takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
-    /** One line of the review: the side of it you chose, if it is "A or B"; then what it was counted as, why it wasn't, or what it needs. */
+    /** One line of the review: the side you chose, if it is "A or B"; then what it was counted as, why it wasn't, or what it needs. */
     fun status(l: LineNutrition): String = listOfNotNull(l.option?.text, outcome(l)).joinToString(" · ")
 
     private fun outcome(l: LineNutrition): String =
@@ -226,7 +226,9 @@ internal object NutritionText {
                     },
                     caveats(o.caveats),
                 ).joinToString(" · ")
-            is Outcome.NotCounted -> skip(o.why)
+            // Of two seasonings nobody chose between: not said of either.
+            is Outcome.NotCounted ->
+                if (o.why == Skip.SEASONING && l.options.size > 1 && l.option == null) "One of two seasonings: left out" else skip(o.why)
             is Outcome.Unresolved -> gap(o)
         }
 
@@ -261,7 +263,7 @@ internal object NutritionText {
      */
     fun usualTitle(e: UsualEntry): String =
         when (e.kind) {
-            UsualKind.WEIGHT -> "1 ${usualThing(e)} = ${e.grams} g"
+            UsualKind.WEIGHT -> e.tin?.let { "$it g tin = ${e.grams} g drained" } ?: "1 ${usualThing(e)} = ${e.grams} g"
             UsualKind.FOOD -> "“${usualThing(e)}” is ${e.foodName.ifEmpty { e.food }}"
         }
 
@@ -269,9 +271,16 @@ internal object NutritionText {
     fun usualDetail(e: UsualEntry): String =
         listOfNotNull(
             e.foodName.ifEmpty { e.food }.takeIf { e.kind == UsualKind.WEIGHT },
-            "edible part".takeIf { e.kind == UsualKind.WEIGHT },
+            "edible part".takeIf { e.kind == UsualKind.WEIGHT && e.tin == null },
             if (e.region == UsualEntry.US) "American recipes" else "UK and metric recipes",
         ).joinToString(" · ")
+
+    /** On the button that puts a remembered weight in: "58 g each", or "240 g a tin". */
+    fun usualEach(e: UsualEntry): String = if (e.tin == null) "${e.grams} g each" else "${e.grams} g a tin"
+
+    /** Where it will be used. What a tin held is offered, and each recipe's tin is yours to look at. */
+    fun usualScope(e: UsualEntry): String =
+        if (e.tin == null) USUAL_SCOPE else "Offered when a saved recipe has this tin. Never used by itself."
 
     /** Under a line weighed or named by something remembered: whose it is, and that nothing was measured today. */
     fun usualUsed(e: UsualEntry): String =
@@ -308,7 +317,7 @@ internal object NutritionText {
     /** Whose figures a food's are, and which row: "CoFID 2021, 13-531" or "USDA FoodData Central 2685582". Null for a name with no row. */
     fun foodSource(f: Food): String? =
         when {
-            f.source == FoodSource.FDC -> "USDA FoodData Central ${f.fdcId}"
+            f.source == FoodSource.FDC -> "USDA FoodData Central ${f.fdcId}. US figures: a UK product may differ."
             f.cofidCode != null -> "CoFID 2021, ${f.cofidCode}"
             else -> null
         }

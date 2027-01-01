@@ -186,7 +186,8 @@ class NutritionChilliJourneyTest {
         says(4, "Beans, black, canned, sodium added, drained and rinsed (USDA) · 240 g · 277 kcal · yours")
         // Whose figures: said on the line's own page.
         line(4)
-        compose.onNodeWithTag("nutrition-food-source").assertTextEquals("USDA FoodData Central 2644285")
+        compose.onNodeWithTag("nutrition-food-source")
+            .assertTextEquals("USDA FoodData Central 2644285. US figures: a UK product may differ.")
         compose.onNodeWithTag("nutrition-cancel").performScrollTo().performClick()
         gone("nutrition-editor")
 
@@ -198,7 +199,7 @@ class NutritionChilliJourneyTest {
         compose.onNodeWithTag("label-protein").performScrollTo().performTextInput("0.3")
         compose.onNodeWithTag("nutrition-save").performScrollTo().performClick()
         gone("nutrition-editor")
-        says(1, "From the label · 10 kcal")
+        says(1, "1 tsp chipotle paste · From the label · 10 kcal")
         compose.onNodeWithTag("nutrition-back").performClick()
 
         // Nothing left to review. The cube is left out and not agreed to: "so far", not "about".
@@ -218,11 +219,11 @@ class NutritionChilliJourneyTest {
         assertEquals(emptyList<Int>(), n.toReview.map { it.index })
         assertTrue(n.complete(Nutrient.ENERGY) && n.complete(Nutrient.PROTEIN))
         assertEquals("1211.4", n.batch[Nutrient.ENERGY].amount.rounded(1).toPlainString())
-        // What was kept: a weight, a choice with a label... no: the label took the paste's place; the cube's choice; the tin.
+        // What was kept: the thighs' weight, the paste with its label, the cube, and the tin's drained weight.
         val kept = runBlocking { c.repository.nutritionSource(key)!!.edits }
         assertEquals(setOf("400", "240", null), kept.lines.map { it.grams }.toSet())
-        assertEquals(listOf("½ chicken stock cube"), kept.lines.mapNotNull { it.option })
-        assertEquals(1, kept.lines.count { it.label != null })
+        assertEquals(setOf("½ chicken stock cube", "1 tsp chipotle paste"), kept.lines.mapNotNull { it.option }.toSet())
+        assertEquals("1 tsp chipotle paste", kept.lines.single { it.label != null }.option)
         // And one thing remembered: what one such thigh weighs.
         val usual = runBlocking { c.repository.usual().entries }
         assertEquals("1 boneless skinless chicken thigh = 100 g", NutritionText.usualTitle(usual.single()))

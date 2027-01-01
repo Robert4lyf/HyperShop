@@ -1,18 +1,19 @@
 # Nutrition coverage on real recipes (the Stage 4A fifteen)
 
-Written by `NutritionCoverageTest`. 15 recipes, 186 lines, read by the rule parser, no corrections; reference `cofid2021-e7088bac0781`.
+Written by `NutritionCoverageTest`. 15 recipes, 186 lines, read by the rule parser, no corrections; reference `cofid2021-cc7822209268`.
 
-- Counted: 100 lines
+- Counted: 102 lines
 - Left out and listed, until you say that is right: 28 lines
 - Nothing in it (salt, water): 10 lines
-- Asked about ("Review N ingredients"): 48 lines
+- Asked about ("Review N ingredients"): 46 lines
 - Recipes with nothing asked: 0 of 15; of those, complete with nothing left out either: 0
 
 | Counted by | Lines |
 |---|---|
 | CoFID's specific gravity | 2 |
 | a USDA portion weight | 68 |
-| a weight in the recipe | 30 |
+| a weight in the recipe | 31 |
+| a weight measured in UK shops | 1 |
 
 | Left out | Lines |
 |---|---|
@@ -25,9 +26,9 @@ Written by `NutritionCoverageTest`. 15 recipes, 186 lines, read by the rule pars
 | Asked | Lines |
 |---|---|
 | UNKNOWN_FOOD | 9 |
-| WHICH_FOOD | 6 |
+| WHICH_FOOD | 5 |
 | NO_AMOUNT | 7 |
-| NEEDS_WEIGHT | 15 |
+| NEEDS_WEIGHT | 14 |
 | NEEDS_EDIBLE_WEIGHT | 1 |
 | ALTERNATIVE | 8 |
 | CHECK | 2 |
@@ -40,11 +41,11 @@ Written by `NutritionCoverageTest`. 15 recipes, 186 lines, read by the rule pars
 | bk-04 | bbcgf-victoria-sandwich | 11 | 6 | 3 | 0 | 2 | PARTIAL |
 | bk-05 | happyfoodie-burmese-dal | 9 | 6 | 1 | 1 | 1 | PARTIAL |
 | bk-06 | mob-one-pot-tomato-orzo | 10 | 6 | 2 | 1 | 1 | PARTIAL |
-| bk-07 | nigella-meatballs | 19 | 10 | 2 | 2 | 5 | PARTIAL |
+| bk-07 | nigella-meatballs | 19 | 11 | 2 | 2 | 4 | PARTIAL |
 | bk-08 | jamie-sticky-orange-chicken | 13 | 6 | 2 | 0 | 5 | PARTIAL |
 | bk-09 | recipetin-chicken-fried-rice | 16 | 10 | 2 | 0 | 4 | PARTIAL |
 | bk-10 | recipetin-easy-apple-cake | 11 | 5 | 0 | 2 | 4 | PARTIAL |
-| bk-11 | onceuponachef-penne-alla-vodka | 13 | 6 | 3 | 1 | 3 | PARTIAL |
+| bk-11 | onceuponachef-penne-alla-vodka | 13 | 7 | 3 | 1 | 2 | PARTIAL |
 | bk-12 | bonappetit-chickpea-saag | 13 | 8 | 2 | 0 | 3 | PARTIAL |
 | bk-13 | epicurious-caramelized-onion-pasta | 9 | 6 | 1 | 1 | 1 | PARTIAL |
 | bk-14 | pinchofyum-best-easy-fish-tacos | 18 | 8 | 1 | 2 | 7 | PARTIAL |
@@ -76,6 +77,7 @@ Written by `NutritionCoverageTest`. 15 recipes, 186 lines, read by the rule pars
 | bk-06 | 5Clove Garlic | 15.0 g | FDC 169230: clove |
 | bk-06 | 4 Tomato | 492.0 g | FDC 170457: medium whole (2-3/5" dia) |
 | bk-06 | 800ml Vegetable Stock | 747.3 g | FDC 171583: cup |
+| bk-07 | 1 large egg | 57.7 g | UK eggs2012: Average 59.2 7.6 0.87 66.3 8.3 0.87, edible 0.87 |
 | bk-07 | 1 clove garlic (minced) | 3.0 g | FDC 169230: clove |
 | bk-07 | 1 teaspoon dried oregano | 1.0 g | FDC 171328: tsp, leaves |
 | bk-07 | 1 onion | 143.0 g | FDC 790646: Onion Edible |
@@ -139,7 +141,6 @@ Written by `NutritionCoverageTest`. 15 recipes, 186 lines, read by the rule pars
 | bk-04 | 2 tbsp milk | WHICH_FOOD |
 | bk-05 | 250g chana dal (yellow split peas), soaked overnight or for at least 4 hours | WHICH_FOOD |
 | bk-06 | Olive Oil | NO_AMOUNT |
-| bk-07 | 1 large egg | NEEDS_WEIGHT |
 | bk-07 | 2 tablespoons freshly grated Parmesan | NEEDS_WEIGHT |
 | bk-07 | 3 tablespoons semolina or breadcrumbs | ALTERNATIVE |
 | bk-07 | 700 grams tomato passata or chopped tomatoes whizzed to a puree | ALTERNATIVE |
@@ -158,7 +159,6 @@ Written by `NutritionCoverageTest`. 15 recipes, 186 lines, read by the rule pars
 | bk-10 | 1/2 cup flaked raw almonds | NEEDS_WEIGHT |
 | bk-10 | Icing sugar . confectioners sugar, for dusting | UNKNOWN_FOOD |
 | bk-11 | ¾ cup finely chopped yellow onion, (from 1 small yellow onion) | NEEDS_WEIGHT |
-| bk-11 | 1 (28-oz) can whole peeled plum tomatoes, chopped, with their juices (see note) | WHICH_FOOD |
 | bk-11 | ⅓ cup vodka | UNKNOWN_FOOD |
 | bk-12 | 1 1" piece ginger, peeled, coarsely chopped | CHECK |
 | bk-12 | 2 tsp. Diamond Crystal or 1¼ tsp. Morton kosher salt, plus more | ALTERNATIVE |

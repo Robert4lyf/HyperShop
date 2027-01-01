@@ -107,7 +107,11 @@ class NutritionReferenceTest {
         assertEquals(450, curated.count { it.cofidCode != null })
         assertEquals(53, curated.count { it.source == FoodSource.FDC })
         val unchosen = ref.foods.filter { !it.curated }
-        assertEquals(2407, unchosen.size)
+        assertEquals(2406, unchosen.size)
+        // Alcoholic drinks are per 100 ml in CoFID: none is here, whatever group it is in.
+        for (drink in listOf("Coffee, Irish", "Cider, dry", "Shandy", "Sherry")) {
+            assertTrue(ref.foods.none { it.label.startsWith(drink) }, drink)
+        }
         assertTrue(unchosen.all { it.cofidCode != null && it.id.startsWith("cofid_") && !it.isDefault && !it.seasoning })
         assertTrue(ref.foods.none { it.label.startsWith("Wine,") || it.label.startsWith("Beer,") })
         // A row nobody chose is never what a line is read as: it has no name but its own, and is found by searching.
@@ -230,9 +234,17 @@ class NutritionReferenceTest {
         assertEquals(Exact.of(61), each("carrot", "medium").grams)
         assertEquals(Exact.of(119), each("red_pepper", "medium").grams)
         assertEquals(Exact.of(3), ref.portions("garlic").single().grams)
-        // An egg's sizes are US grades.
-        assertTrue(ref.portions("egg_raw").all { it.usOnly })
-        assertEquals(Exact.of(503, 10), each("egg_raw").grams)
+        // FoodData Central's egg sizes are US grades. A UK medium and a UK large egg were weighed in the UK: each its own
+        // column of the report's one line, whole, and how much of it is eaten.
+        val (uk, us) = ref.portions("egg_raw").partition { it.ukOnly }
+        assertTrue(us.all { it.usOnly })
+        assertEquals(Exact.of(503, 10), us.single { it.size.isEmpty() }.grams)
+        assertEquals(
+            mapOf("medium" to Exact.of(51504, 1000), "large" to Exact.of(57681, 1000)),
+            uk.associate { it.size to it.grams },
+        )
+        assertEquals(mapOf("medium" to Exact.of(592, 10), "large" to Exact.of(663, 10)), uk.associate { it.size to it.wholeGrams })
+        assertTrue(uk.all { it.edibleProportion == Exact.of(87, 100) && it.ukReport == "eggs2012" && "eggs" in it.ukCitation })
         // Two tablespoons of peanut butter weigh 32 g: 16 g each.
         assertEquals(Exact.of(16), ref.portions("peanut_butter").single { it.measure == Measure.TBSP }.gramsEach)
         // Nothing here says what a tin weighs; and a chicken breast or thigh only for an American recipe, by an American bird.
@@ -251,8 +263,8 @@ class NutritionReferenceTest {
         assertEquals("Average weight of whole potato = 161.2g", potato.wording)
         assertTrue(potato.ukOnly && !potato.usOnly)
         assertTrue("Department of Health" in ref.ukReports.getValue("fv2013") && "2013" in ref.ukReports.getValue("fv2013"))
-        assertEquals(setOf("fv2013", "fv2017"), ref.ukReports.keys)
-        assertEquals(13, ref.portions.count { it.ukOnly })
+        assertEquals(setOf("fv2013", "fv2017", "eggs2012"), ref.ukReports.keys)
+        assertEquals(15, ref.portions.count { it.ukOnly })
         // A spoon of a spice is of the spice as the source weighed it.
         assertEquals(
             mapOf(PortionForm.GROUND to Exact.of(23, 10), PortionForm.WHOLE to Exact.of(29, 10)),
@@ -260,7 +272,7 @@ class NutritionReferenceTest {
         )
         assertEquals(PortionForm.LEAVES, ref.portions("spice_oregano").single().form)
         assertEquals(PortionForm.ANY, ref.portions("spice_paprika").first().form)
-        assertEquals(218, ref.portions.size)
+        assertEquals(220, ref.portions.size)
         assertTrue("FoodData Central" in ref.portionSource && "CC0" in ref.portionSource, ref.portionSource)
         // Every portion names its FDC food and portion row.
         for (p in ref.portions.filterNot { it.ukOnly }) {
@@ -270,7 +282,7 @@ class NutritionReferenceTest {
         // And every UK weight its report, the report's own line, and how that report is cited.
         for (p in ref.portions.filter { it.ukOnly }) {
             assertTrue(p.ukReport in ref.ukReports && p.ukCitation == ref.ukReports[p.ukReport], p.foodId)
-            assertTrue(p.wording.startsWith("Average weight"), p.foodId)
+            assertTrue(p.wording.startsWith("Average "), p.foodId)
             assertEquals(p.wholeGrams!! * p.edibleProportion!!, p.grams, p.foodId)
         }
     }

@@ -2,7 +2,7 @@
 
 Written by `tools/nutrition/verify_reference.py`. CoFID 2021 workbook SHA-256 `436e9445ef2adb2a75f3d7edd51302de3adad25385f9795fc94ba58bd030e97d`; FoodData Central downloads `3850de85effd6d9aa471f48aab2a76c20f9bc5feb3f2f52c8ce693f9cf75d52b` (Foundation Foods) and `b80817294b8850530aaedf2e515c02593b1824f763a0ff356e5c2081643e6fd0` (SR Legacy).
 
-cofid2021-e7088bac0781: 450 CoFID foods, 4500 figures, each the same as its cell in the workbook; 10 names with no row and no figures; 53 FoodData Central foods, 265 figures, each the same as its row there; 205 portion weights, each the same as its row in FoodData Central; 13 UK weights, each line found once in its report; and 2407 more CoFID rows to search, 24070 figures, each the same as its cell in the workbook.
+cofid2021-cc7822209268: 450 CoFID foods, 4500 figures, each the same as its cell in the workbook; 10 names with no row and no figures; 53 FoodData Central foods, 265 figures, each the same as its row there; 205 portion weights, each the same as its row in FoodData Central; 15 UK weights, each line found once in its report; and 2406 more CoFID rows to search, 24060 figures, each the same as its cell in the workbook.
 
 ## CoFID 2021
 
@@ -735,7 +735,7 @@ Grams of the edible part. `only` US: a US egg grade or an American bird's cut, u
 
 ## UK measured weights
 
-One as bought, whole, and the proportion of it eaten: each number from the quoted line of its report. SHA-256 `4c5bc46ea7d05f58f767edf96c3857c4df47f6fb1842c5e760b77503fc73069e` (fv2013: Department of Health, Nutrient analysis of fruit and vegetables: sampling report, 2013) and `8235bd7296178fe91737b9a15b390480f0dcce7226b461c3991b2c429f962a14` (fv2017: Public Health England, Nutrient analysis survey of fresh and processed fruit and vegetables: sampling report, 2017).
+One as bought, whole, and the proportion of it eaten: each number from the quoted line of its report. SHA-256 `4c5bc46ea7d05f58f767edf96c3857c4df47f6fb1842c5e760b77503fc73069e` (fv2013: Department of Health, Nutrient analysis of fruit and vegetables: sampling report, 2013) and `8235bd7296178fe91737b9a15b390480f0dcce7226b461c3991b2c429f962a14` (fv2017: Public Health England, Nutrient analysis survey of fresh and processed fruit and vegetables: sampling report, 2017), `283be8a5724a05914b76205d0bb7928fcf085c948151c6ee87826456b78538b8` (eggs2012: Department of Health, Nutrient analysis of eggs: sampling report, 2012).
 
 | food | size | whole, g | proportion eaten | report | its line | and the line after |
 |---|---|---|---|---|---|---|
@@ -752,3 +752,5 @@ One as bought, whole, and the proportion of it eaten: each number from the quote
 | nectarine |  | 131.6 | 0.92 | fv2017 | Average weight of a nectarine = 131.6g | Average edible portion = 0.92 |
 | grapefruit |  | 331.7 | 0.71 | fv2017 | Average weight of a grapefruit = 331.7g | Average edible portion = 0.71 |
 | pineapple |  | 1198.4 | 0.43 | fv2017 | Average weight of a pineapple = 1198.4g | Average edible portion = 0.43 |
+| egg_raw | medium | 59.2 | 0.87 | eggs2012 | Average 59.2 7.6 0.87 66.3 8.3 0.87 | Average 59.2 7.6 0.87 66.3 8.3 0.87 |
+| egg_raw | large | 66.3 | 0.87 | eggs2012 | Average 59.2 7.6 0.87 66.3 8.3 0.87 | Average 59.2 7.6 0.87 66.3 8.3 0.87 |

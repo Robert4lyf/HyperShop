@@ -126,7 +126,9 @@ internal class LineReader(
                 waste = WASTE.any { " $it " in all } && WASTE.none { " $it " in " $key " },
             )
         val picked = concepts.map { pick(ref.variants(it), state) }
-        val one = picked.singleOrNull()
+        // "1 x 400g tin of plum tomatoes": of the foods the name can mean, the only one that comes in a tin.
+        val tinned = picked.filter { it is FoodMatch.One && it.food.state in TINNED }.takeIf { state.canned }?.singleOrNull()
+        val one = picked.singleOrNull() ?: tinned
         return when {
             one is FoodMatch.One && unanswered -> FoodMatch.Choice(ref.variants(one.food.concept))
             one != null -> one
@@ -341,6 +343,10 @@ internal class LineReader(
         return w.isNotEmpty() && (w.any { it.isDigit() || it in FRACTIONS } || w in UNIT_WORDS || w in NUMBER_WORDS || w in AMOUNT_JOINS)
     }
 
+    /** "1 celery stick": the line counts sticks by the thing's own name, where "1 stick celery" has them for its unit. */
+    fun namesAStick(p: ParsedIngredient): Boolean =
+        FoodNames.words(p.name).let { it.size > 1 && FoodNames.singular(it.last()) in setOf("stick", "stalk") }
+
     /** Words that are all about how a thing comes or was cut, none of them a thing: "sliced", "fresh", "frozen". */
     fun saysNothingOfTheFood(words: List<String>): Boolean =
         FoodNames.words(words.joinToString(" ")).all {
@@ -396,6 +402,7 @@ internal class LineReader(
 
         /** A weight with "drained" straight after it is a weight of what was drained: "240g drained chickpeas". */
         val DRAINED_WEIGHT = Regex("""\d\s*(?:g|kg|oz|lb|lbs|grams?|ounces?|pounds?)\s+(?:of\s+)?(?:well[- ])?drained\b""")
+        val TINNED = setOf(FoodState.CANNED, FoodState.CANNED_DRAINED)
         val STATE_WORDS = COOKED + CANNED + DRIED + RAW + setOf("drained", "frozen")
         val PARTS = setOf("zest", "rind", "peel", "zested")
         val PART_OF = Regex("""\b(?:zest|rind|peel)\s+(?:of|from)\b""")

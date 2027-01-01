@@ -18,7 +18,7 @@ weights, and the numbers of the reports' own lines, as text.
 
 Where a food is from (Stage 4E): 450 foods are CoFID rows chosen for what recipes say; 53 are FoodData Central foods,
 each only because CoFID has no such food (passata, black beans, soured cream, fish sauce, maple syrup) or has the row and
-no energy or carbohydrate figure for it (most dried herbs and spices: "N"); and the other 2,407 rows of CoFID are in the
+no energy or carbohydrate figure for it (most dried herbs and spices: "N"); and the other 2,406 rows of CoFID are in the
 table to be found by name and chosen by hand on a line's page, never what a line is read as.
 
 ## CoFID 2021
@@ -64,9 +64,10 @@ Sheets `1.3 Proximates` and `1.2 Factors`. Per 100 g of the edible part of the f
   in the workbook as `1.7999999999999998` and is kept as `1.8`.
 - A row is known by its code **and** its food name. The workbook gives code `13-669` to two foods ("Aubergine, flesh
   and skin, roasted in rapeseed oil" and "Watercress, raw"), so a code alone is not a row.
-- Alcoholic drinks are per 100 ml in CoFID. None is in `foods.csv`, and the rows to search leave out its groups Q to QK.
+- Alcoholic drinks are per 100 ml in CoFID. None is in `foods.csv`, and the rows to search leave out its groups Q to QK
+  and any other drink with alcohol in it ("Coffee, Irish", which is filed under coffee).
 - **The rows nobody chose** (`X` in `reference.tsv`, id `cofid_` and the code): every other row of sheets 1.2 and 1.3,
-  2,407 of them, with the same ten cells. A row's `state` is what its own name says, by a rule in the build
+  2,406 of them, with the same ten cells. A row's `state` is what its own name says, by a rule in the build
   (`extra_state`: "weighed with…", "canned … drained", "canned"), so that a tin's weight chosen against a "drained" row is
   drained by that row's own proportion. No name in `names.csv` may point at one.
 - **Fibre** in the app is the AOAC figure, the same thing a label's fibre is. A food with only an NSP figure has no
@@ -149,9 +150,10 @@ How the app reads them (`Food.carbohydrate`, `Food.fibre`; `NutritionWiderTableT
   borrowed.
 - Passata is Foundation Foods' "Tomato, puree, canned" (2685582). In America "tomato puree" is sieved tomato (by its
   standard of identity, 8% to under 24% tomato solids), which is what passata is; what the UK calls tomato purée is
-  America's tomato paste, and stays CoFID's "Tomato puree" (13-531). The American product is typically a little
-  thicker than a UK passata, so this reads somewhat high (of the order of 10 to 25% against UK labels); a label's
-  figures can be typed instead.
+  America's tomato paste, and stays CoFID's "Tomato puree" (13-531). **It is not a UK passata's figures**, and the page of a line counted by it says so ("US
+  figures: a UK product may differ"). No UK official figure for passata was found: it is not in CoFID 2021, nor in
+  either sampling report. The labels of UK passatas seen while looking gave 21 to 36 kcal in 100 g; this is 34.8, at the
+  top of that. A label's own figures can be typed instead.
 
 ## USDA FoodData Central: what one of something weighs
 
@@ -213,9 +215,9 @@ The FAO/INFOODS density figures of the first version are gone, with their licenc
 
 ## UK sampling reports: what one of something weighs in a UK shop
 
-Two reports of the analytical surveys behind CoFID itself say what the samples weighed. `weights_uk.csv`, 13 foods:
+Three reports of the analytical surveys behind CoFID itself say what the samples weighed. `weights_uk.csv`, 14 foods:
 potato, cauliflower, pear (2013); parsnip, sweet potato, aubergine, swede, butternut squash, mango, kiwi, nectarine,
-grapefruit, pineapple (2017). Only foods that had no typical weight here before: the FoodData Central weights already
+grapefruit, pineapple (2017); and a third, of eggs (2012). Only foods that had no typical weight here before: the FoodData Central weights already
 in use were left as they were.
 
 - **Department of Health, "Nutrient analysis of fruit and vegetables: Sampling Report", 2013.**
@@ -230,7 +232,18 @@ in use were left as they were.
   https://assets.publishing.service.gov.uk/media/5a8223a240f0b6230269b0c5/fruit_and_vegetable_survey_2015_sampling_report.pdf ,
   SHA-256 `8235bd7296178fe91737b9a15b390480f0dcce7226b461c3991b2c429f962a14`. In the PDF: "© Crown copyright 2017 You may
   re-use this information (excluding logos) free of charge … under the terms of the Open Government Licence v3.0".
-- **Retrieved** 1 January 2027, with curl. Neither file is in this repository.
+- **Department of Health, "Nutrient analysis of eggs: Sampling Report", 2012.**
+  https://www.gov.uk/government/publications/nutrient-analysis-of-eggs ,
+  `Nutrient_analysis_of_eggs_Sampling_Report.pdf`,
+  https://assets.publishing.service.gov.uk/media/5a7aa918ed915d71db8b19bf/Nutrient_analysis_of_eggs_Sampling_Report.pdf ,
+  SHA-256 `283be8a5724a05914b76205d0bb7928fcf085c948151c6ee87826456b78538b8`. "© Crown copyright 2012"; its gov.uk page is
+  under the Open Government Licence v3.0. Page 18, "Sample 1: Eggs, chicken, whole, raw", the averages of twelve
+  sub-samples: **medium (53 to 62.9 g) 59.2 g whole, 0.87 of it eaten; large (63 to 73 g) 66.3 g and 0.87** (a few eggs of
+  62 g were used to make up the large ones). One line holds both; `weight_at` and `edible_at` say which number is which,
+  and the second reading checks each against the band its column is headed by. A UK recipe's "2 medium eggs" is 103.0 g
+  and "2 large eggs" 115.4 g. **"2 eggs" is still asked**: the recipe doesn't say, no source found says what a UK recipe
+  means by it, and it is not taken for medium ones. Nor is there a weight for a small or a very large one.
+- **Retrieved** 1 January 2027, with curl. None of the files is in this repository.
 - **What is taken:** two numbers a food, each from a line of the report quoted whole in `weights_uk.csv` and found in
   the PDF's text by the build: what one weighed as bought ("Average weight of whole potato = 161.2g") and the
   proportion of it that was eaten ("Average edible portion = 0.85"), the first such line after the weight within the
@@ -247,10 +260,6 @@ in use were left as they were.
   other recipes", and it is not asked again for a line that says the same.
 - **A stock cube.** 7 g is what CoFID's "made up with water" row assumes and 6 g what a withdrawn PHE recipe book
   uses; neither is a measurement, and brands differ. Not used.
-- **UK eggs by size.** Department of Health, "Nutrient analysis of eggs: Sampling Report", 2012 (SHA-256
-  `283be8a5724a05914b76205d0bb7928fcf085c948151c6ee87826456b78538b8`) has them: medium 59.2 g with an edible proportion
-  of 0.87, large 66.3 g and 0.87. Verified and **not wired in**: it would change how every UK recipe with eggs reads
-  and is left for a step of its own (`docs/reports/stage-4e.md`).
 - **A tin's drained weight.** CoFID's own edible proportion for its "canned … drained" rows is used as before (kidney
   beans 0.66, chickpeas 0.62). The 2017 report shows how it was measured: drained cold, where the figures are for the
   beans re-heated, which had lost about 9% more. So a 400 g tin of chickpeas counts as 248 g where its label says
@@ -260,10 +269,10 @@ in use were left as they were.
 
 ```bash
 python3 tools/nutrition/build_reference.py --workbook <CoFID .xlsx> --fdc-foundation <zip> --fdc-sr <zip> \
-    --uk-fv2013 <pdf> --uk-fv2017 <pdf>                               # writes reference.tsv (needs openpyxl, pdftotext)
+    --uk-fv2013 <pdf> --uk-fv2017 <pdf> --uk-eggs2012 <pdf>           # writes reference.tsv (needs openpyxl, pdftotext)
 python3 tools/nutrition/build_reference.py --check                    # no source files: is it fresh, and unedited?
 python3 tools/nutrition/verify_reference.py --workbook <.xlsx> --fdc-foundation <zip> --fdc-sr <zip> \
-    --uk-fv2013 <pdf> --uk-fv2017 <pdf> \
+    --uk-fv2013 <pdf> --uk-fv2017 <pdf> --uk-eggs2012 <pdf> \
     --report docs/reports/stage-4e-reference.md --search-report docs/reports/stage-4e-reference-search.md   # needs pypdf
 ```
 

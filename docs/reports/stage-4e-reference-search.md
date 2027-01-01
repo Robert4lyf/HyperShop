@@ -1,8 +1,8 @@
 # The rest of CoFID 2021, to be searched
 
-Written by `tools/nutrition/verify_reference.py`; reference `cofid2021-e7088bac0781`, workbook SHA-256 `436e9445ef2adb2a75f3d7edd51302de3adad25385f9795fc94ba58bd030e97d`.
+Written by `tools/nutrition/verify_reference.py`; reference `cofid2021-cc7822209268`, workbook SHA-256 `436e9445ef2adb2a75f3d7edd51302de3adad25385f9795fc94ba58bd030e97d`.
 
-2407 rows of CoFID 2021 that nobody chose a name for. No recipe line is ever read as one of these: each is found by its own name on a line's page and chosen by hand. Alcoholic drinks (per 100 ml in CoFID) are not among them. `state` is what the row's own name says (weighed with its waste, canned, canned and drained), by a rule over the name. Each figure below is the workbook's own cell, compared cell for cell.
+2406 rows of CoFID 2021 that nobody chose a name for. No recipe line is ever read as one of these: each is found by its own name on a line's page and chosen by hand. Alcoholic drinks (per 100 ml in CoFID) are not among them. `state` is what the row's own name says (weighed with its waste, canned, canned and drained), by a rule over the name. Each figure below is the workbook's own cell, compared cell for cell.
 
 | id | CoFID code | CoFID food name | state | kcal | protein_g | fat_g | carbohydrate_monosaccharide_g | starch_monosaccharide_g | total_sugars_monosaccharide_g | fibre_aoac_g | fibre_nsp_g | edible_proportion | specific_gravity |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -663,7 +663,6 @@ Written by `tools/nutrition/verify_reference.py`; reference `cofid2021-e7088bac0
 | cofid_17_159 | 17-159 | Coffee, instant, made up with water | plain | Tr | 0.0 | Tr | Tr | Tr | 0.0 | (empty) | 0.0 | 1.00 | (empty) |
 | cofid_17_161 | 17-161 | Coffee, instant, made up with water and semi-skimmed milk | plain | 7 | 0.6 | 0.2 | 0.7 | Tr | 0.7 | (empty) | 0.0 | 1.00 | (empty) |
 | cofid_17_160 | 17-160 | Coffee, instant, made up with water and whole milk | plain | 8 | 0.5 | 0.4 | 0.6 | Tr | 0.5 | (empty) | 0.0 | 1.00 | (empty) |
-| cofid_17_594 | 17-594 | Coffee, Irish | plain | 125 | 0.4 | 8.8 | 2.7 | 0.0 | 2.5 | (empty) | 0.0 | 1.00 | (empty) |
 | cofid_17_158 | 17-158 | Coffee, powder, instant | plain | 75 | 14.6 | Tr | 4.5 | 4.5 | 0.0 | 0.0 | 0.0 | 1.00 | (empty) |
 | cofid_12_546 | 12-546 | Coffeemate, whitener powder | plain | 534 | 2.1 | 34.5 | 57.3 | Tr | 9.4 | 0.0 | 0.0 | 1.00 | (empty) |
 | cofid_17_175 | 17-175 | Cola | plain | 41 | Tr | 0.0 | 10.9 | Tr | 10.9 | 0.0 | 0.0 | 1.00 | (empty) |
