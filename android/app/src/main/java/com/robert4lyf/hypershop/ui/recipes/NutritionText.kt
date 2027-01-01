@@ -3,6 +3,9 @@ package com.robert4lyf.hypershop.ui.recipes
 import com.robert4lyf.hypershop.core.nutrition.Caveat
 import com.robert4lyf.hypershop.core.nutrition.Coverage
 import com.robert4lyf.hypershop.core.nutrition.Exact
+import com.robert4lyf.hypershop.core.nutrition.Food
+import com.robert4lyf.hypershop.core.nutrition.FoodSource
+import com.robert4lyf.hypershop.core.nutrition.FoodState
 import com.robert4lyf.hypershop.core.nutrition.Gap
 import com.robert4lyf.hypershop.core.nutrition.LineNutrition
 import com.robert4lyf.hypershop.core.nutrition.Nutrient
@@ -48,7 +51,8 @@ internal data class NutritionSummary(
 internal object NutritionText {
     /** Under the details: where the figures are from (the licence asks for it), and what they are not. */
     const val SOURCE =
-        "Food values: CoFID 2021, Public Health England (Open Government Licence). Typical weights: USDA FoodData Central. " +
+        "Food values: CoFID 2021, Public Health England (Open Government Licence); where it has none, USDA FoodData Central. " +
+            "Typical weights: USDA FoodData Central and UK government food surveys (Open Government Licence). " +
             "An estimate, not a measurement."
     const val NOT_YET = "Not worked out yet"
 
@@ -206,12 +210,14 @@ internal object NutritionText {
             .takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
-    /** One line of the review: what it was counted as, why it wasn't, or what it needs. */
-    fun status(l: LineNutrition): String =
+    /** One line of the review: the side of it you chose, if it is "A or B"; then what it was counted as, why it wasn't, or what it needs. */
+    fun status(l: LineNutrition): String = listOfNotNull(l.option?.text, outcome(l)).joinToString(" · ")
+
+    private fun outcome(l: LineNutrition): String =
         when (val o = l.outcome) {
             is Outcome.Counted ->
                 listOfNotNull(
-                    o.food?.label ?: "From the label",
+                    o.food?.let(::named) ?: "From the label",
                     o.grams?.let { "${plain(it)} g" },
                     when (val e = o.shares.getValue(Nutrient.ENERGY)) {
                         is Share.Known -> kcal(e.amount)
@@ -221,7 +227,7 @@ internal object NutritionText {
                     caveats(o.caveats),
                 ).joinToString(" · ")
             is Outcome.NotCounted -> skip(o.why)
-            is Outcome.Unresolved -> gap(o.why)
+            is Outcome.Unresolved -> gap(o)
         }
 
     private fun caveats(c: Set<Caveat>): String? =
@@ -284,8 +290,32 @@ internal object NutritionText {
 
     const val USUAL_SCOPE = "Used in every saved recipe that says this, now and later."
 
-    /** Where a typical weight came from, for the line's own page: "USDA: Onions, yellow, raw, 143 g each". */
-    fun source(p: Portion): String = "USDA FoodData Central ${p.fdcId}: ${p.fdcDescription}, ${p.wording}, ${plain(p.grams)} g"
+    /**
+     * Where a typical weight came from, for the line's own page: "USDA: Onions, yellow, raw, 143 g each"; or, measured
+     * in UK shops, the report's own line and how much of one it found is eaten.
+     */
+    fun source(p: Portion): String =
+        if (p.ukOnly) {
+            "UK typical weight: ${plain(p.wholeGrams!!)} g whole, ${plain(p.edibleProportion!!)} of it eaten, " +
+                "${plain(p.grams)} g. ${p.ukCitation}."
+        } else {
+            "USDA FoodData Central ${p.fdcId}: ${p.fdcDescription}, ${p.wording}, ${plain(p.grams)} g"
+        }
+
+    /** A food by its source's own name; marked when the source is not CoFID, whose names a UK reader expects. */
+    fun named(f: Food): String = if (f.source == FoodSource.FDC) "${f.label} (USDA)" else f.label
+
+    /** Whose figures a food's are, and which row: "CoFID 2021, 13-531" or "USDA FoodData Central 2685582". Null for a name with no row. */
+    fun foodSource(f: Food): String? =
+        when {
+            f.source == FoodSource.FDC -> "USDA FoodData Central ${f.fdcId}"
+            f.cofidCode != null -> "CoFID 2021, ${f.cofidCode}"
+            else -> null
+        }
+
+    /** What a line still needs. A tin's weight is asked for as the drained weight its label gives. */
+    fun gap(o: Outcome.Unresolved): String =
+        if (o.why == Gap.NEEDS_EDIBLE_WEIGHT && o.food?.state == FoodState.CANNED_DRAINED) "Needs its drained weight" else gap(o.why)
 
     fun gap(g: Gap): String =
         when (g) {

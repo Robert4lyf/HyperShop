@@ -1,0 +1,368 @@
+[
+ {
+  "id": "nh-01",
+  "from": "final-2026.json",
+  "source": "bbcgf-b1",
+  "site": "BBC Good Food",
+  "url": "https://www.bbcgoodfood.com/recipes/beef-bourguignon",
+  "lines": [
+   "1.6kg braising steak cut into large chunks",
+   "3 bay leaves",
+   "small bunch thyme",
+   "2 bottles cheap  red wine",
+   "2 tbsp oil",
+   "3 large or 6 normal  carrots cut into large chunks",
+   "2 onions roughly chopped",
+   "3 tbsp plain flour",
+   "1 tbsp tomato purée",
+   "small knob butter",
+   "300g bacon lardons",
+   "500g pearl onions or small shallots, peeled",
+   "400g mushrooms halved",
+   "chopped parsley"
+  ]
+ },
+ {
+  "id": "nh-02",
+  "from": "final-2026.json",
+  "source": "bbcgf-b2",
+  "site": "BBC Good Food",
+  "url": "https://www.bbcgoodfood.com/recipes/best-ever-macaroni-cheese-recipe",
+  "lines": [
+   "50g baguette cut into small chunks",
+   "2 tbsp butter plus 1 tbsp melted",
+   "350g spiral or other short pasta",
+   "1 garlic clove finely chopped",
+   "1 tsp English mustard powder",
+   "3 tbsp plain flour",
+   "500ml whole milk",
+   "250g vegetarian mature cheddar grated",
+   "50g parmesan (or vegetarian alternative), grated"
+  ]
+ },
+ {
+  "id": "nh-03",
+  "from": "final-2026.json",
+  "source": "bbcgf-b4",
+  "site": "BBC Good Food",
+  "url": "https://www.bbcgoodfood.com/recipes/chilli-con-carne-recipe",
+  "lines": [
+   "1 large onion",
+   "1 red pepper",
+   "2 garlic cloves",
+   "1 tbsp oil",
+   "1 heaped tsp hot chilli powder (or 1 level tbsp if you only have mild)",
+   "1 tsp paprika",
+   "1 tsp ground cumin",
+   "500g lean minced beef",
+   "1 beef stock cube",
+   "400g can Mutti chopped tomatoes",
+   "½ tsp dried marjoram",
+   "1 tsp sugar (or add a thumbnail-sized piece of dark chocolate along with the beans instead, see tip)",
+   "2 tbsp tomato purée",
+   "410g can red kidney beans",
+   "plain boiled long grain rice to serve",
+   "soured cream to serve"
+  ]
+ },
+ {
+  "id": "nh-04",
+  "from": "final-2026.json",
+  "source": "bbcgf-b5",
+  "site": "BBC Good Food",
+  "url": "https://www.bbcgoodfood.com/recipes/shepherds-pie",
+  "lines": [
+   "1 tbsp sunflower oil",
+   "1 large onion chopped",
+   "2-3 medium carrots chopped",
+   "500g pack lamb mince",
+   "2 tbsp tomato purée",
+   "large splash Worcestershire sauce",
+   "500ml beef stock",
+   "900g potatoes cut into chunks",
+   "85g butter",
+   "3 tbsp milk"
+  ]
+ },
+ {
+  "id": "nh-05",
+  "from": "release-c-2026.json",
+  "source": "bbcgf-1",
+  "site": "BBC Good Food",
+  "url": "https://www.bbcgoodfood.com/recipes/chicken-tikka-masala",
+  "lines": [
+   "4 tbsp vegetable oil",
+   "4 onions roughly chopped",
+   "6 tbsp chicken tikka masala paste (use shop-bought or make your own – see recipe, below)",
+   "2 red peppers deseeded and cut into chunks",
+   "8 boneless, skinless chicken breasts cut into 2.5cm cubes",
+   "2 x 400g cans  chopped tomatoes",
+   "4 tbsp tomato purée",
+   "2-3 tbsp  mango chutney",
+   "150ml natural  yogurt",
+   "chopped  coriander leaves, to serve"
+  ]
+ },
+ {
+  "id": "nh-06",
+  "from": "release-c-2026.json",
+  "source": "bbcgf-2",
+  "site": "BBC Good Food",
+  "url": "https://www.bbcgoodfood.com/recipes/classic-lasagne",
+  "lines": [
+   "2 rashers smoked streaky bacon",
+   "1 celery stick, finely chopped",
+   "1 medium carrot grated",
+   "2 garlic cloves finely chopped",
+   "500g beef mince",
+   "1 tbsp clear honey",
+   "500g pack fresh egg lasagne sheets",
+   "400ml crème fraîche",
+   "125g ball mozzarella roughly torn",
+   "50g freshly grated parmesan",
+   "large handful basil leaves torn (optional)"
+  ]
+ },
+ {
+  "id": "nh-07",
+  "from": "release-c-2026.json",
+  "source": "bbcgf-5",
+  "site": "BBC Good Food",
+  "url": "https://www.bbcgoodfood.com/recipes/slow-cooker-beef-stew",
+  "lines": [
+   "2 celery sticks finely chopped",
+   "2 bay leaves",
+   "½ pack thyme",
+   "2 tbsp Worcestershire sauce",
+   "2 beef stock cubes or stock pots",
+   "900g beef for braising such as skirt, buy a whole piece and cut it yourself for bigger chunks or buy ready-diced",
+   "2 tsp cornflour (optional)",
+   "½ small bunch parsley chopped",
+   "buttery mash to serve (optional)"
+  ]
+ },
+ {
+  "id": "nh-08",
+  "from": "release-c-2026.json",
+  "source": "bbcgf-6",
+  "site": "BBC Good Food",
+  "url": "https://www.bbcgoodfood.com/recipes/ratatouille",
+  "lines": [
+   "2 large aubergines",
+   "4 small courgettes",
+   "2 red or yellow peppers",
+   "4 large ripe tomatoes",
+   "supermarket pack or small bunch basil",
+   "1 medium onion peeled and thinly sliced",
+   "1 tsp sugar (any kind)"
+  ]
+ },
+ {
+  "id": "nh-09",
+  "from": "release-c-2026.json",
+  "source": "bbcfood-1",
+  "site": "BBC Food",
+  "url": "https://www.bbc.co.uk/food/recipes/easy_spaghetti_bolognese_93639",
+  "lines": [
+   "400g/14oz beef mince",
+   "2 garlic cloves, finely chopped or crushed",
+   "100g/3½oz carrot, grated",
+   "2 x 400g tins chopped tomatoes",
+   "400ml/14fl oz stock (made from stock cube. Ideally beef, but any will do)",
+   "400g/14oz dried spaghetti (or pasta shape of your choice",
+   "salt and pepper"
+  ]
+ },
+ {
+  "id": "nh-10",
+  "from": "release-c-2026.json",
+  "source": "bbcfood-5",
+  "site": "BBC Food",
+  "url": "https://www.bbc.co.uk/food/recipes/chipotle_chicken_with_18023",
+  "lines": [
+   "4 skinless chicken breasts",
+   "4 warmed corn or wheat tortillas (optional)",
+   "2 tbsp chipotle chilli paste",
+   "1 tsp onion granules",
+   "2 garlic cloves, crushed or finely grated",
+   "1 large lime, juice only",
+   "salt and freshly ground black pepper",
+   "325g can sweetcorn, drained",
+   "240g can red kidney beans in water, drained",
+   "2 avocados, peeled, stones removed, roughly chopped",
+   "2 tbsp finely chopped fresh coriander (leaves and stalks)",
+   "2 limes, juice only"
+  ]
+ },
+ {
+  "id": "nh-11",
+  "from": "release-c-2026.json",
+  "source": "jamie-1",
+  "site": "Jamie Oliver",
+  "url": "https://www.jamieoliver.com/recipes/chicken/chicken-tikka-masala/",
+  "lines": [
+   "4 skinless free-range chicken breasts",
+   "2 onions",
+   "5cm piece of ginger",
+   "½ a bunch of fresh coriander",
+   "1 fresh red chilli",
+   "groundnut or vegetable oil",
+   "1 x 400g tin of plum tomatoes",
+   "½ x 400g tin of light coconut milk",
+   "1 small handful of flaked almonds",
+   "fat-free natural yoghurt",
+   "1 lemon",
+   "TIKKA MASALA PASTE",
+   "1-2 fresh red chillies",
+   "2 cloves of garlic",
+   "½ tablespoon desiccated coconut",
+   "2 tablespoons ground almonds"
+  ]
+ },
+ {
+  "id": "nh-12",
+  "from": "release-c-2026.json",
+  "source": "jamie-2",
+  "site": "Jamie Oliver",
+  "url": "https://www.jamieoliver.com/recipes/vegetables/aubergine-parmigiana/",
+  "lines": [
+   "2 aubergines",
+   "olive oil",
+   "2 teaspoons dried oregano",
+   "2 small red onions",
+   "500g tomato passata",
+   "200g mature Cheddar cheese, grated",
+   "½ a round lettuce"
+  ]
+ },
+ {
+  "id": "nh-13",
+  "from": "release-c-2026.json",
+  "source": "gbc-1",
+  "site": "Great British Chefs",
+  "url": "https://www.greatbritishchefs.com/recipes/shepherds-pie-recipe",
+  "lines": [
+   "500g of lamb mince",
+   "500g of carrots, sliced",
+   "5g of thyme",
+   "125ml of white wine",
+   "1 tbsp of Worcestershire sauce",
+   "2 egg yolks",
+   "oil",
+   "pepper"
+  ]
+ },
+ {
+  "id": "nh-14",
+  "from": "release-c-2026.json",
+  "source": "sains-1",
+  "site": "Sainsbury's Magazine",
+  "url": "https://www.sainsburysmagazine.co.uk/recipes/mains/chicken-tikka-masala",
+  "lines": [
+   "3-4 tsp lemon juice (depending  on the tartness of the yogurt)",
+   "100g Greek yogurt",
+   "2 fat cloves garlic, peeled and grated into a paste",
+   "10g fresh root ginger (peeled weight), grated into a paste",
+   "¼-½ tsp chilli powder",
+   "1½ tsp paprika powder, for  colour (optional)",
+   "1½ tsp ground cumin",
+   "6 boneless chicken thighs",
+   "8 cloves garlic, peeled",
+   "1 black cardamom pod",
+   "6 green cardamom pods (optional)",
+   "2cm cinnamon stick",
+   "4 cloves",
+   "500g vine tomatoes, blended  to a fine purée",
+   "2-4 small green chillies,  whole but pierced",
+   "75ml single cream,  or to taste",
+   "1 rounded tsp dried fenugreek leaves, crushed to a  powder (optional)",
+   "a small handful of coriander leaves, to serve"
+  ]
+ },
+ {
+  "id": "nh-15",
+  "from": "t-2026.json",
+  "source": "bbcgf-t2",
+  "site": "BBC Good Food",
+  "url": "https://www.bbcgoodfood.com/recipes/meatball-black-bean-chilli",
+  "lines": [
+   "2 tbsp olive oil",
+   "12 beef meatballs",
+   "1 onion finely sliced",
+   "2 mixed peppers sliced",
+   "½ large bunch coriander leaves and stalks chopped",
+   "2 large garlic cloves crushed",
+   "1 tsp hot smoked paprika",
+   "2 tsp ground cumin",
+   "1 heaped tbsp light brown soft sugar",
+   "2 x 400g cans chopped tomatoes",
+   "2 x 400g cans black beans drained and rinsed",
+   "cooked rice to serve"
+  ]
+ },
+ {
+  "id": "nh-16",
+  "from": "t-2026.json",
+  "source": "bbcgf-t3",
+  "site": "BBC Good Food",
+  "url": "https://www.bbcgoodfood.com/recipes/speedy-lentil-coconut-curry",
+  "lines": [
+   "1 onion roughly chopped",
+   "2 garlic cloves roughly chopped",
+   "1 red or green chilli roughly chopped",
+   "1 carrot roughly chopped",
+   "10g piece of ginger peeled and chopped",
+   "1 tsp vegetable oil",
+   "1 ½ tbsp tikka masala curry paste",
+   "400g can cooked green lentils",
+   "220ml  light coconut milk",
+   "200g frozen peas",
+   "10g coriander roughly chopped",
+   "200g cooked brown rice",
+   "4 tbsp light coconut or natural yogurt to serve"
+  ]
+ },
+ {
+  "id": "nh-17",
+  "from": "t-2026.json",
+  "source": "jamie-t1",
+  "site": "Jamie Oliver",
+  "url": "https://www.jamieoliver.com/recipes/beef/one-pan-moussaka/",
+  "lines": [
+   "2 red onions",
+   "2 garlic cloves",
+   "1 large aubergine",
+   "Olive oil",
+   "400g minced meat (I like half beef and half pork, but use what you like, even lamb is good)",
+   "1 teaspoon ground cinnamon",
+   "1 teaspoon dried oregano, plus more for the top",
+   "¼ teaspoon cayenne pepper",
+   "2 tablespoons tomato purée",
+   "400ml beef stock",
+   "750g waxy potatoes, red-skinned if possible",
+   "250g mascarpone",
+   "250g Greek yogurt",
+   "1 large egg, plus 1 egg yolk",
+   "50g Parmesan",
+   "Sea salt and freshly ground black pepper"
+  ]
+ },
+ {
+  "id": "nh-18",
+  "from": "t-2026.json",
+  "source": "olive-t1",
+  "site": "olive magazine",
+  "url": "https://www.olivemagazine.com/recipes/family/tuna-pasta-bake/",
+  "lines": [
+   "200g fusilli",
+   "1 tbsp olive oil",
+   "1 onion finely chopped",
+   "2 cloves garlic crushed",
+   "a good pinch dried chilli flakes",
+   "400g tin chopped tomatoes",
+   "200g tin tuna in olive oil drained",
+   "1tsp rosemary needles chopped to make 1 tsp (optional)",
+   "75g mature cheddar grated"
+  ]
+ }
+]

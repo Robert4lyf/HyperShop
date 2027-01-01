@@ -136,7 +136,7 @@ class NutritionUsualTest {
             listOf(
                 "2 cooked chicken breasts", "1 cup diced chicken breast", "2 chicken breast fillets", "2 chicken mini fillets",
                 "2 chicken thighs", "2 smoked chicken breasts", "2 large chicken breasts", "2 packs chicken breasts",
-                "2 frozen chicken breasts", "2 turkey breasts", "2 potatoes", "8 tortillas",
+                "2 frozen chicken breasts", "2 turkey breasts", "2 new potatoes", "8 tortillas",
             )
         for (text in others) {
             val l = one(text, usual)
@@ -457,7 +457,7 @@ class NutritionUsualTest {
     @Test
     fun whatIsNotKnownStaysNotKnown() {
         // One line answered by what is remembered; the others are exactly as unknown as they were, and it says partial.
-        val recipe = listOf("2 medium eggs", "230g fresh salsa", "olive oil", "1 tsp ground cumin", "2 potatoes")
+        val recipe = listOf("2 medium eggs", "230g fresh salsa", "olive oil", "1 tsp ground cumin", "2 new potatoes")
         val unaided = estimate(recipe)
         val with = estimate(recipe, Usual(listOf(egg, breast)))
         assertEquals(listOf(0, 1, 2, 4), unaided.toReview.map { it.index })

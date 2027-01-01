@@ -1,0 +1,14 @@
+food_id,measure,size,report,weight_line,weight_at,edible_line,edible_at,note
+potato,each,,fv2013,Average weight of whole potato = 161.2g,1,Average edible portion = 0.85,1,"Sample 1: Potatoes, old, raw, flesh only"
+cauliflower,each,,fv2013,Average weight of whole cauliflower = 940.0g,1,Average edible portion of whole cauliflowers = 0.53,1,"Sample 24: Cauliflower, raw"
+pear,each,,fv2013,Average weight of whole pear = 168.6g,1,Average edible portion = 0.85,1,
+parsnip,each,,fv2017,Average weight of a parsnip = 145.4,1,Average edible portion = 0.75,1,weighed raw before it was boiled
+sweet_potato,each,,fv2017,Average weight of a sweet potato = 249.3g,1,Average edible portion = 0.87,1,
+aubergine,each,,fv2017,Average weight of a aubergine = 316.8g,1,Average edible portion = 0.93,1,
+swede_raw,each,,fv2017,Average weight of a swede = 789.4g,1,Average edible portion = 0.86,1,
+butternut_squash,each,,fv2017,Average weight of a butternut squash = 1026.4g,1,Average edible portion = 0.76,1,
+mango,each,,fv2017,Average weight of a mango = 375.2g,1,Average edible portion = 0.63,1,
+kiwi,each,,fv2017,Average weight of kiwi fruit = 83.8g,1,Average edible portion = 0.73,1,
+nectarine,each,,fv2017,Average weight of a nectarine = 131.6g,1,Average edible portion = 0.92,1,
+grapefruit,each,,fv2017,Average weight of a grapefruit = 331.7g,1,Average edible portion = 0.71,1,
+pineapple,each,,fv2017,Average weight of a pineapple = 1198.4g,1,Average edible portion = 0.43,1,

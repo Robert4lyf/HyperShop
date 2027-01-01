@@ -1784,3 +1784,47 @@ log's own screens is touched.
     is called complete.
   - Check: `HealthShareReviewTest` (34). `docs/reports/stage-4c.md`, "The review of 6e62c6d". Still not run on a phone.
 
+## Stage 4E: a wider food table, and one of two (`claude/sharp-keller-uk5hkw`, from 546885f)
+
+Done for one recipe and the kind of recipe it is: a four-portion pulled chicken and black bean chilli of which four of
+seventeen lines were counted, with the chicken, the beans and the passata all asked about. More of what recipes say is
+now a food with a source, a measured seasoning is counted, and a line that gives a choice is chosen, never added up and
+never guessed. Design: `docs/design/nutrition.md`, "Stage 4E". Sources: `nutrition/SOURCES.md`. What was run and what it
+did to the counts: `docs/reports/stage-4e.md`. No schema change, no migration, nothing of the meal log, Health Connect,
+the watch or the list. Not started: UK eggs by size (verified, left for its own step), 4D.
+
+- [x] [4E-1] The table, the calculator, the review, and what they were tested with.
+  - **The table** (`nutrition/`, `tools/nutrition/`): 450 CoFID foods chosen for what recipes say (211 before), 933
+    names; 53 foods of USDA FoodData Central where CoFID has no such food or no energy figure for it (passata, black
+    beans, soured cream, fish sauce, most dried herbs and spices), each by dataset, id and description
+    (`foods_fdc.csv`); 205 FoodData Central portion weights, a spice's by what the spoon was of (`form`); 13 weights
+    measured in UK shops, each a quoted line of a government sampling report (`weights_uk.csv`); and the other 2,407
+    rows of CoFID, to be found by name and chosen by hand, never what a line is read as. Every id of the old table is
+    still the food it was.
+  - **Read by its own source's rules** (`Food.source`): FoodData Central's carbohydrate is by difference with the fibre
+    taken out, no CoFID factor; its energy and fibre are its own; a figure it does not give is missing, not nought.
+  - **One of two** (`LineOptions.kt`, `LineEdit.option`, `Gap.ALTERNATIVE` with its sides): each side with its own
+    amount; unchosen, neither is in the sum; chosen in one tap, it is that side alone. A food or weight said before
+    there was a choice stands. Not a choice: how it was cut, a range, "or to taste", "or another like it", two sides
+    that come to the same thing.
+  - **Tins, spoons, pieces**: a weight with "drained" after it is not drained again; a can with no sourced proportion
+    asks for the label's drained weight; a spoon of a spice is weighed as the source weighed it or not at all; a stock
+    cube is a seasoning; an American bird's weight is for an American recipe only.
+  - **The review** (`Nutrition.kt`, `NutritionText.kt`): "Which one?" with the sides, and nothing else until one is
+    tapped; "Drained weight, g · From the tin's label"; a food that is not CoFID's says "(USDA)", and a line's page
+    whose figures and which row; a UK weight says what was measured and by whom.
+  - Found on the way: the second reading (`verify_reference.py`) had been skipping the first two rows of CoFID's
+    sheet 1.2; FoodData Central prints figures to eight places, which the table's reader took for unreadable
+    (`Exact.parseCell`); two names that keyed the same (caught by a new check in the build).
+  - Check: `NutritionWiderTableTest` (11), `HealthUnchangedByTheTableTest` (3), `NutritionHeldOutTest` (1),
+    `NutritionReferenceTest`, `NutritionCalculatorTest`, `NutritionCoverageTest` (re-pinned) (`:core`);
+    `NutritionChilliJourneyTest` (2: the recipe through the app's own shell, and at 320 dp with text at 200%),
+    `NutritionTextTest` (+1) (`:app`). The reference against its sources, cell for cell:
+    `docs/reports/stage-4e-reference.md`, `stage-4e-reference-search.md`. Screenshots:
+    `docs/screenshots/recipe-nutrition-chilli-*.png`, `recipe-nutrition-choice-*.png`, `recipe-nutrition-drained-*.png`.
+  - Counts, unaided (lines counted / left out and listed / asked): the fifteen recipes of Stage 4A's audit 78 / 41 / 57
+    of 186 before, 100 / 28 / 48 now; eighteen held-out UK batch-cooking recipes, frozen before any of this was
+    written, 87 / 45 / 71 of 203 before, 105 / 39 / 59 now. The chilli's ten visible lines: 4 counted before, 6 now,
+    and the four still asked each take one answer.
+  - Limits: KNOWN_ISSUES 87 to 89. Not run on a phone.
+

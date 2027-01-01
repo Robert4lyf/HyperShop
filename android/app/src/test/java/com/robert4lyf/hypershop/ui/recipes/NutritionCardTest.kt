@@ -136,7 +136,7 @@ class NutritionCardTest {
 
     @Test
     fun aRecipeWithGapsSaysAtLeastAndHowManyToReview() {
-        show(estimate(worked + listOf("2 potatoes", "1 jar tikka masala sauce", "salt and pepper, to taste")))
+        show(estimate(worked + listOf("2 large potatoes", "1 jar tikka masala sauce", "salt and pepper, to taste")))
         // The same counted figure, said as what it is: a part, short of two ingredients. Not "at least": a range
         // counted half way and a typical weight are not floors.
         compose.onNodeWithText("Partial estimate: 476 kcal · 37 g protein", useUnmergedTree = true).assertExists()
@@ -157,7 +157,7 @@ class NutritionCardTest {
 
     @Test
     fun nothingCountedIsNotYetAndNeverNought() {
-        show(estimate(listOf("2 potatoes", "1 jar tikka masala sauce")))
+        show(estimate(listOf("2 large potatoes", "1 jar tikka masala sauce")))
         compose.onNodeWithText(NutritionText.NOT_YET, useUnmergedTree = true).assertExists()
         compose.onAllNodesWithText("0 kcal", substring = true, useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithTag("nutrition-review").assertTextEquals("Review 2 ingredients")
@@ -178,15 +178,16 @@ class NutritionCardTest {
 
     @Test
     fun aFigureNobodyHasIsSaidToBeNotKnownAndNeverShownAsNought() {
-        // Paprika, weighed: the table has its protein (14.1) and no energy ("N"). 1.41 / 4.
-        show(estimate(listOf("10g paprika")))
-        compose.onNodeWithText("Partial estimate: energy not known · 0.4 g protein", useUnmergedTree = true).assertExists()
+        // Five spice, weighed: CoFID has its protein (9.5) and no energy ("N"). 0.95 / 4.
+        show(estimate(listOf("10g chinese five spice")))
+        compose.onNodeWithText("Partial estimate: energy not known · 0.2 g protein", useUnmergedTree = true).assertExists()
         compose.onAllNodesWithText("0 kcal", substring = true, useUnmergedTree = true).assertCountEquals(0)
-        assertEquals("Estimated nutrition per portion: partial estimate, energy not known, 0.4 grams of protein.", spoken())
+        assertEquals("Estimated nutrition per portion: partial estimate, energy not known, 0.2 grams of protein.", spoken())
         compose.onNodeWithTag("nutrition-details").performClick()
-        // Its carbohydrate has no starch figure to turn it into a weight by; its fat does.
-        compose.onNodeWithText("Not known").assertExists()
-        compose.onNodeWithText("About 0.3 g").assertExists()
+        // Its carbohydrate is "N" too; its fat is known: 8.7, so 0.87 / 4.
+        compose.onAllNodesWithText("Not known").assertCountEquals(2)
+        compose.onNodeWithText("0.2 g, partial").assertDoesNotExist()
+        compose.onNodeWithText("About 0.2 g").assertExists()
     }
 
     @Test
@@ -313,7 +314,7 @@ class NutritionCardTest {
 
     @Test
     fun reviewingALineGivesItsWeightItsFoodOrLeavesItOut() {
-        show(estimate(worked + listOf("2 potatoes", "200g chickpeas", "1 jar tikka masala sauce", "salt and pepper, to taste")))
+        show(estimate(worked + listOf("2 large potatoes", "200g chickpeas", "1 jar tikka masala sauce", "salt and pepper, to taste")))
         compose.onNodeWithTag("nutrition-review").assertTextEquals("Review 3 ingredients").performClick()
         compose.onNodeWithText("To review (3)").assertExists()
         compose.onNodeWithText("Counted (4)").assertExists()
@@ -378,10 +379,10 @@ class NutritionCardTest {
 
     @Test
     fun aCorrectionIsShownAsYoursAndCanBeUndone() {
-        val asked = estimate(worked + listOf("2 potatoes"))
+        val asked = estimate(worked + listOf("2 large potatoes"))
         val key: LineKey = asked.lines[4].key
         val weighed = NutritionEdits(lines = listOf(LineEdit(key.hash, key.nth, key.of, grams = "300")))
-        val told = estimate(worked + listOf("2 potatoes"), edits = weighed)
+        val told = estimate(worked + listOf("2 large potatoes"), edits = weighed)
         show(told)
         // 300 g of potato at 82 kcal and 1.9 g protein: 2149.6179 / 4 = 537.4; 154.4 / 4 = 38.6.
         compose.onNodeWithText("About 537 kcal · 39 g protein", useUnmergedTree = true).assertExists()
@@ -400,7 +401,7 @@ class NutritionCardTest {
     @Test
     @Config(sdk = [34], qualifiers = "w320dp-h568dp-xhdpi", fontScale = 2f)
     fun atTheLargestTextOnASmallPhoneNothingIsLost() {
-        show(estimate(worked + listOf("2 potatoes", "1 jar tikka masala sauce")))
+        show(estimate(worked + listOf("2 large potatoes", "1 jar tikka masala sauce")))
         compose.onNodeWithTag("nutrition-figures").assertIsDisplayed()
         compose.onNodeWithText("Partial estimate: 476 kcal · 37 g protein", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("nutrition-review").assertIsDisplayed().assertHeightIsAtLeast(48.dp)

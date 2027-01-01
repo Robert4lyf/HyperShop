@@ -218,6 +218,14 @@ class NutritionRememberTest {
         for (i in recipe.indices) {
             compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("nutrition-line-$i"))
             compose.onNodeWithTag("nutrition-line-$i").performClick()
+            if (i == 2) {
+                // One of two: the page asks which, and nothing can be said of a side nobody chose, least of all remembered.
+                compose.onNodeWithTag("nutrition-options").assertExists()
+                compose.onNodeWithTag("nutrition-grams").assertDoesNotExist()
+                compose.onNodeWithTag("nutrition-remember").assertDoesNotExist()
+                compose.onNodeWithTag("nutrition-cancel").performScrollTo().performClick()
+                continue
+            }
             compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("100")
             compose.onNodeWithTag("nutrition-remember").assertDoesNotExist()
             // Figures off a pack are that pack's, "not eaten" is this recipe's: neither has one either.
@@ -531,7 +539,7 @@ class NutritionRememberTest {
     /** What was kept about the line when its page was opened is what a Save says it was, whatever is kept by the time it is tapped. */
     @Test
     fun aLinesPageSpeaksOfTheLineItOpenedAndClosesWhenThatLineIsGone() {
-        val recipe = listOf("4 medium eggs", "2 potatoes")
+        val recipe = listOf("4 medium eggs", "2 large potatoes")
         val first = estimate(recipe)
         var n by mutableStateOf(first)
         compose.setContent {

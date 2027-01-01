@@ -184,19 +184,30 @@ data class LineEdit(
     /** How much of it was eaten, in grams of the edible part ("248"). */
     val grams: String? = null,
     val label: LabelEdit? = null,
+    /**
+     * Which side of an "A or B" line it is: the side's own words as the page showed them ([LineOption.text]). It
+     * stands only while the line still reads as having exactly that side; the amount and the food are then that
+     * side's own, never the other's and never both.
+     */
+    val option: String? = null,
 ) {
     val key: LineKey get() = LineKey(line, nth, of)
+
+    /** Something was said of what it is or what it weighs, or that it is to be counted: more than choosing a side. */
+    val answers: Boolean get() = include || food != null || grams != null
 
     val gramsValue: Exact? get() = grams?.let(Exact::parseDecimal)
 
     /** Says nothing: the same as no correction. */
-    val isEmpty: Boolean get() = !excluded && !include && food == null && grams == null && label == null
+    val isEmpty: Boolean get() = !excluded && !include && food == null && grams == null && label == null && option == null
 
     fun problem(): String? =
         when {
             !HASH.matches(line) -> "A line that isn't one"
             of !in 1..MAX_LINES || nth !in 0 until of -> "A line that isn't one"
             (food?.length ?: 0) > MAX_ID -> "A food that isn't one"
+            option != null && (option.isBlank() || option.length > MAX_OPTION) -> "A choice that isn't one"
+            option != null && label != null -> "A label, and one of two"
             grams != null && (gramsValue == null || !gramsValue!!.isPositive || gramsValue!! > MAX_GRAMS) -> "A weight out of range"
             excluded && (include || food != null || grams != null || label != null) -> "Left out, and counted"
             label != null && food != null -> "A label, and a food from the table"
@@ -209,6 +220,7 @@ data class LineEdit(
     companion object {
         private val HASH = Regex("[0-9a-f]{${RecipeIdentity.HASH_BYTES * 2}}")
         private const val MAX_ID = 100
+        private const val MAX_OPTION = 300
         private val JSON = Json { ignoreUnknownKeys = true }
 
         fun decode(text: String?): LineEdit? = text?.let { runCatching { JSON.decodeFromString(serializer(), it) }.getOrNull() }

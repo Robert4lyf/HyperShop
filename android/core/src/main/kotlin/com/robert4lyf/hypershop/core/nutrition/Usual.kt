@@ -77,7 +77,10 @@ data class UsualEntry(
     val food: String,
     /** What the table called that food then, to show it by; nothing is matched on it. */
     val foodName: String = "",
-    /** The CoFID row and the state the food had then: a later table with another food under the same id is not it. */
+    /**
+     * The row ([Food.row]: CoFID's code, or "fdc:" and a FoodData Central id) and the state the food had then: a later
+     * table with another food under the same id is not it.
+     */
     val cofid: String? = null,
     val state: String,
     val measure: String? = null,
@@ -99,7 +102,7 @@ data class UsualEntry(
             }
 
     /** Still the food it was made for, in the table as it is now. */
-    fun isOf(f: Food): Boolean = f.id == food && f.cofidCode == cofid && f.state.name == state
+    fun isOf(f: Food): Boolean = f.id == food && f.row == cofid && f.state.name == state
 
     /** Why this can't be kept, or null. A backup with one that can't is refused; the app never writes one. */
     fun problem(): String? =
@@ -182,7 +185,7 @@ data class UsualEntry(
                 marks = scope.said.marks,
                 food = food.id,
                 foodName = food.label.take(MAX_LABEL),
-                cofid = food.cofidCode,
+                cofid = food.row,
                 state = food.state.name,
             ).takeIf { scope.learnable && it.problem() == null }
 
@@ -203,7 +206,7 @@ data class UsualEntry(
                 marks = scope.said.marks,
                 food = food.id,
                 foodName = food.label.take(MAX_LABEL),
-                cofid = food.cofidCode,
+                cofid = food.row,
                 state = food.state.name,
                 measure = scope.measure,
                 size = scope.size,

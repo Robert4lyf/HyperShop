@@ -4,14 +4,15 @@ An honest, low-effort estimate of what is in a portion of a saved recipe, for UK
 you say what you ate and pass that to Health Connect, where BangGym can read it. It is not a calorie diary yet, and
 Stage 4A logs nothing.
 
-This note is the design of Stage 4A, which is built, and the seams it leaves for 4C and 4D, which are not. Stage 4B,
-the meal log, is built and has its own note: `docs/design/meal-log.md`.
+This note is the design of Stage 4A, which is built, what Stage 4E changed in it (a wider table, "A or B" lines; its own
+section below), and the seams it leaves for 4D, which is not. Stage 4B, the meal log, and 4C, Health Connect, are built
+and have their own notes: `docs/design/meal-log.md`, `docs/design/health-connect.md`.
 
 ## Stage 4A: what is built
 
 | Part | Where |
 |---|---|
-| The food table: 211 CoFID 2021 foods, 428 names for them, 102 USDA portion weights, provenance | `nutrition/`, `tools/nutrition/`, `nutrition/SOURCES.md` |
+| The food table (as of 4E): 450 CoFID 2021 foods and 53 of USDA FoodData Central where CoFID has none, 933 names for them, 205 USDA portion weights, 13 UK measured weights, the other 2,407 CoFID rows to search, provenance | `nutrition/`, `tools/nutrition/`, `nutrition/SOURCES.md` |
 | The calculator: pure Kotlin, exact arithmetic, no Android | `android/core/.../core/nutrition/` |
 | What you said about a recipe, kept | `RecipeNote.nutrition` (schema v21), `ListRepository.nutritionSource` / `setNutritionEdits` |
 | What you asked to be remembered for every recipe | `core/nutrition/Usual.kt`, table `NutritionUsual` (schema v22), `ListRepository.rememberUsual` and friends |
@@ -54,7 +55,10 @@ A brand is not a food in the table.
    id). A size on the line is matched to that size and no other; with none, the source's unsized or medium one. An
    American cup is the cup USDA weighed; a metric cup or spoon goes by its millilitres. Egg sizes are US grades and
    are used for American recipes only. Marked "typical weight", shown with its source, and yours to overrule.
-7. Otherwise it is not weighed: "2 chicken breasts", "2 potatoes", "1 cup chopped onion", "3 eggs" in a UK recipe.
+7. Since 4E, for a recipe not read as American: a weight measured in UK shops for one of that food as bought, with
+   the proportion of it the same report found is eaten (a potato: 161.2 g, 0.85). Marked "typical weight" like 6.
+8. Otherwise it is not weighed: "2 chicken breasts", "1 cup chopped onion", "3 eggs" in a UK recipe, "1 tsp ground
+   cumin" (the source weighed the seed).
 
 A range ("2-3 tbsp") is counted half way, and marked; the list buys its top. A weight of whole things *given by the
 recipe* is turned into what is eaten by CoFID's edible proportion for that food, or counted against its "weighed with
@@ -77,7 +81,7 @@ peeled" is 500 g of potato.
   "10g paprika or cayenne" and "10g mustard" are asked, and what is counted carries its caveats. A doubt about a
   seasoning with no weight is not worth a question, and it is left out and listed.
 - *Unresolved*, a gap (`Gap`): unknown food, which food, no amount, needs a weight, needs the weight without its
-  waste, one of two, or a line the reader flagged. ("Juice of 1 lemon" is flagged for the shopping list's sake; read as
+  waste (for a tin: its drained weight), one of two, or a line the reader flagged. ("Juice of 1 lemon" is flagged for the shopping list's sake; read as
   juice, it is not a doubt here.)
 
 ### The sum
@@ -221,19 +225,86 @@ back, says something impossible, sits under a key that is not its own, is there 
 An older file has none, and restores with nothing remembered (a restore replaces what this phone had, as it does
 everything else). An older app reading a newer file ignores them.
 
+### Stage 4E: a wider table, and one of two
+
+Done for one recipe, a four-portion chicken and black bean chilli of which four of seventeen lines were counted, and
+for the kind of recipe it is. What changed, and the rule each change is held to (`NutritionWiderTableTest`,
+`NutritionChilliJourneyTest`; what it did to the counts: `docs/reports/stage-4e.md`).
+
+**More foods, and whose they are.** 450 CoFID rows chosen for what recipes say (211 before). Where CoFID has no such
+food, or has the row and no energy figure for it, the food is USDA FoodData Central's: 53 of them, each named by its
+dataset, id and description (`nutrition/foods_fdc.csv`). A `Food` says which (`source`), and its figures are read by
+its own source's rules, never the other's:
+
+- CoFID: carbohydrate from monosaccharide equivalents to weight (as before), fibre AOAC only.
+- FoodData Central: carbohydrate is "by difference", which has the fibre in it; the food's own total dietary fibre
+  is taken out of it and no CoFID factor is applied. With no fibre figure the carbohydrate is not known. Energy is the
+  source's own kcal. A figure the download does not give is missing, not nought.
+
+The two sources do not work energy out the same way (CoFID gives fibre no energy; FoodData Central's factors take it
+as carbohydrate). The app says so (`nutrition/SOURCES.md`) and reworks neither.
+
+**Ids are for good.** A correction and something remembered name a food by its id. Every id of the old table is still
+the food it was (`testdata/nutrition/stage-4a-foods.tsv`, `everyFoodOfTheOldTableIsStillTheFoodItWas`). Where a name
+now reads as another row (dried oregano: CoFID's has no energy, FoodData Central's has), the old row keeps its id and
+is found by searching; nothing kept about any recipe changes what it means. Something remembered names its row as
+`fdc:` and the id for a FoodData Central food (`Food.row`).
+
+**The rest of CoFID, to search.** The other 2,407 rows (alcoholic drinks aside) are in the table as foods nobody chose
+a name for (`Food.curated` false, id `cofid_` and the code). No line is ever read as one. They are found on a line's
+page by their own name, after the chosen foods, and a food picked there is a correction like any other.
+
+**A spoon of a spice.** Dried herbs and spices have FoodData Central's own spoon weights, so a seasoning the recipe
+measures is counted, not left out. A spoon is a spoon of it as the source weighed it (`PortionForm`): "1 tsp dried
+oregano" is the leaves' 1 g; "1 tsp cumin seeds" is 2.1 g; "1 tsp ground cumin" has no weight, because only the seed
+was weighed, and is left out and listed as before. Nothing is hidden: what is not weighed is still in "Left out".
+
+**One of two** (`LineOptions.kt`, `LineEdit.option`). A line that gives a choice ("3 tbsp chipotle in adobo or 1 tsp
+chipotle paste", "½ chicken stock shot or cube") is read from its own words as its sides, each with its own amount. A
+side with no amount has the other's; a side that leaves out what both are has it from the other, and only where that
+makes a name the table has ("shot or cube" of chicken stock, "vegetable or sunflower oil"). Then:
+
+- Nobody has chosen: the line is a question (`Gap.ALTERNATIVE`, with the sides). Neither side is in the sum. The
+  amounts are never added and the first is never taken for being first.
+- Chosen (one tap on the line's page): the line is that side read by itself, its own amount and its own food, marked
+  as yours. What is kept is the side's own words; if the line no longer has exactly that side, it is asked again.
+- Not a choice, and not asked: how it was cut ("sliced or diced"), a range ("1 or 2"), "or to taste", "or another like
+  it" (the one thing named is what it is), and two sides that come to the same food and weight ("fresh or frozen
+  peas"). Two seasonings with nothing weighed are left out and listed, as they always were.
+- A food or weight said of such a line before there was a choice to make stands as it was said.
+- Nothing is remembered from or applied to such a line: it is a decision about one recipe.
+
+**A tin.** A weight with "drained" straight after it ("240g drained black beans") is what was drained and is not
+drained again. A can's weight is the can's: drained once by CoFID's own proportion for that food, and where there is
+none (a FoodData Central food) the line asks for the drained weight from the label. Another bean's proportion is not
+borrowed.
+
+**A stock cube** is a seasoning: left out and listed unless the recipe weighs it. Nothing measured says what one
+weighs, and CoFID has no energy figure for one.
+
+**Chicken pieces.** No weight measured in the UK was found for a thigh or a breast (`nutrition/SOURCES.md`). The line
+is asked; a weight typed once with "Remember for other recipes" answers every later line that says the same.
+FoodData Central's are American birds' and are used for a recipe read as American only.
+
+**What it does not change.** No table of the database, no migration, nothing of the meal log or Health Connect. A
+logged meal's figures are its snapshot, taken when it was logged: the wider table changes what a recipe reads as
+today and nothing already logged or shared (`HealthUnchangedByTheTableTest`). An agreement to what was left out is to a
+list under a table's version, so every recipe's is asked once more, as after any new table.
+
 ### Limits of 4A
 
 - The estimate is of the ingredients. Cooking losses, fat left in the pan, water boiled off and what is left on a plate
   are not modelled. Raw and cooked foods are different rows, chosen by what the line says.
-- Still asked, by kind (`docs/reports/stage-4a-coverage.md`, 57 of 186 lines on fifteen real recipes, none of the
-  fifteen with nothing asked):
-  - *No typical weight on purpose*: chicken breasts and other cuts, potatoes, eggs in a UK recipe, a cup of something
-    chopped or shredded, brown sugar by the spoon.
-  - *Not in the table*: vegetable stock, curry pastes, fish and oyster sauce, salsa, tortillas by the each, spirits.
-  - *The recipe doesn't say*: "olive oil" with no amount, "milk" (which?), "A or B".
+- Still asked, by kind (as of 4E: 48 of 186 lines on the fifteen recipes of `docs/reports/stage-4a-coverage.md`, where
+  it was 57; 59 of 203 on eighteen held-out UK recipes, where it was 71; `docs/reports/stage-4e.md`):
+  - *No typical weight*: chicken breasts and other cuts, eggs in a UK recipe, a cup of something chopped or shredded,
+    brown sugar by the spoon, tortillas by the each, a tin of a food with no sourced drained proportion.
+  - *Not in the table*: chipotle, Thai curry pastes, salsa, wine and spirits.
+  - *The recipe doesn't say*: "olive oil" with no amount, "milk" (which?), "A or B" until a side is chosen.
 - A typical weight is typical. An onion is 143 g here whatever yours weighed, until you say.
-- Thirty foods have no AOAC fibre in CoFID (dried pulses, dried pasta, spinach, kale): a recipe with one has a partial
-  fibre figure. Carbohydrate by weight is approximate (sugars up to 5% under).
+- 130 of the 450 CoFID foods have no AOAC fibre figure (dried pulses, dried pasta, spinach, kale, many vegetables,
+  fruits and nuts): a recipe with one has a partial fibre figure. Carbohydrate by weight is approximate (sugars up to
+  5% under).
 - What is remembered matches exactly or not at all. "4 eggs, beaten" and "2 eggs" are the same thing; "2 large eggs",
   "2 free-range eggs" and "2 eggs, hard-boiled" are each another, and are asked once each. On the fifteen audit
   recipes no two lines asked about say the same thing, so nothing there is saved by it
@@ -243,7 +314,7 @@ everything else). An older app reading a newer file ignores them.
 - A metric recipe and a British imperial one are one region; an Australian 20 ml tablespoon is not told apart from 15.
 - A food choice cannot be edited, only forgotten and chosen again on a recipe. A label is never remembered, so a food
   outside the table is still typed per recipe: there is no library of your own foods yet.
-- 211 foods. A food outside them is typed from its label, per recipe.
+- A food outside the table is typed from its label, per recipe.
 - Wine and spirits are not in the table (CoFID gives them per 100 ml, and what is left after cooking is unknown).
 - The review has no Undo snackbar; "Undo my changes" on a line puts it back to automatic.
 

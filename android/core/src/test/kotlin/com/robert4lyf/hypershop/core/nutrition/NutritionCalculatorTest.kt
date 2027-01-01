@@ -255,7 +255,7 @@ class NutritionCalculatorTest {
         // CoFID's own specific gravity comes before any of it.
         assertEquals(setOf(Caveat.DENSITY), counted("100ml double cream", UnitLocale.METRIC).caveats)
         // And with no figure for that food, there is no weight.
-        for (line in listOf("1 tbsp coconut oil", "1 tbsp tahini", "1 cup basmati rice", "2 tbsp brown sugar", "1 cup grated cheddar")) {
+        for (line in listOf("1 tbsp coconut oil", "1 cup basmati rice", "2 tbsp brown sugar", "1 cup grated cheddar")) {
             assertEquals(Gap.NEEDS_WEIGHT, gap(line), line)
         }
     }
@@ -360,7 +360,7 @@ class NutritionCalculatorTest {
         assertEquals(x("112"), counted("2 extra large eggs", UnitLocale.US).grams)
         // Nothing says what these weigh, and nothing is made up: a chicken breast least of all.
         val unweighed =
-            listOf("2 chicken breasts", "2 chicken thighs", "2 potatoes", "2 fillets salmon", "1 tin chickpeas, drained", "1 lemon")
+            listOf("2 chicken breasts", "2 chicken thighs", "2 new potatoes", "2 fillets salmon", "1 tin chickpeas, drained", "1 lemon")
         for (line in unweighed) {
             assertEquals(Gap.NEEDS_WEIGHT, gap(line), line)
         }
@@ -461,7 +461,7 @@ class NutritionCalculatorTest {
         // The fruit itself has no typical weight here; the zest is not the fruit; orange juice is not an orange.
         assertEquals(Gap.NEEDS_WEIGHT, gap("1 lemon"))
         assertEquals(emptyList<Food>(), (one("zest of 1 lemon") as Outcome.Unresolved).candidates)
-        assertEquals(Gap.UNKNOWN_FOOD, gap("200ml orange juice"))
+        assertEquals("orange_juice", (one("200ml orange juice") as Outcome.Counted).food!!.id)
     }
 
     @Test
@@ -478,7 +478,7 @@ class NutritionCalculatorTest {
                 "crusty bread, to serve",
                 "1 thumb-sized piece ginger",
                 "sea salt and freshly ground black pepper",
-                "2 tsp paprika",
+                "2 tsp ground coriander",
                 "100g cheddar",
             )
         val n = estimate(recipe)
@@ -532,15 +532,15 @@ class NutritionCalculatorTest {
     fun aSeasoningThatIsWeighedIsCountedAndAFigureItLacksIsUnknownNotSkipped() {
         // Weighed, and the table has its energy: 20 g of ginger at 44.
         assertEquals(x("8.8"), kcal("20g fresh ginger, grated"))
-        // Paprika's energy is "N". Weighed, it is counted: its protein is known, and its energy is a gap.
-        val paprika = estimate(lines("10g paprika", "100g cheddar"))
+        // Five spice's energy is "N" in CoFID. Weighed, it is counted: its protein is known, and its energy is a gap.
+        val paprika = estimate(lines("10g chinese five spice", "100g cheddar"))
         val line = paprika.lines[0].outcome as Outcome.Counted
         assertEquals(Share.Unknown, line.shares.getValue(Nutrient.ENERGY))
-        assertEquals(x("1.41"), (line.shares.getValue(Nutrient.PROTEIN) as Share.Known).amount)
+        assertEquals(x("0.95"), (line.shares.getValue(Nutrient.PROTEIN) as Share.Known).amount)
         assertEquals(Coverage.PARTIAL, paprika.coverage(Nutrient.ENERGY))
         assertEquals(Coverage.COMPLETE, paprika.coverage(Nutrient.PROTEIN))
         // Alone, there is no energy figure at all: none, which is not the same as nought.
-        val alone = estimate(lines("10g paprika"))
+        val alone = estimate(lines("10g chinese five spice"))
         assertEquals(Coverage.NONE, alone.coverage(Nutrient.ENERGY))
         assertEquals(NutrientTotal(Exact.ZERO, unknown = 1, traces = 0, known = 0), alone.batch[Nutrient.ENERGY])
         // A trace is something known: soy sauce's fat.
@@ -548,7 +548,7 @@ class NutritionCalculatorTest {
         assertEquals(NutrientTotal(Exact.ZERO, unknown = 0, traces = 1, known = 0), soy.batch[Nutrient.FAT])
         assertEquals(Coverage.COMPLETE, soy.coverage(Nutrient.FAT))
         // Not weighed, a spice is left out and listed; a pinch of anything too; bicarbonate of soda is all noughts.
-        assertEquals(Skip.SEASONING, skip("2 tsp paprika"))
+        assertEquals(Skip.SEASONING, skip("2 tsp ground cumin"))
         assertEquals(Skip.A_PINCH, skip("1 pinch of sugar"))
         assertFalse(Skip.A_PINCH.settled || Skip.SEASONING.settled || Skip.OPTIONAL.settled || Skip.TO_SERVE.settled)
         assertEquals(Skip.NOTHING_IN_IT, skip("1 tsp bicarbonate of soda"))
@@ -596,7 +596,7 @@ class NutritionCalculatorTest {
         assertEquals(Gap.WHICH_FOOD, gap("200g prawns"))
         assertEquals(x("136"), kcal("200g cooked prawns"))
         assertEquals(Gap.WHICH_FOOD, gap("2 tbsp light olive oil"))
-        assertEquals(Gap.WHICH_FOOD, gap("100g smoked salmon"))
+        assertEquals(Gap.WHICH_FOOD, gap("100g smoked tofu"))
         // A brand is not a food in the table.
         assertEquals(Gap.UNKNOWN_FOOD, gap("400g Heinz baked beans"))
     }
@@ -876,7 +876,7 @@ class NutritionCalculatorTest {
 
     @Test
     fun anAgreementToWhatIsLeftOutIsToThatExactListAndNoOther() {
-        val recipe = lines("100g cheddar", "1 tsp ground cumin", "50g parmesan, grated (optional)", "2 potatoes")
+        val recipe = lines("100g cheddar", "1 tsp ground cumin", "50g parmesan, grated (optional)", "2 chicken breasts")
         val n = estimate(recipe)
         assertEquals(listOf(1, 2), n.omitted.map { it.index })
         // The parmesan is not eaten (you said so): settled, and only the cumin is left out by the app.
@@ -889,7 +889,7 @@ class NutritionCalculatorTest {
         val settled = estimate(recipe, edits = agreed)
         assertTrue(settled.omittedConfirmed)
         assertEquals(emptyList<LineNutrition>(), settled.omitted)
-        // It holds through a correction that changes nothing about what is left out: the potatoes weighed.
+        // It holds through a correction that changes nothing about what is left out: the chicken weighed.
         val weighed = estimate(recipe, edits = agreed.with(edit(n, 3) { it.copy(grams = "300") }))
         assertTrue(weighed.omittedConfirmed)
         assertEquals(Coverage.COMPLETE, weighed.coverage(Nutrient.ENERGY))

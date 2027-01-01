@@ -57,7 +57,7 @@ class NutritionStoreTest {
             "300g basmati rice",
             "2 tbsp olive oil",
             "400g tin chopped tomatoes",
-            "2 potatoes",
+            "2 large potatoes",
             "salt",
             "1 tsp cumin",
         )
@@ -169,7 +169,7 @@ class NutritionStoreTest {
             assertEquals(PortionsFrom.RECIPE, n.portionsFrom)
             assertFalse(n.omittedConfirmed)
             // An edit of the potatoes themselves: three now. What was weighed was two.
-            r.save("Curry", *lessRice.map { if ("potatoes" in it) "3 potatoes" else it }.toTypedArray())
+            r.save("Curry", *lessRice.map { if ("potatoes" in it) "3 large potatoes" else it }.toTypedArray())
             n = estimate(key)
             assertNull(n.lines[4].edit)
             assertEquals(1, n.staleEdits)
