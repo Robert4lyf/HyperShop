@@ -1718,3 +1718,14 @@ touched; no permission, dependency or network call is added.
     the time that will be logged (02:30 for a skipped 01:30), and a time not changed keeps its moment.
   - Check: `MealLogReviewTest` (12, `:data`; 9 failed before the fix); `MealLogScreenTest` (+7), `MealLogJourneyTest`
     (+3) (`:app`). What was found and how each was reproduced: `docs/reports/stage-4b.md`.
+
+## Stage 4C: meals to Health Connect (`claude/sleepy-carson-v2tej9`, from 097d9ac)
+
+What was logged as eaten, written to Health Connect for BangGym to read. HyperShop is the writer only. Off until turned
+on. Design and invariants: `docs/design/health-connect.md`. The reader's contract: `docs/health-connect-contract.md`.
+Why the dependency, the permission and the alias: `docs/decisions/004-health-connect.md`. Not started: 4D, and the
+BangGym reader (another task, against the contract). Nothing of the watch, the protocol, Claude, the list or the meal
+log's own screens is touched.
+
+- [x] [4C-1] The design, the reader's contract and the decision record, before any code.
+
