@@ -1656,3 +1656,22 @@ watch, the protocol, Health Connect or BangGym is touched.
     `nutrition-usual-line-light.png`, `recipe-nutrition-usual-light.png`, `settings-usual-row-light.png`,
     `usual-foods-*.png`.
   - Not run on a phone, and limits: KNOWN_ISSUES 76. Maven Central refusing this container: KNOWN_ISSUES 77.
+- [x] [4A-8] The review of `fb330f6`: four gaps, each reproduced by a failing test first. No new feature.
+  - **A save is of what its page showed, in one transaction.** The view model read, checked, read again and wrote;
+    another screen's correction in between was lost, and a remembered value could be written over unseen. Now
+    `ListRepository.changeNutrition` reads, decides and writes together, against what the page showed (`LineSaid`: the
+    recipe, what was kept about the line, and for each thing ticked what was remembered for the same thing, or that
+    nothing was). Anything else, and nothing is written, the correction included: "That has changed since. Look again."
+    Ticking over something remembered says "In place of 1 medium egg = 61 g" first.
+  - **A page is of what it was opened on.** The page for one remembered thing found its entry by key each time it was
+    drawn; changed underneath, Save and Forget named the new one. It now holds the entry it opened on, "Forget all"
+    the list it was asked about, and a line's page the line and what was kept about it (and closes if the line goes).
+  - **What is offered is one food's.** "Use your usual" is not shown with another food chosen on the page, and a
+    weight it put in goes when the food does.
+  - **So many parts are not so many whole ones.** "2 chicken breasts (halves)", "4 pieces": no scope at all. Another
+    amount on the line ("3 if small") is a doubt. Real fractions ("½", "half a", "half a dozen"), things cut afterwards
+    ("halved", "cut into 8 strips") and a part in the name ("chicken breast halves") are as they were.
+  - The fifteen recipes are unchanged, and so is "0 repeat questions avoided among them"; one line ("¾ cup … (from 1
+    small yellow onion)") is now in doubt, and moved between two groups of what is still asked.
+  - Check: `NutritionUsualTest` (18), `NutritionUsualStoreTest` (9), `NutritionRememberTest` (18),
+    `NutritionUsualJourneyTest` (2). What was found and how each was reproduced: `docs/reports/stage-4a-remembered.md`.

@@ -1,7 +1,9 @@
 # Stage 4A follow-up: remembered ingredient corrections
 
 1 January 2027. Branch `claude/relaxed-allen-xbo2ev`, from `main` at `5cfed0f` (the merge of Stage 4A, #117).
-Design: `docs/design/nutrition.md`, "Remembered for other recipes". One commit, `[4A-7]`.
+Design: `docs/design/nutrition.md`, "Remembered for other recipes". Two commits: `[4A-7]` (`fb330f6`), and `[4A-8]`,
+the fixes to what an independent review of `fb330f6` found ("The review of fb330f6", below). Where they differ, what
+is said here is of the second.
 
 ## What was built
 
@@ -72,9 +74,10 @@ All weights are made up for the tests.
   and milk with a note about making it dairy-free.
 - **Seven lines written for the test** that say those things in other amounts ("2 eggs", "3 chicken breasts, diced",
   "300ml milk"): 7 asked unaided, 7 answered. **Thirteen that only look the same**: none changed; one offered.
-- **Still asked (49)**: 16 names the table doesn't know; 10 "A or B"; 7 with no amount; 7 that need the weight of one
-  and could be remembered once said; 4 "which one?" that could be remembered once chosen; 5 ranges, doubts and a
-  weight in its shell.
+- **Still asked (49)**: 16 names the table doesn't know; 10 "A or B"; 7 with no amount; 6 that need the weight of one
+  and could be remembered once said; 4 "which one?" that could be remembered once chosen; 6 ranges, doubts and a
+  weight in its shell. (After the review below, "¾ cup finely chopped yellow onion, (from 1 small yellow onion)" has
+  another amount on it and is in doubt: it moved from the first of those groups to the last. No count changed.)
 
 So this does not make the audit look better, and should not: the saving is the question not asked the next time a
 recipe says "2 eggs", not a higher count today. How often that happens depends on how recipes word things, and is
@@ -90,28 +93,51 @@ not measured here. Nothing in this says an estimate is accurate.
 | Read | a row that does not read back, or is under a key that is not its own, is ignored and never stops a recipe opening; two for one thing: neither |
 | Backup | written under `nutritionUsual`. Older app, newer file: the key is ignored, everything else restores. Newer app, older file: restores with nothing remembered, replacing what the phone had, as a restore does for everything. The backup format version is unchanged (additive key, as the freezer and nutrition corrections were) |
 | Refused whole, before any write | a duplicate, a row that is not JSON or not an entry, one under another key, a path for a key, a negative or absurd weight, a packet for a measure, SQL in a name, an unknown version, megabytes of padding, 501 rows (`NutritionUsualStoreTest.aBackupCarriesIt…`) |
-| Concurrency | every write in one Room transaction; a correction and what is ticked with it together or not at all; change and forget compare the row to the entry the screen showed; twelve saves and forgets at once leave each kept once |
+| Concurrency | a change to what is kept about a recipe is read, decided and written in one Room transaction, against what its page showed; a correction and what is ticked with it together or not at all; a tick, a change, a forget and a reset each compare what is kept to what the screen saw; twelve corrections at once to twelve lines are all kept |
+
+## The review of fb330f6
+
+Four gaps, each reproduced by a failing test on `fb330f6` before it was fixed. No feature was added.
+
+| Found | Reproduced on `fb330f6` | Now |
+|---|---|---|
+| **1. A save was read, checked and written in three steps.** The view model read the recipe, checked what was ticked, read again, and the store wrote all that is said about the recipe in place of what was kept, with no look at what was remembered. Between them another screen's correction could be lost, and a remembered value written over unseen | A store test doing what the view model did, with another screen's write in between: the other correction gone (2 expected, 1 kept), and a remembered 61 g written over by 58 | One transaction, `ListRepository.changeNutrition`: read, decide, write. The page says what it showed (`LineSaid`: the recipe, what was kept about the line, and for each thing ticked what was remembered for the same thing or that nothing was). Anything else found, and nothing is written, the correction included: "That has changed since. Look again." Ticking over something remembered says so first ("In place of 1 medium egg = 61 g") |
+| **2. The page for one remembered thing followed the list.** It found its entry by key each time it was drawn, and kept what was typed. With the entry changed underneath, Save and Forget named the new one, so the store's own check passed | Two UI tests: Save after a change underneath named 61 g, not the 58 g the page opened on; the same from a recipe's line | The page holds the entry it was opened on; "Forget all" holds the list it was asked about; a line's page holds the line (by what it is known by, not its place) and what was kept about it, and closes if the line goes. The store refuses what is behind |
+| **3. What was offered outlived the food it was for.** "Use your usual: 150 g each, 300 g" stayed with another food chosen on the page, and 300 g it had put in stayed too | A UI test: the offer still there after choosing turkey | Offered only for the food the page stands at. Choosing another takes back a weight the offer put in, and unticks Remember |
+| **4. So many parts read as so many whole ones.** "2 chicken breasts (halves)" had the scope of two chicken breasts | A core test: scope expected none, was "chicken breast, each, 2" | A count of parts has no scope at all: not learnt from, applied or offered (`LineReader.countsParts`). Another amount on the line ("2 onions (3 if small)") is a doubt: offered only. Real fractions are kept: "½ chicken breast", "1 1/2", "half a", "half a dozen eggs", "two eggs". Whole things cut afterwards are still whole ("halved", "cut in half", "cut into 8 strips"). A part in the name ("chicken breast halves") is its own thing |
+
+New and changed tests: `NutritionUsualTest.soManyPartsAreNotSoManyWholeOnes…`; `NutritionUsualStoreTest.aChangeIsDecidedFromWhatIsKeptWhenItIsWritten…`
+and `.whatIsTickedIsKeptOnlyAgainstWhatTheScreenSawRemembered…` (expected nothing and found something; expected one
+value and found another; expected one and found it forgotten; two ticked and one behind; a reset from a list that is
+behind); `NutritionRememberTest` +7 (the stale page from the list and from a line, the offer and the other food, what
+a Save carries, what a tick replaces, a line's page that closes, the reset's list); `NutritionUsualJourneyTest`'s
+second test, through the view model: seven stale saves, each refused whole and each saying the same short thing, and
+two corrections at once both kept.
+
+The audit is as it was: unaided 78/41/10/57, with the eight simulated answers 49 asked, **0 repeat questions avoided
+among the fifteen**. One line moved between two groups of what is still asked (above).
 
 ## What was run
 
-`HYPERSHOP_SKIP_WATCH=1 tools/verify.sh`, whole, twice on the finished code (the second after the last change): **all
-checks passed** both times.
+`HYPERSHOP_SKIP_WATCH=1 tools/verify.sh`, whole, on the code of `[4A-8]` as committed: **all checks passed**. (`[4A-7]`
+had passed it twice, with 1,543 tests.)
 
 | Step | Result |
 |---|---|
 | ktlint, from scratch | clean |
-| `:core:test` | 457 tests, 0 failed |
+| `:core:test` | 458 tests, 0 failed |
 | `:extract:test` | 69, 0 failed |
 | `:claude:test` | 50, 0 failed, 3 skipped (they need a key; none is here, and no paid call was made) |
-| `:data:testDebugUnitTest` | 219, 0 failed |
-| `:app:testDebugUnitTest` | 748, 0 failed |
+| `:data:testDebugUnitTest` | 221, 0 failed |
+| `:app:testDebugUnitTest` | 755, 0 failed |
 | `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:assembleRelease` | built |
 | Release guards, catalogue, nutrition reference, merged manifest (debug and release), secrets scan, main-thread collectors, golden checksum, protocol parity, sync model | passed |
 | Watch compile | skipped (`HYPERSHOP_SKIP_WATCH=1`) |
 
-1,543 tests in all; 39 of them new (`NutritionUsualTest` 17, `NutritionCoverageTest` +1, `NutritionUsualStoreTest` 7,
-`NutritionRememberTest` 11, `NutritionUsualJourneyTest` 2, and the migration lists of `MigrationTest`). **No flaky
-test** was seen in either run; `DiscoveryTest` (KNOWN_ISSUES 75) passed both times.
+1,553 tests in all; 49 of them new since Stage 4A (`NutritionUsualTest` 18, `NutritionCoverageTest` +1,
+`NutritionUsualStoreTest` 9, `NutritionRememberTest` 18, `NutritionUsualJourneyTest` 2, and the migration lists of
+`MigrationTest`), ten of those for the review. **No flaky test** was seen in any of the three whole runs;
+`DiscoveryTest` (KNOWN_ISSUES 75) passed each time.
 
 Two things about the runs themselves:
 

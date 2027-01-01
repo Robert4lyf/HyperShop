@@ -210,6 +210,11 @@ data class RecipeNutrition(
      * left out. An agreement kept is only one while it says this.
      */
     val omittedToken: String? = null,
+    /**
+     * What was remembered for every recipe when this was worked out: what a screen that shows this has seen of it, and so
+     * what it may expect to find when it asks for one of them to be replaced.
+     */
+    val remembered: Usual = Usual.NONE,
 ) {
     val counted: List<LineNutrition> get() = lines.filter { it.outcome is Outcome.Counted }
     val toReview: List<LineNutrition> get() = lines.filter { it.outcome is Outcome.Unresolved }
@@ -317,6 +322,7 @@ class NutritionCalculator(
             staleEdits = edits.lines.size - out.count { it.edit != null },
             omittedConfirmed = omittedOk,
             omittedToken = token,
+            remembered = usual,
         )
     }
 
@@ -399,6 +405,8 @@ class NutritionCalculator(
             }
         if (measure !in UsualEntry.MEASURES || !count.isPositive) return null
         if (reader.withWaste(p)) return null
+        // So many halves or pieces are not so many whole ones, and the line's count is of the parts.
+        if (measure !in UsualEntry.VOLUMES && reader.countsParts(p)) return null
         val said = reader.said(p, locale) ?: return null
         return WeightScope(
             said = said,
@@ -406,7 +414,7 @@ class NutritionCalculator(
             size = size.orEmpty(),
             prep = if (measure in UsualEntry.VOLUMES) reader.prep(p) else emptyList(),
             count = count,
-            doubt = p.check || reader.saysAWeight(p),
+            doubt = p.check || reader.saysAWeight(p) || reader.saysAnotherAmount(p),
             uncertain = range || p.estimated,
         )
     }

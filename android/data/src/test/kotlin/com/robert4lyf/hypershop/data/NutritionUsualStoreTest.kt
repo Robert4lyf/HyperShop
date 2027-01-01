@@ -15,6 +15,7 @@ import com.robert4lyf.hypershop.core.nutrition.NutritionReferenceLoader
 import com.robert4lyf.hypershop.core.nutrition.Outcome
 import com.robert4lyf.hypershop.core.nutrition.RecipeNutrition
 import com.robert4lyf.hypershop.core.nutrition.Usual
+import com.robert4lyf.hypershop.core.nutrition.UsualChange
 import com.robert4lyf.hypershop.core.nutrition.UsualEntry
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -65,6 +66,20 @@ class NutritionUsualStoreTest {
         i: Int,
     ) = (n.lines[i].outcome as? Outcome.Counted)?.grams
 
+    /** As a screen keeps it: all that is said about the recipe, and what was ticked, against what it saw remembered ([seen]). */
+    private suspend fun keep(
+        key: String,
+        edits: NutritionEdits,
+        remember: List<UsualEntry>,
+        seen: Usual? = null,
+    ): NutritionKept {
+        val saw = seen ?: r.repo.usual()
+        return r.repo.changeNutrition(key) { NutritionWrite(edits, remember.map { UsualChange(it, saw.under(it.key)) }) }
+    }
+
+    /** Remembered in place of whatever is remembered for the same thing now. */
+    private suspend fun remember(e: UsualEntry): Boolean = r.repo.rememberUsual(e, r.repo.usual().under(e.key))
+
     /** The three things a person might remember from [cake]: what a medium egg and a chicken breast weigh, and which milk. */
     private suspend fun entries(key: String): List<UsualEntry> {
         val n = estimate(key)
@@ -91,7 +106,7 @@ class NutritionUsualStoreTest {
             val (egg, breast, milk) = entries(first)
             // The eggs weighed for this recipe (232 g), and one of them remembered: both, in one go.
             val local = estimate(first).lines[0].key.let { LineEdit(it.hash, it.nth, it.of, grams = "232") }
-            assertTrue(r.repo.setNutritionEdits(first, NutritionEdits(lines = listOf(local)), listOf(egg)))
+            assertEquals(NutritionKept.KEPT, keep(first, NutritionEdits(lines = listOf(local)), listOf(egg)))
             assertEquals(Usual(listOf(egg)), r.repo.usual())
             assertEquals(Usual(listOf(egg)), r.repo.observeUsual().first())
             // The other recipe, saved before any of this and never opened since, is worked out with it.
@@ -101,8 +116,8 @@ class NutritionUsualStoreTest {
             assertTrue(told.toReview.isEmpty())
             // This recipe keeps its own figure, said to be a correction of this recipe.
             assertEquals(setOf(Caveat.CORRECTED), (estimate(first).lines[0].outcome as Outcome.Counted).caveats)
-            assertTrue(r.repo.rememberUsual(breast))
-            assertTrue(r.repo.rememberUsual(milk))
+            assertTrue(remember(breast))
+            assertTrue(remember(milk))
             assertEquals(emptyList<Int>(), estimate(first).toReview.map { it.index })
             assertEquals(3, r.repo.usual().entries.size)
             // Not a line of a recipe, not a row of the list, not a rev, not the week's plan.
@@ -110,7 +125,7 @@ class NutritionUsualStoreTest {
             assertEquals(rev, r.db.dao().meta()!!.listRev)
             assertEquals(itemRevs, r.repo.snapshot().items.values.map { it.id to it.rev })
             // Said again for the same thing: in its place, not beside it.
-            assertTrue(r.repo.rememberUsual(egg.copy(grams = "60")))
+            assertTrue(remember(egg.copy(grams = "60")))
             assertEquals(3, r.repo.usual().entries.size)
             assertEquals(Exact.of(120), grams(estimate(second), 0))
         }
@@ -129,18 +144,18 @@ class NutritionUsualStoreTest {
                     listOf(egg, egg.copy(grams = "61")),
                     listOf(egg.copy(name = "Egg")),
                 )
-            for (remember in bad) assertFalse("$remember", r.repo.setNutritionEdits(key, edits, remember))
+            for (remember in bad) assertEquals("$remember", NutritionKept.REFUSED, keep(key, edits, remember))
             assertNull(r.repo.recipeNote(key)?.nutrition)
             assertTrue(r.repo.usual().isEmpty)
             // A correction that can't be one takes what was ticked with it down too.
-            assertFalse(r.repo.setNutritionEdits(key, NutritionEdits(lines = listOf(local.copy(grams = "-1"))), listOf(egg)))
-            assertFalse(r.repo.setNutritionEdits("https://example.com/not-saved", edits, listOf(egg)))
+            assertEquals(NutritionKept.REFUSED, keep(key, NutritionEdits(lines = listOf(local.copy(grams = "-1"))), listOf(egg)))
+            assertEquals(NutritionKept.REFUSED, keep("https://example.com/not-saved", edits, listOf(egg)))
             assertTrue(r.repo.usual().isEmpty)
             for (e in listOf(
                 egg.copy(grams = "5001"),
                 egg.copy(region = "uk"),
                 egg.copy(state = "WITH_WASTE"),
-            )) assertFalse(r.repo.rememberUsual(e))
+            )) assertFalse(r.repo.rememberUsual(e, null))
             assertEquals(0, r.db.dao().countNutritionUsual())
         }
 
@@ -151,7 +166,7 @@ class NutritionUsualStoreTest {
             val second = r.save("Omelette", *omelette)
             val (egg, breast, milk) = entries(first)
             val local = estimate(first).lines[2].key.let { LineEdit(it.hash, it.nth, it.of, grams = "410") }
-            assertTrue(r.repo.setNutritionEdits(first, NutritionEdits(lines = listOf(local)), listOf(egg, breast, milk)))
+            assertEquals(NutritionKept.KEPT, keep(first, NutritionEdits(lines = listOf(local)), listOf(egg, breast, milk)))
             val kept = r.repo.recipeNote(first)!!.nutrition
             // 58 g became 61 on another screen: a change or a forget from the stale one is refused, and nothing moves.
             assertTrue(r.repo.changeUsualWeight(egg, "61"))
@@ -172,18 +187,18 @@ class NutritionUsualStoreTest {
             r.repo.restoreUsual(listOf(now))
             assertEquals(Exact.of(122), grams(estimate(second), 0))
             assertTrue(r.repo.forgetUsual(now))
-            assertTrue(r.repo.rememberUsual(egg.copy(grams = "55")))
+            assertTrue(remember(egg.copy(grams = "55")))
             r.repo.restoreUsual(listOf(now))
             assertEquals(Exact.of(110), grams(estimate(second), 0))
             // Reset: everything goes by the table again, and what was said about the cake itself is exactly as it was.
-            val were = r.repo.forgetAllUsual()
+            val were = r.repo.forgetAllUsual(r.repo.usual().entries)!!
             assertEquals(3, were.size)
             assertTrue(r.repo.usual().isEmpty)
             assertEquals(kept, r.repo.recipeNote(first)!!.nutrition)
             val after = estimate(first)
             assertEquals(Exact.of(410), grams(after, 2))
             assertEquals(listOf(0, 3), after.toReview.map { it.index })
-            assertEquals(emptyList<UsualEntry>(), r.repo.forgetAllUsual())
+            assertEquals(emptyList<UsualEntry>(), r.repo.forgetAllUsual(emptyList()))
             r.repo.restoreUsual(were)
             assertEquals(3, r.repo.usual().entries.size)
         }
@@ -197,9 +212,9 @@ class NutritionUsualStoreTest {
             List(12) { i ->
                 async {
                     when (i % 4) {
-                        0 -> r.repo.rememberUsual(egg)
-                        1 -> r.repo.rememberUsual(breast)
-                        2 -> r.repo.rememberUsual(milk)
+                        0 -> remember(egg)
+                        1 -> remember(breast)
+                        2 -> remember(milk)
                         else -> r.repo.forgetUsual(milk)
                     }
                 }
@@ -208,12 +223,12 @@ class NutritionUsualStoreTest {
             assertTrue(kept.containsAll(listOf(egg, breast)))
             assertEquals(kept.size, kept.map { it.key }.toSet().size)
             assertTrue(kept.size in 2..3)
-            r.repo.forgetAllUsual()
+            r.repo.forgetAllUsual(r.repo.usual().entries)
             // As many as are kept, and not one more; changing one that is there is still allowed.
-            for (i in 0 until UsualEntry.MAX_ENTRIES) assertTrue(r.repo.rememberUsual(egg.copy(name = "egg n$i")))
-            assertFalse(r.repo.rememberUsual(egg))
-            assertFalse(r.repo.setNutritionEdits(key, NutritionEdits.NONE, listOf(egg)))
-            assertTrue(r.repo.rememberUsual(egg.copy(name = "egg n7", grams = "59")))
+            for (i in 0 until UsualEntry.MAX_ENTRIES) assertTrue(remember(egg.copy(name = "egg n$i")))
+            assertFalse(remember(egg))
+            assertEquals(NutritionKept.REFUSED, keep(key, NutritionEdits.NONE, listOf(egg)))
+            assertTrue(remember(egg.copy(name = "egg n7", grams = "59")))
             assertEquals(UsualEntry.MAX_ENTRIES, r.db.dao().countNutritionUsual())
             r.repo.restoreUsual(listOf(egg))
             assertEquals(UsualEntry.MAX_ENTRIES, r.db.dao().countNutritionUsual())
@@ -230,14 +245,14 @@ class NutritionUsualStoreTest {
             dao.putNutritionUsual(NutritionUsualEntity("0123456789abcdef0123456789abcdef", egg.encode(), 1))
             assertTrue(r.repo.usual().isEmpty)
             assertEquals(Gap.NEEDS_WEIGHT, (estimate(key).lines[0].outcome as Outcome.Unresolved).why)
-            assertTrue(r.repo.rememberUsual(egg))
+            assertTrue(remember(egg))
             assertEquals(Exact.of(116), grams(estimate(key), 0))
             // A backup leaves them behind, so that it is one a restore takes.
             val b = r.repo.exportBackup()
             assertEquals(listOf(egg.key), b.nutritionUsual.map { it.key })
             assertEquals(emptyList<String>(), BackupValidator.validate(b))
             // Reset clears them with the rest.
-            r.repo.forgetAllUsual()
+            r.repo.forgetAllUsual(r.repo.usual().entries)
             assertEquals(0, dao.countNutritionUsual())
         }
 
@@ -290,7 +305,7 @@ class NutritionUsualStoreTest {
             val first = r.save("Cake", *cake)
             val second = r.save("Omelette", *omelette)
             val all = entries(first)
-            for (e in all) assertTrue(r.repo.rememberUsual(e))
+            for (e in all) assertTrue(remember(e))
             val told = estimate(second)
             val b = r.repo.exportBackup()
             assertEquals(all.map { it.key }.sorted(), b.nutritionUsual.map { it.key })
@@ -349,5 +364,107 @@ class NutritionUsualStoreTest {
             assertEquals(before, r.dump())
             assertEquals(3, r.repo.usual().entries.size)
             assertEquals(told, estimate(second))
+        }
+
+    /**
+     * Review of fb330f6: a change is decided from what is kept at the moment it is written. Another screen's correction
+     * made between this one's look and its save is neither lost nor written over, and a save that finds its line already
+     * spoken for keeps nothing.
+     */
+    @Test
+    fun aChangeIsDecidedFromWhatIsKeptWhenItIsWrittenSoNeitherOfTwoIsLost() =
+        runBlocking {
+            val key = r.save("Cake", *cake)
+            val looked = r.repo.nutritionSource(key)!!
+            val n = estimate(key)
+
+            fun said(
+                i: Int,
+                grams: String,
+            ) = n.lines[i].key.let { LineEdit(it.hash, it.nth, it.of, grams = grams) }
+            // Another screen corrects the chicken after this one looked; this one then corrects the eggs.
+            assertEquals(NutritionKept.KEPT, r.repo.changeNutrition(key) { NutritionWrite(it.edits.with(said(2, "410"))) })
+            var seen: NutritionEdits? = null
+            assertEquals(
+                NutritionKept.KEPT,
+                r.repo.changeNutrition(key) {
+                    seen = it.edits
+                    NutritionWrite(it.edits.with(said(0, "232")))
+                },
+            )
+            // It was given what is kept now, not what it looked at, and both corrections are there.
+            assertTrue(looked.edits.isEmpty)
+            assertEquals(listOf("410"), seen!!.lines.map { it.grams })
+            assertEquals(setOf("232", "410"), r.repo.nutritionSource(key)!!.edits.lines.map { it.grams }.toSet())
+            // A save that finds something else said about its line since it looked answers "not what I saw": nothing moves.
+            val before = r.repo.recipeNote(key)!!.nutrition
+            val stale =
+                r.repo.changeNutrition(key) { now ->
+                    if (now.edits.lines.firstOrNull { it.key == said(0, "").key } != null) {
+                        null
+                    } else {
+                        NutritionWrite(
+                            now.edits.with(said(0, "250")),
+                        )
+                    }
+                }
+            assertEquals(NutritionKept.STALE, stale)
+            assertEquals(before, r.repo.recipeNote(key)!!.nutrition)
+            // Many at once, each on its own line of a long recipe: every one is kept.
+            val long = r.save("Stew", *Array(12) { "${100 + it}g carrots" })
+            val stew = estimate(long)
+            List(12) { i ->
+                async {
+                    val e = stew.lines[i].key.let { LineEdit(it.hash, it.nth, it.of, grams = "${i + 1}") }
+                    r.repo.changeNutrition(long) { NutritionWrite(it.edits.with(e)) }
+                }
+            }.awaitAll()
+            assertEquals((1..12).map { "$it" }.toSet(), r.repo.nutritionSource(long)!!.edits.lines.map { it.grams }.toSet())
+        }
+
+    /**
+     * Review of fb330f6: what is ticked is kept only against what the screen saw remembered for the same thing, "nothing"
+     * included. Anything else, and neither it nor the correction it came with is written: what another screen
+     * remembered meanwhile is never written over unseen.
+     */
+    @Test
+    fun whatIsTickedIsKeptOnlyAgainstWhatTheScreenSawRememberedAndElseNeitherIsKept() =
+        runBlocking {
+            val key = r.save("Cake", *cake)
+            val (egg, breast, _) = entries(key)
+            val local = estimate(key).lines[0].key.let { LineEdit(it.hash, it.nth, it.of, grams = "232") }
+            val edits = NutritionEdits(lines = listOf(local))
+            val sawNothing = r.repo.usual()
+            // The screen saw nothing remembered for an egg; another remembers 61 g before it saves.
+            assertTrue(r.repo.rememberUsual(egg.copy(grams = "61"), null))
+            assertEquals(NutritionKept.STALE, keep(key, edits, listOf(egg), seen = sawNothing))
+            assertNull(r.repo.recipeNote(key)?.nutrition)
+            assertEquals(listOf("61"), r.repo.usual().entries.map { it.grams })
+            // It saw 58, and 61 is kept: the same.
+            assertEquals(NutritionKept.STALE, keep(key, edits, listOf(egg.copy(grams = "60")), seen = Usual(listOf(egg))))
+            assertFalse(r.repo.rememberUsual(egg.copy(grams = "60"), egg))
+            assertFalse(r.repo.rememberUsual(egg.copy(grams = "60"), null))
+            // Two ticked, one of them behind: neither is kept, nor the correction.
+            assertEquals(NutritionKept.STALE, keep(key, edits, listOf(breast, egg), seen = sawNothing))
+            assertNull(r.repo.recipeNote(key)?.nutrition)
+            assertEquals(listOf("61"), r.repo.usual().entries.map { it.grams })
+            // It saw 61, and 61 is kept: 58 in its place, with the correction.
+            val saw61 = r.repo.usual()
+            assertEquals(NutritionKept.KEPT, keep(key, edits, listOf(egg, breast), seen = saw61))
+            assertEquals(Usual(listOf(egg, breast).sortedBy { it.key }), r.repo.usual())
+            assertEquals(edits, r.repo.nutritionSource(key)!!.edits)
+            // It saw 58, and that was forgotten meanwhile: not put back by a save that expected to replace it.
+            val saw58 = r.repo.usual()
+            assertTrue(r.repo.forgetUsual(egg))
+            assertEquals(NutritionKept.STALE, keep(key, NutritionEdits.NONE, listOf(egg.copy(grams = "59")), seen = saw58))
+            assertEquals(listOf(breast), r.repo.usual().entries)
+            assertEquals(edits, r.repo.nutritionSource(key)!!.edits)
+            // "Forget all" from a list that is behind forgets nothing; from the list as it is, everything.
+            assertNull(r.repo.forgetAllUsual(saw58.entries))
+            assertNull(r.repo.forgetAllUsual(emptyList()))
+            assertNull(r.repo.forgetAllUsual(listOf(breast.copy(grams = "151"))))
+            assertEquals(listOf(breast), r.repo.usual().entries)
+            assertEquals(listOf(breast), r.repo.forgetAllUsual(listOf(breast)))
+            assertTrue(r.repo.usual().isEmpty)
         }
 }

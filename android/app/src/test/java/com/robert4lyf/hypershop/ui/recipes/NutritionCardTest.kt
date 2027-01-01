@@ -79,8 +79,9 @@ class NutritionCardTest {
     private val got = mutableListOf<String>()
     private val actions =
         NutritionActions(
-            onLine = { e, remember ->
-                got += "line ${e.copy(line = "", nth = 0, of = 1)}" + remember.joinToString("") { " + ${NutritionText.usualTitle(it)}" }
+            onLine = { said ->
+                got += "line ${said.edit.copy(line = "", nth = 0, of = 1)}" +
+                    said.remember.joinToString("") { " + ${NutritionText.usualTitle(it.entry)}" }
             },
             food = { NutritionReferenceLoader.default.food(it) },
             onClear = { got += "clear ${it.nth}" },

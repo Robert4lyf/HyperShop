@@ -3,6 +3,9 @@ package com.robert4lyf.hypershop.ui.recipes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -36,6 +39,7 @@ import com.robert4lyf.hypershop.core.nutrition.NutritionReferenceLoader
 import com.robert4lyf.hypershop.core.nutrition.Outcome
 import com.robert4lyf.hypershop.core.nutrition.RecipeNutrition
 import com.robert4lyf.hypershop.core.nutrition.Usual
+import com.robert4lyf.hypershop.core.nutrition.UsualChange
 import com.robert4lyf.hypershop.core.nutrition.UsualEntry
 import com.robert4lyf.hypershop.core.parse.RuleParser
 import com.robert4lyf.hypershop.testutil.Shots
@@ -81,10 +85,13 @@ class NutritionRememberTest {
     private val milk = UsualEntry.food(estimate(listOf("125ml milk")).lines.single().memory.food!!, ref.food("whole_milk")!!)!!
 
     private val got = mutableListOf<String>()
+    private val said = mutableListOf<LineSaid>()
     private val actions =
         NutritionActions(
-            onLine = { e, remember ->
-                got += "line ${e.copy(line = "", nth = 0, of = 1)}" + remember.joinToString("") { " + ${NutritionText.usualTitle(it)}" }
+            onLine = { s ->
+                said += s
+                got += "line ${s.edit.copy(line = "", nth = 0, of = 1)}" +
+                    s.remember.joinToString("") { " + ${NutritionText.usualTitle(it.entry)}" }
             },
             onClear = { got += "clear ${it.nth}" },
             search = { ref.search(it) },
@@ -307,7 +314,7 @@ class NutritionRememberTest {
                 entries?.let(UsualFoods::sorted),
                 onChange = { e, grams -> got += "usual ${NutritionText.usualTitle(e)} -> $grams" },
                 onForget = { got += "forget ${NutritionText.usualTitle(it)}" },
-                onForgetAll = { got += "forget all" },
+                onForgetAll = { shown -> got += "forget all ${shown.size}" },
                 onBack = { got += "back" },
             )
         }
@@ -347,7 +354,7 @@ class NutritionRememberTest {
         compose.onNodeWithTag("usual-forget-all").performClick()
         compose.onNodeWithTag("usual-forget-all-confirm").performClick()
         compose.onNodeWithTag("usual-back").performClick()
-        assertEquals(listOf("usual 1 medium egg = 58 g -> 61.5", "forget 1 chicken breast = 150 g", "forget all", "back"), got)
+        assertEquals(listOf("usual 1 medium egg = 58 g -> 61.5", "forget 1 chicken breast = 150 g", "forget all 3", "back"), got)
     }
 
     @Test
@@ -397,5 +404,175 @@ class NutritionRememberTest {
         compose.onNodeWithTag("usual-grams").performTextReplacement("61")
         compose.onNodeWithTag("usual-grams").assertTextContains("61")
         compose.onRoot().captureRoboImage(Shots.path("usual-foods-change-small-large-text-dark.png"))
+    }
+
+    /**
+     * Review of fb330f6: the page for one remembered thing is of the entry that was opened. Changed underneath to another
+     * weight under the same key, a Save or a Forget from the open page names the old entry (which the store then refuses),
+     * never the new one.
+     */
+    @Test
+    fun aPageOpenOnAnEntryThatChangesUnderneathStillSpeaksOfTheOneItOpened() {
+        var entries by mutableStateOf(listOf(egg, breast))
+        val changed = mutableListOf<Pair<UsualEntry, String>>()
+        val forgotten = mutableListOf<UsualEntry>()
+        compose.setContent {
+            HyperShopTheme(dynamicColor = false) {
+                UsualScreen(entries, onChange = { e, g -> changed += e to g }, onForget = { forgotten += it })
+            }
+        }
+        compose.onNodeWithTag("usual-${egg.key}").performClick()
+        compose.onNodeWithTag("usual-grams").performTextReplacement("70")
+        // Another screen makes it 61 g meanwhile: the same key, another entry.
+        entries = listOf(egg.copy(grams = "61"), breast)
+        compose.waitForIdle()
+        compose.onNodeWithTag("usual-save").performClick()
+        assertEquals(listOf(egg to "70"), changed)
+        // And a Forget from a page opened before the change.
+        entries = listOf(egg, breast)
+        compose.waitForIdle()
+        compose.onNodeWithTag("usual-${egg.key}").performClick()
+        entries = listOf(egg.copy(grams = "61"), breast)
+        compose.waitForIdle()
+        compose.onNodeWithTag("usual-forget").performClick()
+        assertEquals(listOf(egg), forgotten)
+    }
+
+    /** The same from a recipe's own line: "Change for every recipe" is of the entry the line showed when it was opened. */
+    @Test
+    fun changeForEveryRecipeIsOfTheEntryTheLineShowedWhenItWasOpened() {
+        val recipe = listOf("2 medium eggs", "10g butter")
+        var n by mutableStateOf(estimate(recipe, Usual(listOf(egg))))
+        compose.setContent {
+            HyperShopTheme(
+                dynamicColor = false,
+            ) { Column(Modifier.verticalScroll(rememberScrollState())) { NutritionCard("Omelette", n, actions) } }
+        }
+        compose.onNodeWithTag("nutrition-details").performClick()
+        compose.onNodeWithTag("nutrition-ingredients").performScrollTo().performClick()
+        compose.onNodeWithTag("nutrition-line-0").performClick()
+        compose.onNodeWithTag("nutrition-usual-change-weight").performClick()
+        compose.onNodeWithTag("usual-grams").performTextReplacement("70")
+        n = estimate(recipe, Usual(listOf(egg.copy(grams = "61"))))
+        compose.waitForIdle()
+        compose.onNodeWithTag("usual-save").performClick()
+        assertEquals(listOf("usual 1 medium egg = 58 g -> 70"), got)
+    }
+
+    /**
+     * Review of fb330f6: what is offered is a weight of one food. With another food chosen on the page it is not offered,
+     * and a weight it put in does not stay behind for the other food.
+     */
+    @Test
+    fun aWeightOfferedForOneFoodIsNotCarriedToAnotherChosenOnThePage() {
+        val n = estimate(listOf("2 chicken breasts (about 300g)", "200g basmati rice"), Usual(listOf(breast)))
+        open(n, 0)
+        compose.onNodeWithTag("nutrition-offer-weight").performScrollTo().assertExists()
+        // Another food is chosen: the offer was for raw chicken breast, and goes.
+        compose.onNodeWithTag("nutrition-food-search").performScrollTo().performTextInput("turkey")
+        val other = ref.search("turkey").first()
+        compose.onNodeWithTag("nutrition-food-${other.id}").performScrollTo().performClick()
+        compose.onNodeWithTag("nutrition-offer-weight").assertDoesNotExist()
+        // Chosen away again: it is back, and is taken.
+        compose.onNodeWithTag("nutrition-food-${other.id}").performScrollTo().performClick()
+        compose.onNodeWithTag("nutrition-offer-weight").performScrollTo().performClick()
+        compose.onNodeWithTag("nutrition-grams").performScrollTo().assertTextContains("300")
+        // Then the other food after all: the 300 g was so many chicken breasts, not so much turkey.
+        compose.onNodeWithTag("nutrition-food-${other.id}").performScrollTo().performClick()
+        compose.onNodeWithTag("nutrition-grams").performScrollTo().assertTextContains("Weight eaten, g")
+        compose.onNodeWithTag("nutrition-save").performScrollTo().performClick()
+        assertEquals(listOf("line " + LineEdit("", food = other.id)), got)
+    }
+
+    /**
+     * Review of fb330f6: a Save says what its page showed when it was opened (the recipe, what was kept about the line,
+     * and for each thing ticked what was remembered for the same thing, or that nothing was), so that it can be kept
+     * against exactly that. And what ticking would replace is said before it is.
+     */
+    @Test
+    fun aSaveCarriesWhatItsPageShowedAndWhatATickWouldReplaceIsSaid() {
+        val recipe = listOf("4 medium eggs", "200g caster sugar")
+        // Nothing remembered: the tick expects to find nothing.
+        val fresh = estimate(recipe)
+        open(fresh, 0)
+        compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("232")
+        compose.onNodeWithTag("nutrition-remember").performScrollTo().performClick()
+        compose.onNodeWithTag("nutrition-remember-replaces").assertDoesNotExist()
+        compose.onNodeWithTag("nutrition-save").performScrollTo().performClick()
+        assertEquals(
+            LineSaid(
+                fresh.recipe,
+                null,
+                fresh.lines[0].key.let {
+                    LineEdit(it.hash, it.nth, it.of, grams = "232")
+                },
+                listOf(UsualChange(egg, null)),
+            ),
+            said.single(),
+        )
+    }
+
+    @Test
+    fun tickingOverSomethingAlreadyRememberedSaysWhatItReplacesAndExpectsToFindIt() {
+        val recipe = listOf("4 medium eggs", "200g caster sugar")
+        val old = egg.copy(grams = "61")
+        val n = estimate(recipe, Usual(listOf(old)))
+        // The line is counted by what is remembered (4 x 61). A weight typed for this recipe, and ticked: 58 in place of 61.
+        open(n, 0)
+        compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("232")
+        compose.onNodeWithTag("nutrition-remember").performScrollTo().assertIsOff().performClick()
+        compose.onNodeWithTag("nutrition-remember-replaces").performScrollTo().assertTextEquals("In place of 1 medium egg = 61 g")
+        compose.onNodeWithTag("nutrition-save").performScrollTo().performClick()
+        assertEquals(listOf(UsualChange(egg, old)), said.single().remember)
+        assertEquals(null, said.single().was)
+        assertEquals(n.recipe, said.single().recipe)
+    }
+
+    /** What was kept about the line when its page was opened is what a Save says it was, whatever is kept by the time it is tapped. */
+    @Test
+    fun aLinesPageSpeaksOfTheLineItOpenedAndClosesWhenThatLineIsGone() {
+        val recipe = listOf("4 medium eggs", "2 potatoes")
+        val first = estimate(recipe)
+        var n by mutableStateOf(first)
+        compose.setContent {
+            HyperShopTheme(
+                dynamicColor = false,
+            ) { Column(Modifier.verticalScroll(rememberScrollState())) { NutritionCard("Cake", n, actions) } }
+        }
+        compose.onNodeWithTag("nutrition-review").performClick()
+        compose.onNodeWithTag("nutrition-line-0").performClick()
+        compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("232")
+        // Meanwhile something is said about the same line elsewhere (240 g).
+        val other = first.lines[0].key.let { LineEdit(it.hash, it.nth, it.of, grams = "240") }
+        n = estimate(recipe, edits = NutritionEdits(lines = listOf(other)))
+        compose.waitForIdle()
+        compose.onNodeWithTag("nutrition-save").performScrollTo().performClick()
+        // The page was opened on a line with nothing said about it: that is what it says, and the store refuses it.
+        assertEquals(null, said.single().was)
+        assertEquals("232", said.single().edit.grams)
+        // A page open on a line the recipe then loses (six large eggs in its place) closes: its fields are not the new line's.
+        said.clear()
+        n = first
+        compose.waitForIdle()
+        compose.onNodeWithTag("nutrition-line-1").performClick()
+        compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("300")
+        n = estimate(listOf("4 medium eggs", "3 sweet potatoes"))
+        compose.waitForIdle()
+        compose.onNodeWithTag("nutrition-editor").assertDoesNotExist()
+        assertEquals(emptyList<LineSaid>(), said)
+    }
+
+    /** "Forget all" is of the list that was on the screen when it was tapped. */
+    @Test
+    fun forgetAllNamesTheListThatWasShownWhenItWasAsked() {
+        var entries by mutableStateOf(listOf(egg, breast))
+        val asked = mutableListOf<List<UsualEntry>>()
+        compose.setContent { HyperShopTheme(dynamicColor = false) { UsualScreen(entries, onForgetAll = { asked += it }) } }
+        compose.onNodeWithTag("usual-forget-all").performClick()
+        // Another is remembered, and one changed, while the question is up.
+        entries = listOf(egg.copy(grams = "61"), breast, milk)
+        compose.waitForIdle()
+        compose.onNodeWithTag("usual-forget-all-confirm").performClick()
+        assertEquals(listOf(listOf(egg, breast)), asked.map { it.sortedBy { e -> e.name }.reversed() })
     }
 }

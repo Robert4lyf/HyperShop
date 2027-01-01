@@ -226,6 +226,16 @@ data class UsualEntry(
 }
 
 /**
+ * One thing to remember, and what the screen that asks saw in its place when it asked: the entry then kept for the
+ * same thing ([UsualEntry.key]), or null for none. It is kept only if that is still so: what was remembered meanwhile
+ * by another screen is never written over unseen.
+ */
+data class UsualChange(
+    val entry: UsualEntry,
+    val was: UsualEntry?,
+)
+
+/**
  * Everything you asked to be remembered, as the calculator reads it. An entry that can't be one is not in it, and of
  * two that would apply to the same line neither is: nobody can say which was meant.
  */
@@ -237,6 +247,9 @@ data class Usual(
     }
 
     val isEmpty: Boolean get() = entries.isEmpty()
+
+    /** What is kept for the same thing as [key] ([UsualEntry.key]), whatever line it is or isn't used on; null for nothing. */
+    fun under(key: String): UsualEntry? = byKey[key]
 
     fun food(said: Said): UsualEntry? = byKey[UsualEntry.foodKey(said)]?.takeIf { it.kind == UsualKind.FOOD }
 

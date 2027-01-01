@@ -293,6 +293,47 @@ internal class LineReader(
             it in CUT || it in PACKED
         }.distinct().sorted()
 
+    /** The line's words after its own amount ("2", "1 1/2", "half a dozen"), which is in the line as parsed. */
+    private fun afterTheAmount(p: ParsedIngredient): List<String> {
+        val words = FoodNames.words(p.raw)
+        val amount = FoodNames.words(p.quantityText.orEmpty())
+        if (amount.isNotEmpty() && words.take(amount.size) == amount) return words.drop(amount.size)
+        // Not said the way it was read (a line Claude read): whatever amount the line opens with.
+        return words.dropWhile { AMOUNT.matches(it) || it in NUMBER_WORDS || it == "a" || it == "an" || it == "half" }
+    }
+
+    /** Said of a whole thing that was cut up ("cut into 8 wedges", "cut in half"): the words before [i] say so. */
+    private fun ofTheWhole(
+        words: List<String>,
+        i: Int,
+    ) = words.subList(maxOf(0, i - CUT_REACH), i).any { it == "into" || it == "in" }
+
+    /**
+     * The line counts parts of a thing, not whole ones: "2 chicken breasts (halves)", "4 pieces". How many whole ones
+     * that is, nobody can say from the line. Not "2 onions, cut into wedges" (whole ones, cut), not a part that is the
+     * line's own unit ("3 slices"), and not a part in the food's own name ("chicken pieces" is what it is called).
+     */
+    fun countsParts(p: ParsedIngredient): Boolean {
+        val named = FoodNames.words(p.name).map(FoodNames::singular).toSet()
+        val words = afterTheAmount(p) + FoodNames.words(p.note.orEmpty())
+        return words.indices.any { i ->
+            val w = FoodNames.singular(words[i])
+            w in PARTS_OF_ONE && w !in named && w != p.unit?.serial && !ofTheWhole(words, i)
+        }
+    }
+
+    /**
+     * The line has another amount on it besides its own: "2 onions (3 if small)", "2 eggs plus 1". Which is meant is
+     * a doubt. Not the number of pieces a whole thing is cut into, a footnote's number, or a weight (that is
+     * [saysAWeight]'s).
+     */
+    fun saysAnotherAmount(p: ParsedIngredient): Boolean {
+        val words = afterTheAmount(p) + FoodNames.words(p.note.orEmpty())
+        return words.indices.any { i ->
+            (words[i].all(Char::isDigit) || words[i] in NUMBER_WORDS) && !ofTheWhole(words, i) && words.getOrNull(i - 1) !in FOOTNOTE
+        }
+    }
+
     /** The line says it is weighed or counted with its bone, skin, shell or peel. */
     fun withWaste(p: ParsedIngredient): Boolean {
         val all = " " + FoodNames.key(FoodNames.words(p.raw) + FoodNames.words(p.note.orEmpty())) + " "
@@ -324,6 +365,18 @@ internal class LineReader(
         const val MAX_NAME = 80
 
         const val MAX_MARKS = 12
+
+        /** How far back "into" or "in" may be from a part for it to be a cut of the whole: "cut into 8 bite-sized pieces". */
+        const val CUT_REACH = 4
+        val NUMBER_WORDS = setOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "dozen")
+        val FOOTNOTE = setOf("note", "notes", "tip", "step")
+
+        /** A part of one thing. So many of these are not so many of the thing. */
+        val PARTS_OF_ONE =
+            setOf(
+                "half", "halve", "quarter", "third", "wedge", "segment", "chunk", "strip", "ring", "cube", "piece", "slice", "bite",
+                "portion", "section", "part",
+            )
 
         /** A size is not part of a food's name: it is matched on its own, for a weight ([size]). */
         val SIZE_WORDS = setOf("small", "medium", "large", "extra", "sized", "size")
@@ -362,9 +415,9 @@ internal class LineReader(
                     "it", "your", "you", "each", "plus", "more", "about", "approx", "approximately", "around", "note", "see", "recipe",
                     "below", "above", "room", "temperature", "hot", "cold", "warm", "chilled", "lukewarm", "taste", "needed", "if",
                     "preferred", "desired", "then", "well", "very", "until", "just", "good", "quality",
-                    // An amount in words is an amount: what it came to is in the line as parsed.
-                    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "dozen",
-                )
+                ) +
+                // An amount in words is an amount: what it came to is in the line as parsed.
+                NUMBER_WORDS
 
         /** Any weight or volume written on the line, whatever it is of. */
         val WEIGHT_SAID = Regex("""\d\s*(?:g|kg|oz|lb|lbs|ml|l|gram|grams|ounce|ounces|pound|pounds)\b""")

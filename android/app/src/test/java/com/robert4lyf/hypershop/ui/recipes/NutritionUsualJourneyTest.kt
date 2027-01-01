@@ -27,6 +27,7 @@ import com.robert4lyf.hypershop.core.nutrition.NutritionCalculator
 import com.robert4lyf.hypershop.core.nutrition.NutritionReferenceLoader
 import com.robert4lyf.hypershop.core.nutrition.Outcome
 import com.robert4lyf.hypershop.core.nutrition.RecipeNutrition
+import com.robert4lyf.hypershop.core.nutrition.UsualChange
 import com.robert4lyf.hypershop.core.nutrition.UsualEntry
 import com.robert4lyf.hypershop.core.parse.RuleParser
 import com.robert4lyf.hypershop.di.AppContainer
@@ -38,6 +39,7 @@ import com.robert4lyf.hypershop.ui.theme.HyperShopTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -233,37 +235,61 @@ class NutritionUsualJourneyTest {
         val c = saved()
         runBlocking {
             val vm = RecipesViewModel(c)
-            val shown = estimate(c, cake).lines[0]
+            val first = estimate(c, cake)
+            val shown = first.lines[0]
             val egg = UsualEntry.weight(shown.memory.weight!!, NutritionReferenceLoader.default.food("egg_raw")!!, "58")!!
-            val said = shown.key.let { LineEdit(it.hash, it.nth, it.of, grams = "232") }
-            // Something the line does not allow (a crafted scope): nothing is kept, not even the correction.
-            vm.correctNutrition(cake, said, listOf(egg.copy(size = "large"))).join()
-            assertTrue(usual(c).isEmpty())
-            assertTrue(c.repository.nutritionSource(cake)!!.edits.isEmpty)
-            // The recipe was edited while its line was open (six large eggs now): the line on the screen is gone.
+            val edit = shown.key.let { LineEdit(it.hash, it.nth, it.of, grams = "232") }
+            val said = LineSaid(first.recipe, null, edit, listOf(UsualChange(egg, null)))
+
+            fun kept() = runBlocking { c.repository.nutritionSource(cake)!!.edits }
+            // 1. Something the line does not allow (a crafted scope): nothing is kept, not even the correction.
+            vm.correctNutrition(cake, said.copy(remember = listOf(UsualChange(egg.copy(size = "large"), null)))).join()
+            assertTrue(usual(c).isEmpty() && kept().isEmpty)
+            // 2. The recipe was edited while its line was open (six large eggs now): the line on the screen is gone.
             store(c, cake, "Sponge", listOf("6 large eggs") + cakeLines.drop(1), edit = true)
-            vm.correctNutrition(cake, said, listOf(egg)).join()
-            assertTrue(usual(c).isEmpty())
-            assertTrue(c.repository.nutritionSource(cake)!!.edits.isEmpty)
-            // Put back as it was: kept, both.
+            vm.correctNutrition(cake, said).join()
+            assertTrue(usual(c).isEmpty() && kept().isEmpty)
+            // 3. Another line of it changed (the recipe is not the one the page showed): nothing is remembered from it.
+            store(c, cake, "Sponge", cakeLines.dropLast(1) + "250g self-raising flour", edit = true)
+            vm.correctNutrition(cake, said).join()
+            assertTrue(usual(c).isEmpty() && kept().isEmpty)
             store(c, cake, "Sponge", cakeLines, edit = true)
-            vm.correctNutrition(cake, said, listOf(egg)).join()
+            // 4. An egg was remembered elsewhere (61 g) after the page opened, where it had seen none: not written over.
+            assertTrue(c.repository.rememberUsual(egg.copy(grams = "61"), null))
+            vm.correctNutrition(cake, said).join()
+            assertEquals(listOf("61"), usual(c).map { it.grams })
+            assertTrue(kept().isEmpty)
+            // 5. Something was said about the line elsewhere (240 g) after the page opened on it with nothing said.
+            assertTrue(c.repository.forgetUsual(egg.copy(grams = "61")))
+            vm.correctNutrition(cake, LineSaid(first.recipe, null, edit.copy(grams = "240"))).join()
+            assertEquals(listOf("240"), kept().lines.map { it.grams })
+            vm.correctNutrition(cake, said).join()
+            assertTrue(usual(c).isEmpty())
+            assertEquals(listOf("240"), kept().lines.map { it.grams })
+            // As the page would show it now (240 g kept, nothing remembered): kept, both.
+            vm.correctNutrition(cake, said.copy(was = edit.copy(grams = "240"))).join()
             assertEquals(listOf(egg), usual(c))
-            assertEquals("232", c.repository.nutritionSource(cake)!!.edits.lines.single().grams)
-            // Changed on one screen, then changed and forgotten from another that still shows the old weight.
+            assertEquals(listOf("232"), kept().lines.map { it.grams })
+            // 6, 7. Changed on one screen, then changed and forgotten from another that still shows the old weight.
             vm.changeUsualWeight(egg, "61").join()
             vm.changeUsualWeight(egg, "70").join()
             vm.forgetUsual(egg).join()
             assertEquals(listOf(egg.copy(grams = "61")), usual(c))
-            assertEquals(
-                listOf(
-                    "That ingredient has changed. Nothing was kept.",
-                    "That ingredient has changed. Nothing was kept.",
-                    UsualFoods.CHANGED,
-                    UsualFoods.CHANGED,
-                ),
-                vm.events.take(4).toList().map { it.text },
-            )
+            // Each of the seven said the same short thing, and nothing else was said.
+            assertEquals(List(7) { UsualFoods.CHANGED }, vm.events.take(7).toList().map { it.text })
+            // Two corrections at once, to two lines: both kept, whichever is written second.
+            val sugar = first.lines[1].key.let { LineEdit(it.hash, it.nth, it.of, grams = "210") }
+            val flour = first.lines[2].key.let { LineEdit(it.hash, it.nth, it.of, grams = "190") }
+            listOf(
+                vm.correctNutrition(cake, LineSaid(first.recipe, null, sugar)),
+                vm.correctNutrition(cake, LineSaid(first.recipe, null, flour)),
+            ).joinAll()
+            assertEquals(setOf("232", "210", "190"), kept().lines.map { it.grams }.toSet())
+            // A list that is behind cannot reset what it never showed.
+            val list = UsualViewModel(c)
+            list.forgetAll(listOf(egg)).join()
+            assertEquals(listOf(egg.copy(grams = "61")), usual(c))
+            assertEquals(UsualFoods.CHANGED, list.events.first().text)
             // The app closed and opened again (a new view model over the same database): it is still there, and still used.
             val again = RecipesViewModel(c)
             assertEquals(Exact.of(122), grams(estimate(c, omelette), 0))

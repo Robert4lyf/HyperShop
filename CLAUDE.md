@@ -119,8 +119,11 @@ and retry; `verify.sh` already does.
   weighs, never a total. It applies only to a line that says exactly the same (`Said`: the name, every word not known to
   say nothing, the region; for a weight also the food, unit, size and cut), after a weight in the recipe and after what
   you said about that recipe. Never learnt from or applied to optional, pinch or "A or B" lines, labels, left-out lines,
-  tins and packets, anything with its bone or shell, seasonings. A line in doubt is offered it, never given it. Add a
-  word to `LineReader.SAYS_NOTHING` only if it cannot make a line another food or another weight.
+  tins and packets, anything with its bone or shell, seasonings, a count of parts ("(halves)"). A line in doubt is
+  offered it, never given it. Add a word to `LineReader.SAYS_NOTHING` only if it cannot make a line another food or
+  another weight. Every change to what is kept about a recipe's nutrition goes through `ListRepository.changeNutrition`
+  (read, decide, write in one transaction) with what the page showed (`LineSaid`, `UsualChange.was`): never read in
+  the view model and written later, and never a remembered value written over unseen.
 - **The freezer is not stock.** `FreezerEntry` never touches the list or a review, moves no rev, and outlives its recipe.
 - **Room enums are stored by name**, never ordinal.
 - **An item's amount is the sum of its contributions.** Never store a total.

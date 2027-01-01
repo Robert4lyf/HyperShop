@@ -177,26 +177,39 @@ typical one ("an onion is 143 g until you say"), and never overrules the recipe 
 
 **Never learnt from, never applied to**: a line that is optional, a pinch, or "A or B"; one left out by the app or
 "not eaten"; a label (per 100 g or per portion); portions; the agreement to what is left out; a tin, jar or packet
-(what a pack holds is the shop's); anything weighed with its bone, skin, shell or peel; a seasoning, salt or water.
+(what a pack holds is the shop's); anything weighed with its bone, skin, shell or peel; a seasoning, salt or water;
+and a count of parts, not whole things ("2 chicken breasts (halves)", "4 pieces": nobody can say how many whole
+ones; `LineReader.countsParts`). A real fraction is a count ("½ lemon", "1 1/2 chicken breasts", "half a dozen eggs"),
+whole things cut up afterwards are still whole ("halved", "cut into 8 wedges"), and a part in the food's own name
+("chicken breast halves") is another thing by name.
 **Applied but not learnt from**: a range ("1-2 eggs", counted half way and marked) and an amount the reader guessed.
-**Offered, never applied**: a line the reader flagged, and one where the recipe gives a weight of its own that
-could not be used ("2 chicken breasts (about 300g)"). The line is still asked; one tap puts the remembered figure
-in, for that recipe, to be looked at and saved.
+**Offered, never applied**: a line the reader flagged, one where the recipe gives a weight of its own that could not
+be used ("2 chicken breasts (about 300g)"), and one with another amount on it ("2 onions (3 if small)"). The line
+is still asked; one tap puts the remembered figure in, for that recipe, to be looked at and saved. What is offered is
+one food's: with another food chosen on the page it is not offered, and a weight it put in goes with the food it was
+for.
 
 **Said to be yours.** A line counted this way says "your usual weight" or "your usual food", its page says "Your
 usual weight: 1 medium egg = 58 g. Not weighed for this recipe.", and it counts among the amounts "estimated from the
 recipe". From that page it is changed "for every recipe" (the entry) or for this one (a weight typed there).
 
 **Changed, forgotten, reset** in Settings › Ingredients › Your usual foods, and from a line it was used on. Every
-change is of the entry as the screen showed it: one changed or forgotten meanwhile is left alone and it says "That
-has changed since. Look again." Forgetting one, or all, puts lines back to the table's own rules; what was said about
+change is of the entry as the screen showed it when its page was opened: one changed or forgotten meanwhile is left
+alone and it says "That has changed since. Look again." Forgetting one, or all, puts lines back to the table's own rules; what was said about
 any one recipe stays with that recipe. Both have an Undo.
 
 **Stale.** An entry names its food by id, CoFID row and state. A later table without that food, or with another food
 under that id, does not use it: the line is a question again. A later table that has learnt the name reads it itself.
-What is remembered is saved with a correction in one transaction, after the view model has worked the line out again
-from the recipe as saved: if the line is no longer there, or no longer allows exactly that entry, nothing is kept
-and it says so.
+**A save is of what its page showed.** Every change to what is kept about a recipe's nutrition is read, decided and
+written in one transaction (`ListRepository.changeNutrition`), so two changes made close together are both kept. A
+line's page says what it showed when it was opened (`LineSaid`): the recipe, what was then kept about the line, and
+for each thing ticked what was then remembered for the same thing, or that nothing was. In the transaction the
+line is worked out again from the recipe as saved. If something else was said about the line meanwhile, the recipe
+is not the one shown, the line no longer allows exactly that entry, or what is remembered for the same thing is not
+what the page saw, nothing is written, the correction included, and it says "That has changed since. Look again."
+Where ticking would replace something remembered, the page says so first ("In place of 1 medium egg = 61 g"). The page
+for one remembered thing, and "Forget all", hold the entry and the list they were opened on in the same way: whatever
+is kept under the same key by the time Save is tapped is not what they showed, and is left alone.
 
 **The agreement to what is left out** is untouched in its logic. What is remembered can move a line into or out of
 what is left out ("pepper" remembered as black pepper is a seasoning with no weight): that is another list, with

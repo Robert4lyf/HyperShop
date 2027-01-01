@@ -111,11 +111,16 @@ class UsualViewModel(
 
     fun forget(was: UsualEntry) = c.applicationScope.launch { UsualFoods.forget(c, messages, was) }
 
-    fun forgetAll() =
+    /** Everything forgotten: [shown] is the list that was on the screen, and nothing goes if that is not what is kept. */
+    fun forgetAll(shown: List<UsualEntry>) =
         c.applicationScope.launch {
-            val were = c.repository.forgetAllUsual()
-            if (were.isNotEmpty()) {
-                messages.send(UiMessage("All forgotten. Recipes go by the food table again.", undo = { c.repository.restoreUsual(were) }))
+            val were = c.repository.forgetAllUsual(shown)
+            when {
+                were == null -> messages.send(UiMessage(UsualFoods.CHANGED))
+                were.isNotEmpty() ->
+                    messages.send(
+                        UiMessage("All forgotten. Recipes go by the food table again.", undo = { c.repository.restoreUsual(were) }),
+                    )
             }
         }
 }
@@ -148,28 +153,32 @@ fun UsualScreen(
     entries: List<UsualEntry>?,
     onChange: (UsualEntry, String) -> Unit = { _, _ -> },
     onForget: (UsualEntry) -> Unit = {},
-    onForgetAll: () -> Unit = {},
+    /** With the list that was on the screen when "Forget all" was tapped. */
+    onForgetAll: (List<UsualEntry>) -> Unit = {},
     onBack: () -> Unit = {},
     snackbar: SnackbarHostState? = null,
 ) {
-    // By what it is known by: the entry itself is replaced as soon as its weight is changed.
+    // The entry itself, as it was when its page was opened, and the list as it was when "Forget all" was tapped: a change
+    // is of what was seen. Whatever is kept under the same key by the time Save is tapped is not what the page showed.
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    var confirmAll by rememberSaveable { mutableStateOf(false) }
-    entries?.firstOrNull { it.key == open }?.let { e ->
+    var forgetting by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    UsualEntry.decode(open)?.let { e ->
         UsualDialog(e, onChange = { onChange(e, it) }, onForget = { onForget(e) }) { open = null }
     }
+    val confirmAll = forgetting != null
     if (confirmAll) {
         AlertDialog(
-            onDismissRequest = { confirmAll = false },
+            onDismissRequest = { forgetting = null },
             title = { Text("Forget all of these?") },
             text = { Text("Recipes go by the food table again. What you corrected in any one recipe stays.") },
             confirmButton = {
                 TextButton(onClick = {
-                    confirmAll = false
-                    onForgetAll()
+                    val shown = forgetting.orEmpty().mapNotNull(UsualEntry::decode)
+                    forgetting = null
+                    onForgetAll(shown)
                 }, modifier = Modifier.heightIn(min = 48.dp).testTag("usual-forget-all-confirm")) { Text("Forget all") }
             },
-            dismissButton = { TextButton(onClick = { confirmAll = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Keep") } },
+            dismissButton = { TextButton(onClick = { forgetting = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Keep") } },
         )
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -202,7 +211,7 @@ fun UsualScreen(
                             Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 56.dp)
-                                .clickable(onClickLabel = "Change or forget", role = Role.Button) { open = e.key }
+                                .clickable(onClickLabel = "Change or forget", role = Role.Button) { open = e.encode() }
                                 .padding(vertical = 8.dp)
                                 .testTag("usual-${e.key}"),
                             verticalArrangement = Arrangement.Center,
@@ -219,7 +228,7 @@ fun UsualScreen(
                     if (!entries.isNullOrEmpty()) {
                         item(key = "all") {
                             TextButton(
-                                onClick = { confirmAll = true },
+                                onClick = { forgetting = ArrayList(entries.map { it.encode() }) },
                                 modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp).testTag("usual-forget-all"),
                             ) { Text("Forget all") }
                         }
@@ -243,7 +252,7 @@ internal fun UsualDialog(
     onForget: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var grams by rememberSaveable(e.key) { mutableStateOf(e.grams.orEmpty()) }
+    var grams by rememberSaveable(e) { mutableStateOf(e.grams.orEmpty()) }
     val weight = e.kind == UsualKind.WEIGHT
     val ok = weight && grams != e.grams && e.copy(grams = grams).problem() == null
     AlertDialog(

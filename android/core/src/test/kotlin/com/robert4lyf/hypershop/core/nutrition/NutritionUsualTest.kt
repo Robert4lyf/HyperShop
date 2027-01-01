@@ -576,4 +576,59 @@ class NutritionUsualTest {
         assertTrue(reader.saysAWeight(lines("2 chicken breasts (about 300g)").single()))
         assertFalse(reader.saysAWeight(lines("2 large chicken breasts").single()))
     }
+
+    /** Review of fb330f6: a count of halves or pieces is not a count of whole things, and a second number is a doubt. */
+    @Test
+    fun soManyPartsAreNotSoManyWholeOnesAndARealFractionStillIs() {
+        val usual = Usual(listOf(breast, weight("2 eggs", "60")))
+        // A fraction the recipe itself counts: the count is the fraction, and one of it is still one.
+        for ((text, n) in listOf(
+            "½ chicken breast" to Exact.of(1, 2),
+            "1/2 chicken breast" to Exact.of(1, 2),
+            "half a chicken breast" to Exact.of(1, 2),
+            "1 1/2 chicken breasts" to Exact.of(3, 2),
+            "half a dozen eggs" to Exact.of(6),
+            "a dozen eggs" to Exact.of(12),
+            "two eggs" to Exact.of(2),
+        )) {
+            val l = one(text, usual)
+            assertEquals(n, l.memory.weight?.count, text)
+            assertTrue(l.memory.weight!!.learnable, text)
+            assertEquals(n * Exact.of(if ("egg" in text) 60 else 150), grams(l), text)
+        }
+        // Whole ones, cut up afterwards: still so many whole ones.
+        for (text in listOf(
+            "2 chicken breasts, halved",
+            "2 chicken breasts, cut in half",
+            "2 chicken breasts, cut into 8 strips",
+            "2 chicken breasts, cut into bite-sized pieces",
+            "2 chicken breasts (see Note 1)",
+        )) {
+            assertEquals(x("300"), grams(one(text, usual)), text)
+            assertTrue(one(text).memory.weight!!.learnable, text)
+        }
+        // So many halves or pieces: nobody can say how many whole ones. Not learnt from, not applied, not offered.
+        for (text in listOf(
+            "2 chicken breasts (halves)",
+            "2 chicken breasts, 4 pieces",
+            "3 chicken breasts (6 halves)",
+            "4 chicken breasts, halves",
+            "2 chicken breasts, half sliced and half diced",
+        )) {
+            val l = one(text, usual)
+            assertNull(l.memory.weight, text)
+            assertNull(l.memory.usedWeight, text)
+            assertNull(l.memory.offeredWeight, text)
+            assertEquals(one(text).outcome, l.outcome, text)
+        }
+        // Another amount on the line ("3 if small"): in doubt. Offered, never applied, nothing learnt.
+        for (text in listOf("2 chicken breasts (3 if they are thin)", "2 chicken breasts, or 3")) {
+            val l = one(text, usual)
+            assertNull(l.memory.usedWeight, text)
+            assertTrue(l.memory.weight?.learnable != true, text)
+            assertTrue(l.outcome is Outcome.Unresolved, text)
+        }
+        // A part named as the thing itself is another thing by name, and its own to remember.
+        assertNotEquals(one("2 chicken breasts").memory.weight!!.said, one("2 chicken breast halves").memory.weight?.said)
+    }
 }

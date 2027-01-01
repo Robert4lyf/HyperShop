@@ -120,7 +120,7 @@ Not real recipes. 7 lines, 7 of them asked about unaided; with the answers above
 | bk-14 | Avocado | NO_AMOUNT |
 | bk-14 | Red Onion | NO_AMOUNT |
 
-### A weight for one: can be remembered once said (7)
+### A weight for one: can be remembered once said (6)
 
 | Recipe | Line | Why |
 |---|---|---|
@@ -128,16 +128,16 @@ Not real recipes. 7 lines, 7 of them asked about unaided; with the answers above
 | bk-09 | 3/4 cup green onions (, finely sliced) | NEEDS_WEIGHT |
 | bk-10 | 2 cups apple | NEEDS_WEIGHT |
 | bk-10 | 1/2 cup flaked raw almonds | NEEDS_WEIGHT |
-| bk-11 | ¾ cup finely chopped yellow onion, (from 1 small yellow onion) | NEEDS_WEIGHT |
 | bk-13 | ½ lemon | NEEDS_WEIGHT |
 | bk-15 | 1 1/2 cups jasmine rice, uncooked | NEEDS_WEIGHT |
 
-### A range, a doubt, or a weight with its shell: for that recipe only, by design (5)
+### A range, a doubt, or a weight with its shell: for that recipe only, by design (6)
 
 | Recipe | Line | Why |
 |---|---|---|
 | bk-08 | 1 heaped tablespoon orange marmalade | CHECK |
 | bk-10 | 2  large eggs (, at room temperature (~50-55g/2oz each in shell)) | NEEDS_EDIBLE_WEIGHT |
+| bk-11 | ¾ cup finely chopped yellow onion, (from 1 small yellow onion) | NEEDS_WEIGHT |
 | bk-12 | 1 1" piece ginger, peeled, coarsely chopped | CHECK |
 | bk-14 | 2-3 cups shredded cabbage | NEEDS_WEIGHT |
 | bk-15 | 2-3 cups fresh spinach, chopped | NEEDS_WEIGHT |
