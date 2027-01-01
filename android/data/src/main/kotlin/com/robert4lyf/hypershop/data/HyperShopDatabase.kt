@@ -10,7 +10,7 @@ import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.model.AisleCode
 
 @Database(
-    version = 23,
+    version = 24,
     exportSchema = true,
     entities = [
         MetaEntity::class, ItemEntity::class, ItemAliasEntity::class, RecipeEntity::class, RecipeLineEntity::class,
@@ -22,6 +22,7 @@ import com.robert4lyf.hypershop.core.model.AisleCode
         ShelfRankEntity::class, PendingLibraryEditEntity::class, StorePackEntity::class,
         RecipeCollectionEntity::class, CollectionRecipeEntity::class, FreezerEntryEntity::class,
         NutritionUsualEntity::class, MealLogEntity::class,
+        HealthSharingEntity::class, HealthLedgerEntity::class,
     ],
 )
 abstract class HyperShopDatabase : RoomDatabase() {
@@ -313,6 +314,30 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 }
             }
 
+        /**
+         * v24: sharing meals with Health Connect ([HealthSharingEntity], [HealthLedgerEntity]). Two new tables and
+         * nothing else: every row there was is as it was, sharing is off, and no meal is marked to be shared.
+         */
+        val MIGRATION_23_24: Migration =
+            object : LiveKeyMigration(23, 24) {
+                override fun migrateTables(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `HealthSharing` (`id` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, " +
+                            "`stoppedBy` TEXT, `lastSyncAt` INTEGER, `lastResult` TEXT, `verified` INTEGER, " +
+                            "`generation` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                    )
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `HealthLedger` (`mealId` TEXT NOT NULL, `pending` INTEGER NOT NULL, " +
+                            "`insertOnly` INTEGER NOT NULL, `owned` INTEGER NOT NULL, `hc` TEXT NOT NULL, `hcVersion` INTEGER, " +
+                            "`hcExport` INTEGER, `hcEnd` INTEGER, `tryOp` TEXT, `tryVersion` INTEGER, `tryExport` INTEGER, " +
+                            "`tryEnd` INTEGER, " +
+                            "`failures` INTEGER NOT NULL, `retryAt` INTEGER NOT NULL, `error` TEXT, `skipped` TEXT, " +
+                            "PRIMARY KEY(`mealId`))",
+                    )
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_HealthLedger_pending` ON `HealthLedger` (`pending`)")
+                }
+            }
+
         /** Seeds aisles, the store and its aisle order, staples and Meta (PLAN §3.4, §4). */
         val CALLBACK =
             object : Callback() {
@@ -380,6 +405,7 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 MIGRATION_20_21,
                 MIGRATION_21_22,
                 MIGRATION_22_23,
+                MIGRATION_23_24,
             )
                 .build()
 

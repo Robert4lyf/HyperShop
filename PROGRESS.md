@@ -1718,3 +1718,69 @@ touched; no permission, dependency or network call is added.
     the time that will be logged (02:30 for a skipped 01:30), and a time not changed keeps its moment.
   - Check: `MealLogReviewTest` (12, `:data`; 9 failed before the fix); `MealLogScreenTest` (+7), `MealLogJourneyTest`
     (+3) (`:app`). What was found and how each was reproduced: `docs/reports/stage-4b.md`.
+
+## Stage 4C: meals to Health Connect (`claude/sleepy-carson-v2tej9`, from 097d9ac)
+
+What was logged as eaten, written to Health Connect for BangGym to read. HyperShop is the writer only. Off until turned
+on. Design and invariants: `docs/design/health-connect.md`. The reader's contract: `docs/health-connect-contract.md`.
+Why the dependency, the permission and the alias: `docs/decisions/004-health-connect.md`. Not started: 4D, and the
+BangGym reader (another task, against the contract). Nothing of the watch, the protocol, Claude, the list or the meal
+log's own screens is touched.
+
+- [x] [4C-1] The design, the reader's contract and the decision record, before any code.
+- [x] [4C-2] Sharing logged meals with Health Connect, as the design says.
+  - **Pure** (`core/health/`): `HealthContract` (the id prefix, the minute, the range, the version),
+    `HealthMapper` (a meal to a record, or why it has none), `HealthPlanner` (what to do about one marked meal, and what
+    became of it). No SDK.
+  - **Kept** (schema v24, additive): `HealthSharing` (the switch, one row) and `HealthLedger` (a row per marked meal).
+    Neither is in a backup file. `MealLog.log`, `edit`, `delete`, `restore` and `undo` mark in their own transaction;
+    a restore turns sharing off in its own; `checkEpoch` empties the ledger of a database from another install.
+  - **The sync** (`data/HealthShare.kt`): one pass at a time, from the meal as it is; looks, decides, notes the attempt,
+    calls, looks again, confirms; batches of 50, ten a pass; a failure waits (1 min to 12 h) and is not tried before
+    its time except by "Sync now". Behind `HealthStore`; `NoHealthStore` where none is wired.
+  - **The app**: `HealthConnectStore` (the only file that knows the SDK: `connect-client` 1.1.0), started by
+    `AppContainer` once start-up is ready, on a mark or on coming to the foreground. Settings › Health Connect
+    (`HealthRoute`): what is shared, the switch (the only thing that asks for the permission), how things stand,
+    "Sync now", "Allow again", "Share earlier meals" (7, 30 or 90 days), "Remove from Health Connect" (confirmed),
+    "Open Health Connect". The manifest: `WRITE_NUTRITION`, the Android 14 alias, and the library's own exported
+    service taken out. `check_manifest.py` allows no other health permission.
+  - Found on the way, each by a test or the gate before it was fixed: after a restore the same version number is
+    another state of the meal, and the ledger took a changed meal for already shared; the SDK refuses a record that
+    starts in the future (not on the official pages); the library merges an unguarded exported service; the page's
+    buttons were 40 dp high; a look that is allowed and shows nothing would have read as every record removed; the
+    sync could wake itself without end in two ways.
+  - Check: `HealthMapperTest` (16), `HealthPlannerTest` (15) (`:core`); `HealthShareTest` (44), `MigrationTest` (+1,
+    v23 to v24, and v1 all the way to v24) (`:data`); `HealthConnectStoreTest` (10, the SDK's own classes and checks),
+    `HealthScreenTest` (14, also at 320 dp wide with text at 200%, and dark), `HealthJourneyTest` (8, through the app's
+    own shell) (`:app`). Screenshots: `docs/screenshots/health-*.png`.
+  - Not run on a phone: KNOWN_ISSUES 83; limits: 84. The phone test owed: `docs/plans/stage-4c-phone-smoke.md`.
+- [x] [4C-3] What was run and what was not: `docs/reports/stage-4c.md`. JVM evidence and phone evidence kept apart;
+  seventeen deliberate breakages, each caught; the gate on this tree. Stopped here for review: a draft pull request,
+  not merged. Next, by someone with a phone: `docs/plans/stage-4c-phone-smoke.md`.
+- [x] [4C-4] The review of `75d623a`: four findings, each reproduced by a failing test first (18 of 20 written against
+  it failed there). No new feature; contract 1 as it was.
+  - **Every call is let through on its own.** A pass checked consent and the foreground once. Now `admit`, before each
+    delete, each write and each record sent singly: foreground, permission, and in one transaction the switch, the
+    log's `generation` and each meal still exactly the row read, with the attempt noted there. A restore makes it
+    another log; what Health Connect had already taken is noted as taken.
+  - **Only this install's own last write is written over or deleted.** Any other record under a meal's id is left and
+    counted on the page (`CONFLICT`), never gone above; a write not taken is not called done; no version wraps. A meal
+    logged here with sharing on is `owned`; any other is written only after a look over everything shows nothing
+    there, and is held back where that cannot be seen (`UNVERIFIED`) until a look has shown a record of ours.
+  - **"Remove" forgets only what it saw go**: found and known ids together; a refused delete or a record still seen is
+    kept; complete only on a look it can believe, and the page says when it could not check.
+  - **An id is the prefix and a UUID, and nothing else is one** (`HealthContract.isMealId`). The contract names both
+    data origins (release, and the debug build Obtainium installs) and tells a reader to count an id once.
+  - Schema still v24 (unreleased): `HealthSharing.generation`, `HealthLedger.owned`.
+  - Check: `HealthShareReviewTest` (29), `HealthPlannerTest` (21, rewritten), `HealthShareTest` (42), `HealthMapperTest`
+    (18); `HealthScreenTest` (16), `HealthJourneyTest` (8), `HealthConnectStoreTest` (11). Twenty-one deliberate
+    breakages of the fixes, each caught. What was found, how each was reproduced, and what it costs:
+    `docs/reports/stage-4c.md`, "The review of 75d623a". Limits: KNOWN_ISSUES 86. Still not run on a phone.
+- [x] [4C-5] The review of `6e62c6d`: one finding, reproduced by five failing tests first. No new feature, no change
+  to the contract.
+  - **"Remove" lets each of its calls through too.** A batch was checked before it was sent; the single calls after a
+    refused batch, and the look at the end, were not. Now `admitRemoval` before every one: foreground, Health Connect
+    there, permission held. Stopped part-way, what was taken is noted, the rest is kept, sharing stays off and nothing
+    is called complete.
+  - Check: `HealthShareReviewTest` (34). `docs/reports/stage-4c.md`, "The review of 6e62c6d". Still not run on a phone.
+

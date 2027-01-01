@@ -160,6 +160,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.timber)
 
+    // Health Connect (Stage 4C): used by health/HealthConnectStore.kt and nothing else.
+    implementation(libs.androidx.health.connect.client)
+
     // Garmin Connect IQ Mobile SDK (wired in Run 2).
     implementation(libs.garmin.connectiq)
 

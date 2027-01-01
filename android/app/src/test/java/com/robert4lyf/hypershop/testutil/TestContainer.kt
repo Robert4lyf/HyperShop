@@ -37,6 +37,8 @@ object TestContainer {
         onQuery: ((String) -> Unit)? = null,
         /** The database on threads of its own, as on a phone: a step of the view model's then really waits for it. */
         background: Boolean = false,
+        /** Health Connect; none unless a test brings its own. */
+        health: com.robert4lyf.hypershop.health.HealthLink = com.robert4lyf.hypershop.health.NoHealthLink,
     ): AppContainer {
         // A second container in the same test (a backup and its restore): the earlier one's own background work
         // stops, as it always has; its database stays usable. Between tests [windDown] has already run.
@@ -56,6 +58,7 @@ object TestContainer {
                 fetchPolicy = pages?.let { loopbackOnly(it.port) } ?: FetchPolicy.STRICT,
                 claudeBaseUrl = claude?.url("")?.toString()?.trimEnd('/') ?: "http://127.0.0.1:9",
                 watchLink = FakeWatchLink(),
+                healthLink = health,
                 clock = clock,
                 workManager = { WorkManager.getInstance(context) },
             )

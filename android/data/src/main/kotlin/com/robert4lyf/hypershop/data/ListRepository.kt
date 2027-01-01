@@ -2627,6 +2627,8 @@ class ListRepository(
             dao.putMeta(meta.copy(listEpoch = EpochMarker.newEpoch(), epochMarker = fresh, listRev = meta.listRev + 1))
             dao.clearInstalls()
             dao.clearOpResults()
+            // The database came from somewhere else: what it says of Health Connect was another install's.
+            HealthShare.movedHere(dao)
             marker.write(fresh)
             true
         }
@@ -2726,6 +2728,9 @@ class ListRepository(
             dao.clearFreezer()
             dao.clearNutritionUsual()
             dao.clearMealLog()
+            // The log is another log now. Sharing it with Health Connect stops until it is turned on again, and
+            // nothing is sent because of a restore (docs/design/health-connect.md).
+            HealthShare.restored(dao)
             dao.clearStorePacks()
             dao.clearShelfRanks()
             shelfCache = null

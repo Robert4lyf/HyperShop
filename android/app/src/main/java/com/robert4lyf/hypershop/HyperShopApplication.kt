@@ -31,7 +31,13 @@ class HyperShopApplication :
                 CoroutineScope(SupervisorJob() + Dispatchers.IO),
                 onLost = { Settings(settingsDataStore).setKeyLostNotice(true) },
             )
-        container = AppContainer(this, apiKeyStore = keys, watchLink = ConnectIqWatchLink(this))
+        container =
+            AppContainer(
+                this,
+                apiKeyStore = keys,
+                watchLink = ConnectIqWatchLink(this),
+                healthLink = com.robert4lyf.hypershop.health.HealthConnectStore(this),
+            )
         container.startUp(EpochMarker(noBackupFilesDir))
     }
 

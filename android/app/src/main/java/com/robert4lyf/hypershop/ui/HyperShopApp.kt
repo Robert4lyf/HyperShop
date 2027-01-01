@@ -98,6 +98,9 @@ object Routes {
 
     /** Settings › Ingredients › Your usual foods: what is remembered for recipe nutrition. */
     const val USUAL = "usual"
+
+    /** Settings › Health Connect: sharing logged meals (Stage 4C). */
+    const val HEALTH = "health"
     const val FREEZER = "freezer"
 
     /** The meal log (Stage 4B): what was logged as eaten, a day at a time. */
@@ -247,13 +250,23 @@ private fun AppShell(
                 // from a cold start arrives before NavHost has set its graph, and navigating then throws: wait for it.
                 withContext(Dispatchers.Main) {
                     nav.currentBackStackEntryFlow.first()
-                    selectTab(Routes.LIST)
-                    // Add focuses the field once; the list on its own drops any focus still waiting, so it never comes later.
-                    addFocus = if (request == com.robert4lyf.hypershop.EntryRequest.ADD) addFocus + 1 else 0
+                    if (request == com.robert4lyf.hypershop.EntryRequest.HEALTH) {
+                        // Health Connect's "how this app uses your data": the page that says it, over wherever the app was.
+                        nav.navigate(Routes.HEALTH) { launchSingleTop = true }
+                    } else {
+                        selectTab(Routes.LIST)
+                        // Add focuses the field once; the list on its own drops any focus still waiting, so it never comes later.
+                        addFocus = if (request == com.robert4lyf.hypershop.EntryRequest.ADD) addFocus + 1 else 0
+                    }
                 }
                 container.entryRequestHandled()
             }
         }
+    }
+    // On the screen or not: what was marked for Health Connect is sent when the app comes back, and never while it is away.
+    androidx.lifecycle.compose.LifecycleStartEffect(container) {
+        container.foreground.value = true
+        onStopOrDispose { container.foreground.value = false }
     }
     // Where to open next time: the main destination last shown.
     LaunchedEffect(route) { onMain { route?.takeIf { it in TABS }?.let { container.settings.setLastTab(it) } } }
@@ -336,6 +349,7 @@ private fun AppShell(
                             onLibrary = { nav.navigate(Routes.LIBRARY) { launchSingleTop = true } },
                             onAisles = { nav.navigate(Routes.AISLES) { launchSingleTop = true } },
                             onUsual = { nav.navigate(Routes.USUAL) { launchSingleTop = true } },
+                            onHealth = { nav.navigate(Routes.HEALTH) { launchSingleTop = true } },
                             // A developer harness with a microphone service: not in a release until voice mode exists.
                             onVoiceTest = if (BuildConfig.DEBUG) ({ nav.navigate(Routes.VOICE_TEST) { launchSingleTop = true } }) else null,
                             snackbar = snackbar,
@@ -346,6 +360,9 @@ private fun AppShell(
                     composable(Routes.LIBRARY) { e -> LibraryRoute(container, snackbar, onBack = { back(e) }) }
                     composable(Routes.AISLES) { e -> AislesRoute(container, onBack = { back(e) }) }
                     composable(Routes.USUAL) { e -> UsualRoute(container, onBack = { back(e) }, snackbar = snackbar) }
+                    composable(Routes.HEALTH) { e ->
+                        com.robert4lyf.hypershop.ui.settings.HealthRoute(container, onBack = { back(e) }, snackbar = snackbar)
+                    }
                     composable(Routes.REVIEW, arguments = listOf(navArgument("job") { type = NavType.LongType })) { e ->
                         ReviewRoute(
                             container,

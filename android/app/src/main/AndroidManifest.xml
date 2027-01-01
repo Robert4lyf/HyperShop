@@ -5,6 +5,12 @@
     <!-- Fetching recipe pages and calling Claude with your key. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!--
+      Stage 4C: writing the meals you log to Health Connect, once you turn that on
+      (docs/design/health-connect.md). The only health permission: nothing is read but what HyperShop wrote.
+    -->
+    <uses-permission android:name="android.permission.health.WRITE_NUTRITION" />
+
     <application
         android:name=".HyperShopApplication"
         android:allowBackup="true"
@@ -37,6 +43,32 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!--
+          Health Connect's "how this app uses your data" link, which Android 14 requires of an app
+          that asks for a health permission. Only the system can start it
+          (START_VIEW_PERMISSION_USAGE); it opens the page that says what is shared.
+        -->
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+
+        <!--
+          The Health Connect client library brings a service, exported to anyone, for the separate
+          Health Connect app of Android 13 and earlier to call back on. This app needs Android 14,
+          where Health Connect is part of the system and nothing binds to it: taken out, so the
+          library adds no way in (docs/decisions/004-health-connect.md).
+        -->
+        <service
+            android:name="androidx.health.platform.client.impl.sdkservice.HealthDataSdkService"
+            tools:node="remove" />
 
         <receiver android:name=".widget.ShoppingWidget" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
