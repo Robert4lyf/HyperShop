@@ -2,10 +2,10 @@
 
 Written by `NutritionHeldOutTest`. 18 recipes, 203 lines, read by the rule parser, no corrections, nothing remembered; reference `cofid2021-e7088bac0781`.
 
-- Counted: 105 lines
+- Counted: 104 lines
 - Left out and listed, until you say that is right: 39 lines
 - Nothing in it (salt, water): 0 lines
-- Asked about: 59 lines
+- Asked about: 60 lines
 - Recipes with nothing asked: 0 of 18
 
 | Left out | Lines |
@@ -21,12 +21,12 @@ Written by `NutritionHeldOutTest`. 18 recipes, 203 lines, read by the rule parse
 | NO_AMOUNT | 5 |
 | NEEDS_WEIGHT | 16 |
 | NEEDS_EDIBLE_WEIGHT | 1 |
-| ALTERNATIVE | 6 |
+| ALTERNATIVE | 7 |
 | CHECK | 7 |
 
 | Recipe | Page | Lines | Counted | Left out | Nothing in it | Asked |
 |---|---|---|---|---|---|---|
-| nh-01 | BBC Good Food: beef-bourguignon | 14 | 7 | 3 | 0 | 4 |
+| nh-01 | BBC Good Food: beef-bourguignon | 14 | 6 | 3 | 0 | 5 |
 | nh-02 | BBC Good Food: best-ever-macaroni-cheese-recipe | 9 | 6 | 1 | 0 | 2 |
 | nh-03 | BBC Good Food: chilli-con-carne-recipe | 16 | 9 | 5 | 0 | 2 |
 | nh-04 | BBC Good Food: shepherds-pie | 10 | 8 | 1 | 0 | 1 |
@@ -53,6 +53,7 @@ Written by `NutritionHeldOutTest`. 18 recipes, 203 lines, read by the rule parse
 | nh-01 | 3 large or 6 normal  carrots cut into large chunks | ALTERNATIVE |
 | nh-01 | small knob butter | NO_AMOUNT |
 | nh-01 | 300g bacon lardons | UNKNOWN_FOOD |
+| nh-01 | 500g pearl onions or small shallots, peeled | ALTERNATIVE |
 | nh-02 | 350g spiral or other short pasta | ALTERNATIVE |
 | nh-02 | 250g vegetarian mature cheddar grated | UNKNOWN_FOOD |
 | nh-03 | 500g lean minced beef | WHICH_FOOD |

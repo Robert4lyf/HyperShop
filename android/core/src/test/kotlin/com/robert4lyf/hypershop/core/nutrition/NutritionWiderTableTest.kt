@@ -285,6 +285,12 @@ class NutritionWiderTableTest {
         val oils = asked("1 tbsp vegetable or sunflower oil").choices.map { it.text }
         assertEquals(listOf("1 tbsp vegetable oil", "1 tbsp sunflower oil"), oils)
         assertEquals(listOf("2 large onions", "3 small onions"), asked("2 large or 3 small onions").choices.map { it.text })
+        // A side the table does not know is not made into the other side by borrowing its words: it stays what the
+        // recipe called it, and the line is asked. (Found reading the held-out recipes: docs/reports/stage-4e.md.)
+        val onions = asked("500g pearl onions or small shallots, peeled")
+        assertEquals(Gap.ALTERNATIVE, onions.why)
+        assertEquals(listOf("500g pearl onions", "500g small shallots, peeled"), onions.choices.map { it.text })
+        assertEquals(listOf("pearl onions", "shallots"), onions.choices.map { it.line.name })
     }
 
     @Test

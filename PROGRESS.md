@@ -1824,7 +1824,18 @@ the watch or the list. Not started: UK eggs by size (verified, left for its own 
     `docs/screenshots/recipe-nutrition-chilli-*.png`, `recipe-nutrition-choice-*.png`, `recipe-nutrition-drained-*.png`.
   - Counts, unaided (lines counted / left out and listed / asked): the fifteen recipes of Stage 4A's audit 78 / 41 / 57
     of 186 before, 100 / 28 / 48 now; eighteen held-out UK batch-cooking recipes, frozen before any of this was
-    written, 87 / 45 / 71 of 203 before, 105 / 39 / 59 now. The chilli's ten visible lines: 4 counted before, 6 now,
-    and the four still asked each take one answer.
+    written, 87 / 45 / 71 of 203 before, 105 / 39 / 59 now (104 / 39 / 60 after [4E-2]). The chilli's ten visible
+    lines: 4 counted before, 6 now, and the four still asked each take one answer.
   - Limits: KNOWN_ISSUES 87 to 89. Not run on a phone.
+- [x] [4E-2] The held-out recipes read, after the freeze, and one wrong reading put right.
+  - Read only once `[4E-1]` was committed with its counts pinned. No food or name was added for any line of them.
+  - **A side is completed, never replaced.** "500g pearl onions or small shallots, peeled" was counted as 500 g of
+    shallots: "pearl onions", which the table does not know, had been given the other side's words until it read as a
+    food. A side borrows from the other only where its own words are still what is named (`OptionReader.keeps`). The
+    line is asked again, with both sides. One fewer line counted: 104 / 39 / 60.
+  - No line counted before Stage 4E is asked or left out after it: the two runs compared line by line.
+  - What is still asked, by kind, and the cheap gains not taken so that the set stays held out:
+    `docs/reports/stage-4e.md`, "What is still asked".
+  - Check: `NutritionWiderTableTest.oneOfTwoIsChosenNeverAddedAndNeverGuessed` (the pearl onions),
+    `NutritionHeldOutTest` (re-pinned). The gate on this tree.
 

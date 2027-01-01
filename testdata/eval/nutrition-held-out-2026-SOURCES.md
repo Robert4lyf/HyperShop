@@ -19,8 +19,13 @@ dropped afterwards. The file was written by grouping the lines by their `source`
 87 of 203 lines counted, 45 left out, 71 asked; `docs/reports/stage-4e-held-out-before.md`, the headline figures only
 were looked at). The foods, names and rules of Stage 4E were then written from CoFID's own list of rows, from the
 recipe that prompted the work and from the fifteen recipes of Stage 4A's audit, and committed with this file's new
-figures pinned. Only after that commit were the lines still asked about read, to report them. No name or rule was added
-for a line of this file, before or after.
+figures pinned (`[4E-1]`, `07873ef`: 105 counted, 39 left out, 59 asked). Only after that commit were the lines read, to
+report them. No food and no name was added for a line of this file, before or after. One rule was changed because of
+it, afterwards, and is said here because it is the exception: "500g pearl onions or small shallots" was being counted
+as shallots, a side the table does not know having been completed with the other side's words. That is a wrong
+reading, not a missing one; it was put right in `[4E-2]` and the line is asked again, so the figures are 104 counted,
+39 left out and 60 asked. Several cheaper gains the reading showed were not taken, so that the set stays held out
+(`docs/reports/stage-4e.md`, "What is still asked").
 
 What it is not: large, or a sample of anyone's cooking. Three of the eighteen are chicken tikka masala, because that is
 what the parser's sets happened to hold. Servings are not in the source files, so nothing here is per portion.

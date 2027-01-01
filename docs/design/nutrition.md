@@ -296,7 +296,7 @@ list under a table's version, so every recipe's is asked once more, as after any
 - The estimate is of the ingredients. Cooking losses, fat left in the pan, water boiled off and what is left on a plate
   are not modelled. Raw and cooked foods are different rows, chosen by what the line says.
 - Still asked, by kind (as of 4E: 48 of 186 lines on the fifteen recipes of `docs/reports/stage-4a-coverage.md`, where
-  it was 57; 59 of 203 on eighteen held-out UK recipes, where it was 71; `docs/reports/stage-4e.md`):
+  it was 57; 60 of 203 on eighteen held-out UK recipes, where it was 71; `docs/reports/stage-4e.md`):
   - *No typical weight*: chicken breasts and other cuts, eggs in a UK recipe, a cup of something chopped or shredded,
     brown sugar by the spoon, tortillas by the each, a tin of a food with no sourced drained proportion.
   - *Not in the table*: chipotle, Thai curry pastes, salsa, wine and spirits.

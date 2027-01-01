@@ -55,9 +55,10 @@ asked; it says nothing of whether a figure is right, which the other tests do.
 | Stage 4A's fifteen recipes, before (`stage-4a-coverage.md`) | 186 | 78 | 41 | 10 | 57 | 0 of 15 |
 | The same, now (`stage-4e-coverage.md`) | 186 | 100 | 28 | 10 | 48 | 0 of 15 |
 | Eighteen held-out UK recipes, before (`stage-4e-held-out-before.md`) | 203 | 87 | 45 | 0 | 71 | 0 of 18 |
-| The same, now (`stage-4e-held-out.md`) | 203 | 105 | 39 | 0 | 59 | 0 of 18 |
+| The same, at `[4E-1]` | 203 | 105 | 39 | 0 | 59 | 0 of 18 |
+| The same, now (`stage-4e-held-out.md`), one wrong reading put right | 203 | 104 | 39 | 0 | 60 | 0 of 18 |
 
-On the held-out recipes that is 43% of lines counted before and 52% now, and 35% asked before and 29% now. It is an
+On the held-out recipes that is 43% of lines counted before and 51% now, and 35% asked before and 30% now. It is an
 improvement and it is not a transformation: no recipe of the thirty-three is yet answered without a question. Where
 the gain is and is not:
 
@@ -65,13 +66,48 @@ the gain is and is not:
 - Seasonings left out: 33 to 27 and 30 to 17. The rest have no spoon weight for the form they are in, or no amount.
 - Needs a weight: 15 to 16 and 15 to 15. This is the bucket that did not move, and it is mostly chicken pieces, eggs,
   and things measured by the cup once chopped. It is a want of sources, not of effort (below).
-- One of two: 8 to 6 and 10 to 8. These are still questions, by the rule that a choice is never made for you; what
+- One of two: 8 to 7 and 10 to 8. These are still questions, by the rule that a choice is never made for you; what
   changed is that each is now one tap with its sides shown, where before the line had to be worked out by hand.
 
 The held-out set is `testdata/eval/nutrition-held-out-2026.json`: eighteen UK recipes already in the repository for the
 ingredient parser, chosen by title alone and frozen before any food or name was added, and never used for nutrition
 before. How it was chosen and in what order things were done: `nutrition-held-out-2026-SOURCES.md`. It is small, and
 three of the eighteen are the same dish.
+
+## What is still asked on the held-out recipes
+
+Read after `[4E-1]` was committed with its counts pinned, and not before. The two runs were compared line by line:
+
+- 17 lines are counted that were not: braising steak, a baguette, dried marjoram, beef stock (twice), onion granules,
+  two aubergines, passata, and nine seasonings by the spoon (paprika, oregano, chilli powder, cinnamon, cayenne,
+  Worcestershire sauce).
+- 3 moved from asked to left out and listed: mustard powder, a stock cube, "2 beef stock cubes or stock pots".
+- **No line that was counted before is asked or left out now.**
+- **One line was counted wrongly at `[4E-1]`, and is asked again.** "500g pearl onions or small shallots, peeled" read
+  as 500 g of shallots: the side the table does not know had been completed with the other side's words. That is a
+  choice made for you, which the rule forbids. A side now borrows from the other only where its own words are still
+  what is named. It is the one change made because of this set, and it took a counted line away.
+
+The 60 still asked, by what would answer them:
+
+| Kind | Lines | Examples |
+|---|---|---|
+| A piece of chicken, a lemon or lime, an egg yolk: no UK weight for one | 8 | "8 boneless, skinless chicken breasts", "6 boneless chicken thighs", "1 lemon", "2 egg yolks" |
+| A size the measured weight does not have | 2 | "2 large aubergines" (the report has no sizes) |
+| A spoon or a millilitre of something with no weight for it | 5 | "2-3 tbsp mango chutney", "2 tablespoons ground almonds", "220ml light coconut milk" |
+| A name the table does not have | 16 | "300g bacon lardons", "12 beef meatballs", "2 tbsp chipotle chilli paste", "125ml of white wine", "400g can Mutti chopped tomatoes" (a brand), "750g waxy potatoes" |
+| One of several, and the line does not say which | 8 | "500g lean minced beef", "3 tbsp milk", "150ml natural yogurt", "1 x 400g tin of plum tomatoes" |
+| One of two | 7 | "3 large or 6 normal carrots", "2 red or yellow peppers", "groundnut or vegetable oil" |
+| No amount | 5 | "olive oil", "small knob butter" |
+| The reader was not sure of the line | 7 | "2 bottles cheap red wine", "1 small handful of flaked almonds", "1 large egg, plus 1 egg yolk" |
+| A tin with no sourced drained proportion | 1 | "2 x 400g cans black beans drained and rinsed" |
+| A celery stick named, not counted by the stick | 2 | "1 celery stick, finely chopped" |
+
+Some of these would be cheap to answer and were **not** answered, because a name added for a line of this set would
+make it no longer held out. They are the next step, to be done against another set: "celery stick" as a stalk of
+celery; "chicken tikka masala paste" beside "tikka masala paste"; kidney beans "in water" and tuna "in olive oil" as
+the rows CoFID has under those very words; a tin of plum tomatoes as tinned tomatoes; a weight for a millilitre of
+light coconut milk.
 
 ## Every new cell and weight, against its source
 

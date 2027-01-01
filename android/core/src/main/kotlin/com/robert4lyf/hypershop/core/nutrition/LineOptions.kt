@@ -125,7 +125,8 @@ internal class OptionReader(
     /**
      * The side with what it leaves out taken from the other: the other's last words after it ("vegetable" and "oil"),
      * or the other's first words before it ("chicken stock" and "cube"). Only a reading that names a food the table
-     * has; the longest borrowed first.
+     * has, and only one in which the side's own words are still what is named: "pearl onions" is not made into the
+     * shallots on the other side by borrowing their words. The longest borrowed first.
      */
     private fun completed(
         s: Side,
@@ -134,13 +135,29 @@ internal class OptionReader(
     ): List<String>? {
         for (j in 1 until other.words.size) {
             val words = s.words + other.words.drop(j)
-            if (known(amount, words)) return words
+            if (keeps(s, amount, words)) return words
         }
         for (i in other.words.size - 1 downTo 1) {
             val words = other.words.take(i) + s.words
-            if (known(amount, words)) return words
+            if (keeps(s, amount, words)) return words
         }
         return null
+    }
+
+    /**
+     * [words] name a food the table has, and every word of [s] is in the name it was read by or says nothing of the
+     * food (a size, a cut): the side is completed, not replaced.
+     */
+    private fun keeps(
+        s: Side,
+        amount: List<String>,
+        words: List<String>,
+    ): Boolean {
+        val read = parser.parse((amount + words).joinToString(" "))
+        if (reader.match(read) is FoodMatch.None) return false
+        val named = FoodNames.words(read.name).map(FoodNames::singular).toSet()
+        val own = FoodNames.words(s.words.joinToString(" "))
+        return own.all { FoodNames.singular(it) in named || reader.saysNothingOfTheFood(listOf(it)) }
     }
 
     private companion object {
