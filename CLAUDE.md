@@ -138,6 +138,12 @@ and retry; `verify.sh` already does.
   exactly. An edit changes portions and time only (and what was typed, for something typed). Nothing known is never 0:
   a recipe with no portions set, or a batch frozen before v23, is logged as not known, and today's recipe is never
   passed off as an old batch's figures. A day's figures are "Logged", never a total, and never say the day is complete.
+- **A portion of a saved recipe is a portion of a batch** (`CookedBatch`, `docs/design/meal-log.md`, "Batches"), and never more than
+  is left of it: checked in the transaction that writes, in `MealLog.log`, `edit` and `restore`. Only asking begins one (the review's
+  "Portions made" or "Start new batch" with "Log", or "Start" on the recipe's page): never opening, buying, planning, cooking or
+  freezing, and no date, edit or count ends or refills one. What is left is worked out (`made` − `gone` − its live meals), never
+  stored; `made` and its snapshot never change. What it serves is offered, never assumed: not known, it is asked. Meals from
+  before batches (`batchId` null) are never given one.
 - **Sharing with Health Connect is off until its switch is tapped** (`docs/design/health-connect.md`), and that tap is
   the only thing that asks for the permission (`WRITE_NUTRITION`, the only health permission: `check_manifest.py`).
   Only the meal log is shared, a record per logged meal, made from its snapshot and portions by `HealthMapper` and from

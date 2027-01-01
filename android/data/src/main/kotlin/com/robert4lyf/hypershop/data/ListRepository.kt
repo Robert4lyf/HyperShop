@@ -33,10 +33,14 @@ import com.robert4lyf.hypershop.core.model.QtyBase
 import com.robert4lyf.hypershop.core.model.QtyUnit
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
+import com.robert4lyf.hypershop.core.nutrition.BatchPortions
+import com.robert4lyf.hypershop.core.nutrition.CookedBatch
+import com.robert4lyf.hypershop.core.nutrition.Exact
 import com.robert4lyf.hypershop.core.nutrition.FigureSource
 import com.robert4lyf.hypershop.core.nutrition.MealSnapshot
 import com.robert4lyf.hypershop.core.nutrition.NutritionCalculator
 import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
+import com.robert4lyf.hypershop.core.nutrition.RecipeNutrition
 import com.robert4lyf.hypershop.core.nutrition.Usual
 import com.robert4lyf.hypershop.core.nutrition.UsualChange
 import com.robert4lyf.hypershop.core.nutrition.UsualEntry
@@ -1105,27 +1109,44 @@ class ListRepository(
     internal suspend fun portionNow(
         key: String,
         source: FigureSource,
-    ): MealSnapshot? =
-        nutritionSource(key)?.let {
-            MealSnapshot.of(nutritionCalculator.estimate(it.lines, it.locale, it.servings, it.edits, it.usual), source, clock())
-        }
+    ): MealSnapshot? = nutritionSource(key)?.let { MealSnapshot.of(estimate(it), source, clock()) }
+
+    internal fun estimate(of: NutritionSource): RecipeNutrition =
+        nutritionCalculator.estimate(of.lines, of.locale, of.servings, of.edits, of.usual)
+
+    /** How many the saved recipe [key] was last put on the list for, while that is likely what is being cooked; else null. */
+    internal suspend fun cookingFor(key: String): Int? = dao.lastPlanned(key)?.takeIf { clock() - it.addedAt < COOKED_WITHIN_MS }?.servings
 
     /**
      * [portions] of [name] into the freezer; more of the same thing frozen on the same day joins it. Null, and nothing
      * written, for a blank name, or when there would be more than [MAX_PORTIONS] of it.
+     *
+     * [from]: they leave that batch of the recipe, as the screen showed it, in the same transaction, and hold what its
+     * portions hold. Null, and nothing written, when it has changed since or has not as many left. Without it the
+     * freezer is filled as it always was, and no batch is touched.
      */
     suspend fun putInFreezer(
         name: String,
         portions: Int,
         frozenOn: LocalDate,
         libraryKey: String? = null,
+        from: CookedBatch? = null,
     ): Long? =
         db.withTransaction {
             val called = name.trim().take(MAX_TITLE).trim()
             val key = libraryKey?.takeIf { it.length in 1..MAX_URL }
             if (called.isEmpty() || portions < 1 || !freezable(frozenOn)) return@withTransaction null
+            val cooked = from?.let { CookedBatches.of(dao, it.id) }
+            if (from != null && (cooked != from || cooked.libraryKey != key || cooked.left < Exact.of(portions.toLong()))) {
+                return@withTransaction null
+            }
             // A saved recipe's batch keeps what a portion of it holds today: the recipe may be another by the time it is eaten.
-            val batch = key?.let { portionNow(it, FigureSource.BATCH) }
+            val batch =
+                if (cooked != null) {
+                    cooked.snapshot.let { if (it.any) it.copy(source = FigureSource.BATCH) else it }
+                } else {
+                    key?.let { portionNow(it, FigureSource.BATCH) }
+                }
             val same =
                 dao.freezer().firstOrNull {
                     it.frozenOn == frozenOn.toEpochDay() && it.libraryKey == key &&
@@ -1135,6 +1156,7 @@ class ListRepository(
                 }
             val total = portions + (same?.portions ?: 0)
             if (total > MAX_PORTIONS) return@withTransaction null
+            if (cooked != null && !CookedBatches.takeFrom(dao, cooked, Exact.of(portions.toLong()))) return@withTransaction null
             val new =
                 dao.putFreezerEntry(
                     same?.copy(portions = total) ?: FreezerEntryEntity(0, key, called, total, frozenOn.toEpochDay(), batch?.encode()),
@@ -1156,11 +1178,23 @@ class ListRepository(
             was
         }
 
-    /** Undo of [putInFreezer]: those [portions] out again, whatever was there before them or was taken since. */
+    /**
+     * Undo of [putInFreezer]: those [portions] out again, whatever was there before them or was taken since. Put in
+     * [from] a batch, as many as really come out of the freezer go back to it, in the same transaction.
+     */
     suspend fun takeBackFrozen(
         id: Long,
         portions: Int,
-    ) = db.withTransaction { dao.freezer().firstOrNull { it.id == id }?.let { setPortions(id, it.portions - portions) } }
+        from: String? = null,
+    ) = db.withTransaction {
+        val line = dao.freezer().firstOrNull { it.id == id } ?: return@withTransaction
+        setPortions(id, line.portions - portions)
+        val batch = from?.let { dao.cookedBatch(it) } ?: return@withTransaction
+        // Never more than are said to have gone from it: how many are left may have been said by hand since.
+        val gone = BatchPortions.decode(batch.gone) ?: return@withTransaction
+        val back = minOf(Exact.of(minOf(portions, line.portions).toLong()), gone)
+        BatchPortions.encode(gone - back)?.let { dao.updateCookedBatch(batch.copy(gone = it)) }
+    }
 
     /** What it is called, how many and when it was frozen, corrected. A saved recipe's portions keep the recipe's name. */
     suspend fun editFrozen(
@@ -2659,6 +2693,8 @@ class ListRepository(
             check(dao.pendingLibraryEdits().isEmpty()) { "Finish saving ingredient preferences before exporting a backup" }
             val meta = dao.meta()!!
             val itemIds = dao.items().map { it.id }.toSet()
+            val batches = dao.cookedBatches().filter { CookedBatches.sound(it) }
+            val batchIds = batches.map { it.id }.toSet()
             BackupData(
                 listRev = meta.listRev,
                 nextId = meta.nextId,
@@ -2693,7 +2729,10 @@ class ListRepository(
                 // As a restore would accept it: a row that can't be read is nobody's usual anything, and is left behind.
                 nutritionUsual = dao.nutritionUsual().filter { soundUsual(it) != null },
                 // The deleted ones too: a meal's id is never used again, and a later sync must hear that it went.
-                mealLog = dao.allMealLog().filter { MealLog.sound(it) },
+                // One of a batch that can't be read is a meal all the same, of no batch.
+                mealLog =
+                    dao.allMealLog().filter { MealLog.sound(it) }.map { if (it.batchId in batchIds) it else it.copy(batchId = null) },
+                cookedBatches = batches,
                 arrangementVersion = 1,
             ).withKnownStores()
         }
@@ -2728,6 +2767,7 @@ class ListRepository(
             dao.clearFreezer()
             dao.clearNutritionUsual()
             dao.clearMealLog()
+            dao.clearCookedBatches()
             // The log is another log now. Sharing it with Health Connect stops until it is turned on again, and
             // nothing is sent because of a restore (docs/design/health-connect.md).
             HealthShare.restored(dao)
@@ -2784,6 +2824,7 @@ class ListRepository(
             dao.insertCollections(b.collections)
             dao.insertFreezer(b.freezer)
             dao.insertNutritionUsual(b.nutritionUsual)
+            dao.insertCookedBatches(b.cookedBatches)
             dao.insertMealLogs(b.mealLog)
             dao.putCollectionRecipes(b.collectionRecipes)
             val ranks =
@@ -2825,7 +2866,8 @@ class ListRepository(
     private fun skipRecipeIds(b: BackupData) {
         val keys =
             b.recipeNotes.map { it.libraryKey } + b.plannedMeals.map { it.libraryKey } + b.collectionRecipes.map { it.libraryKey } +
-                b.freezer.mapNotNull { it.libraryKey } + b.recipes.mapNotNull { it.libraryKey } + b.mealLog.mapNotNull { it.libraryKey }
+                b.freezer.mapNotNull { it.libraryKey } + b.recipes.mapNotNull { it.libraryKey } + b.mealLog.mapNotNull { it.libraryKey } +
+                b.cookedBatches.map { it.libraryKey }
         val rows = keys.filter { it.startsWith("r:") }.mapNotNull { it.drop(2).toLongOrNull() }
         val last = rows.filter { it in 1..Int.MAX_VALUE }.maxOrNull() ?: return
         val sql = db.openHelper.writableDatabase
@@ -2860,6 +2902,9 @@ class ListRepository(
         const val MAX_COOKING_NOTES = 4_000
 
         const val MAX_COLLECTION_NAME = 40
+
+        /** How long after a recipe went on the list it is likely still that size that is being cooked. */
+        const val COOKED_WITHIN_MS = 14 * 24 * 60 * 60 * 1000L
 
         /** The most portions of one thing frozen on one day. */
         const val MAX_PORTIONS = 99

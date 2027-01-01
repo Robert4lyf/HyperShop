@@ -182,6 +182,7 @@ fun MealLogScreen(
                     actions.onDelete(meal)
                 },
                 onDismiss = { editing = null },
+                most = meal.batchId?.let { ui.batches[it] }?.let { it.left + meal.portions },
             )
         }
     }

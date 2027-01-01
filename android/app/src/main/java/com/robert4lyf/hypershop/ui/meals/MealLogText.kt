@@ -1,5 +1,7 @@
 package com.robert4lyf.hypershop.ui.meals
 
+import com.robert4lyf.hypershop.core.nutrition.BatchPortions
+import com.robert4lyf.hypershop.core.nutrition.CookedBatch
 import com.robert4lyf.hypershop.core.nutrition.Coverage
 import com.robert4lyf.hypershop.core.nutrition.DayFigure
 import com.robert4lyf.hypershop.core.nutrition.EatenAt
@@ -29,7 +31,7 @@ internal object MealLogText {
     /** On a logged frozen portion whose figures are the recipe's of the day it was logged: never read as the batch's. */
     const val FROZEN_BY_RECIPE = "From the freezer · by the recipe as it was when logged, not the batch's own figures"
 
-    /** Under the tick that values an old freezer batch by today's recipe: what the figures then are, and are not. */
+    /** Under the tick that values a batch by today's recipe: what the figures then are, and are not. */
     const val RECIPE_NOT_BATCH = "An estimate from the recipe as it is today. Not what this batch held."
 
     /** One line under the day's figures, only when one of them is short: what "partial" and "not known" mean here. */
@@ -99,12 +101,20 @@ internal object MealLogText {
             else -> "From the freezer"
         }
 
-    /** "Logged 1½ portions of Chilli". */
+    /** "Logged 1½ portions of Chilli", and what that leaves of its batch: " · 2½ of 4 left". */
     fun logged(
         meal: LoggedMeal,
         takenOut: Int = 0,
+        batch: CookedBatch? = null,
     ): String =
-        "Logged ${PortionCount.portions(meal.portions)} of ${meal.name}" + if (takenOut > 0) " · $takenOut out of the freezer" else ""
+        "Logged ${PortionCount.portions(meal.portions)} of ${meal.name}" +
+            (if (takenOut > 0) " · $takenOut out of the freezer" else "") + batch?.let { " · ${BatchPortions.label(it)}" }.orEmpty()
+
+    /** "Chilli · 2 of 4 left". */
+    fun batch(
+        name: String,
+        b: CookedBatch,
+    ): String = "$name · ${BatchPortions.label(b)}"
 
     /** One nutrient of a day's logged meals: its name, what is known of it, and whether that is short. */
     data class DayLine(
@@ -129,13 +139,14 @@ internal object MealLogText {
 
     fun meals(n: Int) = if (n == 1) "1 meal" else "$n meals"
 
-    /** Why an Undo of a logged meal did nothing, where there is something to say. Undone, or undone already: nothing. */
+    /** Why an Undo of a logged or a deleted meal did nothing, where there is something to say. Undone, or undone already: nothing. */
     fun notUndone(result: UndoResult): String? =
         when (result) {
             UndoResult.UNDONE, UndoResult.ALREADY -> null
             UndoResult.CHANGED -> "Not undone: the meal was changed since"
             UndoResult.FREEZER_CHANGED -> "Not undone: that freezer line has changed"
             UndoResult.NO_ROOM -> "Not undone: no room on that freezer line"
+            UndoResult.NONE_LEFT -> "Not undone: not enough left in that batch"
             UndoResult.RESTORED -> "Not undone: a backup was restored since"
         }
 

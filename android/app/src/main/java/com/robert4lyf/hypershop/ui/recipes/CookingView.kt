@@ -41,6 +41,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.robert4lyf.hypershop.core.model.Rational
+import com.robert4lyf.hypershop.core.nutrition.CookedBatch
 import com.robert4lyf.hypershop.core.parse.LineScaler
 import com.robert4lyf.hypershop.ui.common.ServingsStepper
 import com.robert4lyf.hypershop.ui.common.rememberOpenLink
@@ -59,11 +60,11 @@ import java.time.LocalDate
 internal fun CookingView(
     detail: RecipeDetail,
     today: LocalDate,
-    onFreeze: (Int, LocalDate) -> Unit,
+    onFreeze: (Int, LocalDate, CookedBatch?) -> Unit,
     /** "Mark as cooked" (true), offered while it is ready to cook, and its Undo (false). */
     onCooked: (Boolean) -> Unit = {},
-    /** "Log meal": the review of a portion eaten. Nothing else here logs one. */
-    onLog: () -> Unit = {},
+    /** "Log meal": the review of a portion eaten, of what is being cooked for that many. Nothing else here logs one. */
+    onLog: (Int?) -> Unit = {},
     onClose: () -> Unit,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -176,7 +177,10 @@ internal fun CookingView(
                                 Text(PUT_IN_FREEZER)
                             }
                             // Eaten is its own thing to say: cooked, or frozen, is neither.
-                            FilledTonalButton(onClick = onLog, modifier = Modifier.heightIn(min = 48.dp).testTag("cooking-log")) {
+                            FilledTonalButton(
+                                onClick = { onLog(people.takeIf { it > 0 }) },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("cooking-log"),
+                            ) {
                                 Text(com.robert4lyf.hypershop.ui.meals.MealLogText.LOG_MEAL)
                             }
                         }

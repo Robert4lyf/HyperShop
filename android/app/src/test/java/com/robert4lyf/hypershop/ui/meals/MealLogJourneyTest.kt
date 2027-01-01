@@ -34,6 +34,7 @@ import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.nutrition.Exact
 import com.robert4lyf.hypershop.core.nutrition.FigureSource
 import com.robert4lyf.hypershop.core.nutrition.MealKind
+import com.robert4lyf.hypershop.core.nutrition.NewBatch
 import com.robert4lyf.hypershop.core.nutrition.Nutrient
 import com.robert4lyf.hypershop.core.nutrition.NutritionCalculator
 import com.robert4lyf.hypershop.core.nutrition.NutritionEdits
@@ -225,7 +226,7 @@ class MealLogJourneyTest {
         compose.onNodeWithTag("log-confirm").performClick()
         runCatching { compose.onNodeWithTag("log-confirm").performClick() }
         compose.mainClock.autoAdvance = true
-        waitText("Logged 1½ portions of Cake")
+        waitText("Logged 1½ portions of Cake · 2½ of 4 left")
         waitFor { rows(c).isNotEmpty() }
         val meal = live(c).single()
         assertEquals(1, rows(c).size)
@@ -321,7 +322,7 @@ class MealLogJourneyTest {
         assertEquals(emptyList<MealLogEntity>(), rows(c))
         compose.onNodeWithTag("log-confirm").performClick()
         waitFor { rows(c).isNotEmpty() }
-        waitText("Logged 1/3 portion of Cake")
+        waitText("Logged 1/3 portion of Cake · 3 2/3 of 4 left")
         assertEquals(Exact.of(1, 3), live(c).single().portions)
         assertEquals(1, rows(c).size)
     }
@@ -362,6 +363,8 @@ class MealLogJourneyTest {
         compose.onNodeWithTag("cooking-cooked").performClick()
         scrollCooking("cooking-freeze")
         compose.onNodeWithTag("cooking-freeze").performClick()
+        compose.onNodeWithTag("freezer-from-batch").assertDoesNotExist()
+        compose.onNodeWithTag("freezer-portions-fewer").performClick()
         compose.onNodeWithTag("freezer-save").performClick()
         waitFor { frozen(c).isNotEmpty() }
         assertEquals(emptyList<MealLogEntity>(), rows(c))
@@ -369,9 +372,14 @@ class MealLogJourneyTest {
         scrollCooking("cooking-log")
         compose.onNodeWithTag("cooking-log").performClick()
         wait("log-figures")
+        // Three of the four it made have just gone in the freezer: one is left to eat.
+        compose.onNodeWithTag("batch-made").assertTextContains("4")
+        compose.onNodeWithTag("batch-left-now").assertTextContains("1")
+        compose.onNodeWithTag("eaten-1.5").assertIsNotEnabled()
         compose.onNodeWithTag("log-confirm").performClick()
         waitFor { rows(c).isNotEmpty() }
         assertEquals(MealKind.RECIPE, live(c).single().kind)
+        assertEquals(Exact.ZERO, runBlocking { c.batches.current(cake) }!!.left)
         // The freezer is what it was after freezing: eating a fresh portion takes nothing out.
         assertEquals(1, frozen(c).size)
         assertNotNull(runBlocking { c.db.dao().recipeNote(cake) }!!.lastCookedAt)
@@ -383,7 +391,7 @@ class MealLogJourneyTest {
         val c = saved()
         val meal =
             runBlocking {
-                val source = MealSource.Recipe(cake)
+                val source = MealSource.Recipe(cake, starts = NewBatch(Exact.of(4)))
                 (c.meals.log(LogRequest("journey-0001", source, c.now(), Exact.ONE, c.meals.preview(source)!!)) as LogResult.Logged).meal
             }
         launch(c)

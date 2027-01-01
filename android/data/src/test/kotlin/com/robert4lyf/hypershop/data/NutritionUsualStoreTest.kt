@@ -288,7 +288,12 @@ class NutritionUsualStoreTest {
         val room =
             Room.databaseBuilder(ApplicationProvider.getApplicationContext(), HyperShopDatabase::class.java, name)
                 .addCallback(HyperShopDatabase.CALLBACK)
-                .addMigrations(HyperShopDatabase.MIGRATION_21_22, HyperShopDatabase.MIGRATION_22_23, HyperShopDatabase.MIGRATION_23_24)
+                .addMigrations(
+                    HyperShopDatabase.MIGRATION_21_22,
+                    HyperShopDatabase.MIGRATION_22_23,
+                    HyperShopDatabase.MIGRATION_23_24,
+                    HyperShopDatabase.MIGRATION_24_25,
+                )
                 .allowMainThreadQueries()
                 .build()
         runBlocking {

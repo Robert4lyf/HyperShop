@@ -1784,3 +1784,24 @@ log's own screens is touched.
     is called complete.
   - Check: `HealthShareReviewTest` (34). `docs/reports/stage-4c.md`, "The review of 6e62c6d". Still not run on a phone.
 
+## Stage 4F: cooked batches (`claude/optimistic-volta-k6y5q2`, from 546885f)
+
+Asked for by the owner: a recipe that serves four could be logged as eaten for ever. Design and rules:
+`docs/design/meal-log.md`, "Batches". What was run and what was not: `docs/reports/stage-4f.md`. Separate from 4E
+(ingredient coverage, #121), whose files it doesn't touch. Nothing of the shopping list, the food table, the watch, the
+protocol, the Health Connect contract or any dependency or permission changes.
+
+- [x] [4F-1] A portion of a saved recipe is a portion of a batch, and never more than is left of it.
+  - **Reproduced first** on 546885f, from the saved recipe's own page: five portions logged of a recipe that serves four.
+  - **Pure** (`core/nutrition/CookedBatch.kt`): `CookedBatch`, `NewBatch`, `BatchPortions` (exact fractions, up to 99).
+  - **Kept** (schema v25, additive): table `CookedBatch`; `MealLog.batchId`. Meals from before are of no batch and stay so.
+  - **The store**: `CookedBatches` (begin one, undo that, put right what is left); `MealLog.log`, `edit`, `restore` hold to
+    what is left in the transaction that writes; `undo` takes a batch its meal began; `putInFreezer(from)` moves portions.
+  - **Backup**: `cookedBatches`; a file whose batch was eaten more than it made is refused whole; an older file has none.
+  - **The screens**: "Portions made" in the first review; "3 of 4 left" and "Start new batch" in the review and on the
+    recipe's page; the same batch from the cooking view and "+"; "From the batch" when freezing.
+  - Check: `CookedBatchTest` (7, `:core`); `CookedBatchStoreTest` (27), `MigrationTest` (+1, v24 to v25, and v1 all the
+    way) (`:data`); `CookedBatchJourneyTest` (13, through the app's own shell; one at 320 dp wide with text at 200%)
+    (`:app`). Nine deliberate breakages, each caught. Screenshots: `docs/screenshots/*batch*.png`,
+    `log-meal-none-left-light.png`.
+  - Not run on a phone, and limits: KNOWN_ISSUES 92.

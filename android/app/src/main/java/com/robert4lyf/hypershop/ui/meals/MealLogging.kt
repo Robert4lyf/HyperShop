@@ -7,7 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.robert4lyf.hypershop.core.nutrition.CookedBatch
 import com.robert4lyf.hypershop.core.nutrition.EatenAt
+import com.robert4lyf.hypershop.core.nutrition.Exact
+import com.robert4lyf.hypershop.core.nutrition.NewBatch
 import com.robert4lyf.hypershop.data.LogRequest
 import com.robert4lyf.hypershop.data.LogResult
 import com.robert4lyf.hypershop.data.MealPreview
@@ -21,8 +24,10 @@ import java.util.UUID
 
 /** What a review is of: a saved recipe's portion, a portion of a freezer line, or something else by name. */
 sealed interface LogTarget {
+    /** [cookingFor]: how many it is being cooked for, when the screen it is logged from says. */
     data class Recipe(
         val libraryKey: String,
+        val cookingFor: Int? = null,
     ) : LogTarget
 
     data class Frozen(
@@ -33,7 +38,7 @@ sealed interface LogTarget {
 
     fun encode(): String =
         when (this) {
-            is Recipe -> "r:$libraryKey"
+            is Recipe -> "r${cookingFor ?: ""}:$libraryKey"
             is Frozen -> "f:$freezerId"
             Other -> "o"
         }
@@ -43,8 +48,11 @@ sealed interface LogTarget {
             when {
                 text == null -> null
                 text == "o" -> Other
-                text.startsWith("r:") -> Recipe(text.drop(2))
                 text.startsWith("f:") -> text.drop(2).toLongOrNull()?.let(::Frozen)
+                text.startsWith("r") && ':' in text -> {
+                    val (people, key) = text.drop(1).split(':', limit = 2)
+                    Recipe(key, people.toIntOrNull())
+                }
                 else -> null
             }
     }
@@ -89,12 +97,19 @@ class LogMealState internal constructor(
 @Composable
 fun rememberLogMeal(): LogMealState = rememberSaveable(saver = LogMealState.Saver) { LogMealState(null, null) }
 
-/** What a "Log meal" review needs from the app: what would be logged, the clock on the wall, and the logging itself. */
+/**
+ * What a "Log meal" review needs from the app: what would be logged, the clock on the wall, and the logging itself; and
+ * for a recipe's batch, its other two doings, each with the recipe's name to say it by.
+ */
 class MealActions(
     val preview: suspend (MealSource) -> MealPreview? = { null },
     val log: (LogRequest) -> Unit = {},
     val now: () -> EatenAt = { EatenAt.at(System.currentTimeMillis(), ZoneId.systemDefault()) },
     val zone: () -> ZoneId = { ZoneId.systemDefault() },
+    /** Another batch after the one shown, with no meal logged. */
+    val startBatch: (String, CookedBatch, NewBatch) -> Unit = { _, _, _ -> },
+    /** How many are left of the batch shown, put right. */
+    val setLeft: (String, CookedBatch, Exact) -> Unit = { _, _, _ -> },
 ) {
     val today: LocalDate get() = now().date
 }
@@ -116,7 +131,39 @@ class MealLogging(
             log = { request -> c.applicationScope.launch { log(request) } },
             now = { c.now() },
             zone = { ZoneId.systemDefault() },
+            startBatch = { name, was, new -> c.applicationScope.launch { startBatch(name, was, new) } },
+            setLeft = { name, shown, left -> c.applicationScope.launch { setLeft(name, shown, left) } },
         )
+
+    private suspend fun startBatch(
+        name: String,
+        was: CookedBatch,
+        new: NewBatch,
+    ) {
+        c.awaitReady()
+        val begun = c.batches.start(was.libraryKey, was, new) ?: return say(UiMessage(MealLogText.CHANGED))
+        say(
+            UiMessage(
+                MealLogText.batch(name, begun),
+                undo = { if (!c.batches.undoStart(begun)) say(UiMessage(MealLogText.CHANGED)) },
+            ),
+        )
+    }
+
+    private suspend fun setLeft(
+        name: String,
+        shown: CookedBatch,
+        left: Exact,
+    ) {
+        c.awaitReady()
+        val now = c.batches.setLeft(shown, left) ?: return say(UiMessage(MealLogText.CHANGED))
+        say(
+            UiMessage(
+                MealLogText.batch(name, now),
+                undo = { if (c.batches.setLeft(now, shown.left) == null) say(UiMessage(MealLogText.CHANGED)) },
+            ),
+        )
+    }
 
     /** One meal, or none and why. A request already answered ([LogResult.Already]) says nothing twice. */
     suspend fun log(request: LogRequest): LogResult {
@@ -126,7 +173,7 @@ class MealLogging(
             is LogResult.Logged ->
                 say(
                     UiMessage(
-                        MealLogText.logged(result.meal, result.takenOut),
+                        MealLogText.logged(result.meal, result.takenOut, result.cooked),
                         // Whole, or nothing and why: an Undo that could only half undo does neither half.
                         undo = { MealLogText.notUndone(c.meals.undo(result))?.let { say(UiMessage(it)) } },
                     ),

@@ -22,7 +22,7 @@ enum class MealKind { RECIPE, FROZEN, OTHER }
 
 /** Where a logged portion's figures came from. */
 enum class FigureSource {
-    /** Worked out from the saved recipe as it stood when the meal was logged. */
+    /** Worked out from the saved recipe as it stood when the meal was logged, or when the batch it is of was begun. */
     RECIPE,
 
     /** The freezer batch's own figures, taken when it was frozen. */
@@ -243,18 +243,19 @@ object PortionCount {
     fun valid(e: Exact): Boolean = e.isPositive && e <= MAX && e.den <= java.math.BigInteger.valueOf(MAX_DEN)
 
     /** What was typed, exactly, or null: never the nearest thing to it. */
-    fun parse(typed: String): Exact? {
+    fun parse(typed: String): Exact? = read(typed)?.takeIf(::valid)
+
+    /** What was typed as a number of portions of any size, nought included: "1.25", "3/4", "1 1/2"; or null. */
+    internal fun read(typed: String): Exact? {
         val t = typed.trim()
-        val e =
-            when {
-                DECIMAL.matches(t) -> Exact.parseDecimal(t)
-                else ->
-                    FRACTION.matchEntire(t)?.let { m -> over(m.groupValues[1], m.groupValues[2]) }
-                        ?: MIXED.matchEntire(t)?.let { m ->
-                            over(m.groupValues[2], m.groupValues[3])?.let { Exact.of(m.groupValues[1].toLong()) + it }
-                        }
-            }
-        return e?.takeIf(::valid)
+        return when {
+            DECIMAL.matches(t) -> Exact.parseDecimal(t)
+            else ->
+                FRACTION.matchEntire(t)?.let { m -> over(m.groupValues[1], m.groupValues[2]) }
+                    ?: MIXED.matchEntire(t)?.let { m ->
+                        over(m.groupValues[2], m.groupValues[3])?.let { Exact.of(m.groupValues[1].toLong()) + it }
+                    }
+        }
     }
 
     private fun over(

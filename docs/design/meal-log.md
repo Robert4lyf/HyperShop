@@ -22,7 +22,7 @@ Android only. Nothing of the watch, the protocol, Health Connect, BangGym or any
 
 1. "Log meal" on a recipe's page, at the end of the cooking view, on a freezer line, or "+" on the Meal log
    (this week's meals, the freezer, saved recipes by name, or "Something else").
-2. The review: when (today and now, each changeable; never a time still to come, to the minute: "That time hasn't
+2. The review: for a recipe, of which batch ("Batches", below); when (today and now, each changeable; never a time still to come, to the minute: "That time hasn't
    come yet." and no "Log"), how many portions (½, 1, 1½, 2, or "Other":
    "1.25", "3/4", "1 1/2"; more than none, at most 20), and what will be logged, in the card's own words ("About 476
    kcal · 37 g protein", "Partial estimate: …", "Nutrition not known: portions not set").
@@ -42,7 +42,51 @@ the portions leaving are one transaction, and exactly as many leave as were eate
 if the meal was changed since, the line is another line now, it has no room, or a backup was restored in between,
 nothing is undone and it says which ("Not undone: no room on that freezer line").
 
+## Batches (Stage 4F)
+
+What a recipe serves is not a stock of it: it can be cooked again for ever. Until 4F nothing said how much of one
+cooking was left, so a recipe that serves four could be logged any number of times. Now a portion of a saved recipe is
+a portion of a **batch**: one cooking of it, which made so many and is eaten once.
+
+- **The first meal** of a recipe with no batch asks "Portions made" in the review, starting at what the recipe makes
+  (its portions for nutrition, else its servings), scaled to what the cooking view is set to or what it was last put on
+  the list for (within 14 days). Where the recipe doesn't say, the field is empty and "Log" waits. "Log" writes the
+  batch and the meal together. "Left now" is asked as well where it may not be all of it: portions were logged before
+  there were batches, or frozen in the last few days.
+- **After that** the review and the recipe's page say "3 of 4 left". A choice over what is left is disabled, typed ones
+  too; a part left over has a choice of its own. At 0 nothing can be logged but "Start new batch".
+- **"Start new batch"** is the only way to another, in the review (begun by its "Log") or from "3 of 4 left" on the
+  recipe's page (begun by "Start"), where "Portions left" can also be put right. That logs nothing: some was given away.
+- **Everywhere the same batch**: the recipe's page, the cooking view, "+" with this week's meals or a saved recipe.
+
+Rules:
+
+1. **Only asking begins a batch.** Opening a page or the review, shopping, planning, "ready to cook", "Mark as cooked"
+   and freezing begin none. No date, edit or count ends or refills one.
+2. **What is left is worked out**: what it made, less what went another way (`gone`), less the meals of it that are not
+   deleted. Never stored, so a delete or a smaller portion gives back by itself. All exact fractions.
+3. **The cap is in the store**, in the transaction that writes: `log`, `edit` (only the increase), `restore`. A review is
+   of the batch it showed, with as much left (`isWhatWasShown`), so of two open on the last portion one is logged and
+   the other says "That has changed since. Look again." An Undo of a delete that no longer fits changes nothing and says
+   "Not undone: not enough left in that batch".
+4. **A batch is what was cooked.** `made` never changes, and a portion holds what it held when the batch was begun: a
+   recipe corrected, rescaled or planned for more since changes neither. The review offers "Use the recipe as saved
+   today" where the two differ. Portions made count portions; they don't rescale the figures, which are the recipe's.
+5. **A meal keeps its batch.** An older batch with some left is no longer offered once another is begun, and still
+   holds its own meals to what it made.
+6. **Undo of the meal that began a batch** takes the batch too, if nothing else has been had from it or said of it.
+
+**The freezer.** "Put in the freezer" on a recipe with a batch has "From the batch · 3 of 4 left", ticked: the portions
+leave the batch and join the freezer in one transaction, with the batch's figures, and Undo puts back what comes out.
+Unticked, or with no batch, the freezer is as it was. What is eaten from the freezer is the freezer's and never the
+batch's. The line's own "+" and a line edited by hand are corrections of the freezer and never touch a batch.
+
+**Before batches.** What was logged before v25 is of no batch and stays so: not counted, not guessed at, not capped.
+
 ## What is kept
+
+Schema v25, additive: a table `CookedBatch` (`id`, `libraryKey`, `number`, `made`, `gone`, `snapshot`, `startedAt`; one
+`number` per recipe, the highest is the one there is) and a nullable column `MealLog.batchId`. No row is changed.
 
 Schema v23, additive: a table `MealLog` and a nullable column `FreezerEntry.batch`. No existing column, row or meaning
 changes.
@@ -105,7 +149,9 @@ and where it came from, and either can be deleted. Later, Health Connect gets on
 `BackupData.mealLog` (deleted rows included) and `FreezerEntry.batch`. A file is refused whole, before a row is
 written, if any meal does not read back, has an id that is not one or is there twice, a day, minute, offset, zone,
 portions or snapshot that cannot be, figures from a source its kind cannot have, or times out of order; or a batch
-that is not one. An older file has neither and restores with nothing logged and no batch figures. A restore replaces
+that is not one. Since v25 also `cookedBatches` and a meal's `batchId`: refused if a batch has numbers that cannot be,
+is there twice, or was eaten more than it made, or a meal is of a batch that is not there or is another recipe's. An
+older file has none, and restores with none. An older file has neither and restores with nothing logged and no batch figures. A restore replaces
 the log, as it does everything else, so the same file twice is the same rows, under the same ids and versions.
 
 ## For Health Connect later (not built)
@@ -123,4 +169,6 @@ would be left out of a record, not written as 0. No permission, dependency or co
 - One day at a time: no week view, no averages, no targets.
 - What was already in the freezer has no batch figures until it is eaten and replaced.
 - On the night the clocks go back, the second of the two 01:30s can be logged as it happens, not chosen afterwards.
+- Portions put in the freezer by its own "+", or with the batch's tick off, can be counted in both: say what is left.
+- What is left of a batch is not thrown away for you: it stays until it is eaten, put right or another is begun.
 - A review of a recipe renamed meanwhile is refused and has to be opened again. It is strict on purpose.

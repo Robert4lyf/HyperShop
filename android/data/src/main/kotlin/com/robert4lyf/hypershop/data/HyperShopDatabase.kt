@@ -10,7 +10,7 @@ import com.robert4lyf.hypershop.core.catalog.CatalogLoader
 import com.robert4lyf.hypershop.core.model.AisleCode
 
 @Database(
-    version = 24,
+    version = 25,
     exportSchema = true,
     entities = [
         MetaEntity::class, ItemEntity::class, ItemAliasEntity::class, RecipeEntity::class, RecipeLineEntity::class,
@@ -22,7 +22,7 @@ import com.robert4lyf.hypershop.core.model.AisleCode
         ShelfRankEntity::class, PendingLibraryEditEntity::class, StorePackEntity::class,
         RecipeCollectionEntity::class, CollectionRecipeEntity::class, FreezerEntryEntity::class,
         NutritionUsualEntity::class, MealLogEntity::class,
-        HealthSharingEntity::class, HealthLedgerEntity::class,
+        HealthSharingEntity::class, HealthLedgerEntity::class, CookedBatchEntity::class,
     ],
 )
 abstract class HyperShopDatabase : RoomDatabase() {
@@ -338,6 +338,27 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 }
             }
 
+        /**
+         * v25: batches of saved recipes ([CookedBatchEntity]), and which one a logged meal is of ([MealLogEntity.batchId]).
+         * A new table and a new nullable column: every meal there was is as it was, and is of no batch, because nobody
+         * said which it was of. No recipe has a batch until you begin one.
+         */
+        val MIGRATION_24_25: Migration =
+            object : LiveKeyMigration(24, 25) {
+                override fun migrateTables(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `CookedBatch` (`id` TEXT NOT NULL, `libraryKey` TEXT NOT NULL, " +
+                            "`number` INTEGER NOT NULL, `made` TEXT NOT NULL, `gone` TEXT NOT NULL, `snapshot` TEXT NOT NULL, " +
+                            "`startedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                    )
+                    db.execSQL(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS `index_CookedBatch_libraryKey_number` ON `CookedBatch` (`libraryKey`, `number`)",
+                    )
+                    db.execSQL("ALTER TABLE `MealLog` ADD COLUMN `batchId` TEXT")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_MealLog_batchId` ON `MealLog` (`batchId`)")
+                }
+            }
+
         /** Seeds aisles, the store and its aisle order, staples and Meta (PLAN §3.4, §4). */
         val CALLBACK =
             object : Callback() {
@@ -406,6 +427,7 @@ abstract class HyperShopDatabase : RoomDatabase() {
                 MIGRATION_21_22,
                 MIGRATION_22_23,
                 MIGRATION_23_24,
+                MIGRATION_24_25,
             )
                 .build()
 

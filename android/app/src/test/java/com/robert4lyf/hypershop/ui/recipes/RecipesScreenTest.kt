@@ -490,7 +490,7 @@ class RecipesScreenTest {
         val today = LocalDate.of(2026, 12, 25)
         val row = DETAIL.row.copy(cookingFor = 8, frozen = 3, frozenOn = LocalDate.of(2026, 12, 4))
         val put = mutableListOf<String>()
-        val notes = RecipeNoteActions(onFreeze = { r, n, on -> put += "${r.key} $n $on" })
+        val notes = RecipeNoteActions(onFreeze = { r, n, on, from -> put += "${r.key} $n $on${from?.let { " of ${it.id}" }.orEmpty()}" })
         var detail by mutableStateOf(DETAIL.copy(row = row))
         compose.setContent {
             HyperShopTheme(dynamicColor = false) { RecipeDetailContent(detail, onAdd = {}, notes = notes, today = today) }

@@ -214,7 +214,7 @@ class HealthShareTest {
             assertEquals(0, status().shared)
 
             // Undo of the delete: it is back, above what it was.
-            assertTrue(meals.restore(gone))
+            assertEquals(UndoResult.UNDONE, meals.restore(gone))
             assertEquals(SyncResult.DONE, health.sync())
             assertTrue(rec(m)!!.version > second.version)
             assertEquals(x("800"), rec(m)!!.energyKcal)
@@ -244,7 +244,7 @@ class HealthShareTest {
             val m = log()
             edit(m, portions = Exact.of(2))
             val gone = meals.delete(m.id, now(m).version)!!
-            assertTrue(meals.restore(gone))
+            assertEquals(UndoResult.UNDONE, meals.restore(gone))
             edit(m, portions = Exact.of(3))
             assertEquals(SyncResult.DONE, health.sync())
             // One write, of the meal as it ended up.

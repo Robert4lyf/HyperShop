@@ -38,6 +38,8 @@ fun ServingsStepper(
     more: String = "More servings",
     /** The least it goes down to. */
     least: Int = 1,
+    /** The most it goes up to. */
+    most: Int = MAX_SERVINGS,
 ) {
     var n by remember(servings) { mutableIntStateOf(servings) }
     // One node of its own (read as "Serves 4" with its two buttons), not merged into a clickable card around it.
@@ -60,7 +62,7 @@ fun ServingsStepper(
                 n += 1
                 onChange(n)
             },
-            enabled = n < MAX_SERVINGS,
+            enabled = n < most,
             modifier = Modifier.testTag("$tag-more"),
         ) { Icon(Icons.Rounded.Add, contentDescription = more) }
     }
