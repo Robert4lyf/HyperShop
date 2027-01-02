@@ -143,7 +143,9 @@ and retry; `verify.sh` already does.
   "Portions made" or "Start new batch" with "Log", or "Start" on the recipe's page): never opening, buying, planning, cooking or
   freezing, and no date, edit or count ends or refills one. What is left is worked out (`made` − `gone` − its live meals), never
   stored; `made` and its snapshot never change. What it serves is offered, never assumed: not known, it is asked. Meals from
-  before batches (`batchId` null) are never given one.
+  before batches (`batchId` null) are never given one. Portions moved from a batch to the freezer (`CookedBatches.freeze`) are a
+  line of their own (`FreezerEntry.batchId`), never joined with any other, never told by their figures or their time; and an Undo
+  that moves one goes by its `FreezerReceipt` (line, batch row, epoch just as they were) or does nothing and says why.
 - **Sharing with Health Connect is off until its switch is tapped** (`docs/design/health-connect.md`), and that tap is
   the only thing that asks for the permission (`WRITE_NUTRITION`, the only health permission: `check_manifest.py`).
   Only the meal log is shared, a record per logged meal, made from its snapshot and portions by `HealthMapper` and from

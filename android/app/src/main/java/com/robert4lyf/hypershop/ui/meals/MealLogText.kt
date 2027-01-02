@@ -145,6 +145,7 @@ internal object MealLogText {
             UndoResult.UNDONE, UndoResult.ALREADY -> null
             UndoResult.CHANGED -> "Not undone: the meal was changed since"
             UndoResult.FREEZER_CHANGED -> "Not undone: that freezer line has changed"
+            UndoResult.BATCH_CHANGED -> "Not undone: that batch has changed"
             UndoResult.NO_ROOM -> "Not undone: no room on that freezer line"
             UndoResult.NONE_LEFT -> "Not undone: not enough left in that batch"
             UndoResult.RESTORED -> "Not undone: a backup was restored since"

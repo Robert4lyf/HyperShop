@@ -506,6 +506,21 @@ data class FreezerEntryEntity(
      * portion is logged as eaten; the freezer's own counting never looks at it.
      */
     val batch: String? = null,
+    /**
+     * The cooked batch these portions were moved out of (v25, [CookedBatchEntity.id]): each such move is a line of its own,
+     * that nothing else joins. Null for everything put in the freezer on its own, and for what was there before v25.
+     */
+    val batchId: String? = null,
+)
+
+/**
+ * A freezer line as it was left or found, with the row of the batch it came out of ([FreezerEntryEntity.batchId]) and the
+ * log's epoch then: what an Undo has to find just so before it moves a portion of a batch.
+ */
+data class FreezerReceipt(
+    val line: FreezerEntryEntity,
+    val batch: CookedBatchEntity?,
+    val epoch: Long,
 )
 
 /**

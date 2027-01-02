@@ -1018,7 +1018,7 @@ class RecipesViewModel(
         portions: Int,
         frozenOn: LocalDate,
         from: CookedBatch? = null,
-    ) = viewModelScope.launch { messages.send(c.putInFreezer(row.title, portions, frozenOn, row.key, from)) }
+    ) = viewModelScope.launch { messages.send(c.putInFreezer(row.title, portions, frozenOn, row.key, from) { messages.send(it) }) }
 
     /** "Delete recipe" (what's on the list stays); Undo brings it back. */
     fun removeFromLibrary(row: LibraryRow) =

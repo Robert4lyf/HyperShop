@@ -1805,3 +1805,14 @@ protocol, the Health Connect contract or any dependency or permission changes.
     (`:app`). Nine deliberate breakages, each caught. Screenshots: `docs/screenshots/*batch*.png`,
     `log-meal-none-left-light.png`.
   - Not run on a phone, and limits: KNOWN_ISSUES 92.
+- [x] [4F-2] The review of `bc1bee0`: one finding, in moving portions from a batch to the freezer and its Undo. Reproduced
+  by six failing tests first. No new feature, no change to a screen.
+  - **A move is a line of its own.** Portions of two batches, or of a batch and put in on their own, joined one line when
+    the recipe, day and figures were the same. Now `FreezerEntry.batchId` (in v25, not released) says which batch, and
+    nothing joins that line. In the backup, and checked there.
+  - **Undo goes by a receipt**: the line, its batch's row and the epoch, just as they were, or nothing moves and it says
+    why. The same for taking a line of a batch out of the freezer and for a meal eaten from one; a batch with a line in
+    the freezer is not undone.
+  - **"Frozen lately"** counts only what went in on its own since the batch, whatever the figures or the clock.
+  - Check: `CookedBatchStoreTest` (34), `MigrationTest`, `CookedBatchJourneyTest` (14). `FreezerTest` passes as it was.
+    `docs/reports/stage-4f.md`, "The review of bc1bee0".

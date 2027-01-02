@@ -457,6 +457,10 @@ object BackupValidator {
         for (m in b.mealLog) {
             check(m.batchId == null || batches[m.batchId]?.libraryKey == m.libraryKey, "meal ${m.id.take(40)}: of no batch of its recipe")
         }
+        // And a freezer line moved out of a batch is of one in the file, of its recipe, and holds what its portions hold.
+        for (f in b.freezer) {
+            check(f.batchId == null || CookedBatches.isOf(f, batches[f.batchId]), "freezer ${f.id}: of no batch of its recipe")
+        }
         val eaten = b.mealLog.filter { it.batchId != null && it.deletedAt == null }.groupBy({ it.batchId }, { it.portions })
         for (c in b.cookedBatches.take(CookedBatches.MAX_BATCHES)) {
             check(

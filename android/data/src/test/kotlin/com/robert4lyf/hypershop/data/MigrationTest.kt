@@ -399,6 +399,10 @@ class MigrationTest {
                 )
             }
             execSQL("INSERT INTO FreezerEntry (id, libraryKey, name, portions, frozenOn, batch) VALUES (7, NULL, 'Stock', 2, 20000, NULL)")
+            execSQL(
+                "INSERT INTO FreezerEntry (id, libraryKey, name, portions, frozenOn, batch) " +
+                    "VALUES (8, 'https://example.com/cake', 'Cake', 3, 20001, '{\"kept\":2}')",
+            )
             execSQL("INSERT INTO HealthSharing (id, enabled, generation) VALUES (1, 1, 4)")
             execSQL(
                 "INSERT INTO HealthLedger (mealId, pending, insertOnly, owned, hc, failures, retryAt) " +
@@ -423,9 +427,14 @@ class MigrationTest {
             assertTrue(it.isNull(7))
             assertFalse(it.moveToNext())
         }
-        db.query("SELECT portions FROM FreezerEntry").use {
+        // Nor is anything in the freezer said to have come out of one.
+        db.query("SELECT id, libraryKey, name, portions, frozenOn, batch, batchId FROM FreezerEntry ORDER BY id").use {
             it.moveToFirst()
-            assertEquals(2, it.getInt(0))
+            assertEquals(listOf("7", null, "Stock", "2", "20000", null, null), (0..6).map { i -> it.getString(i) })
+            it.moveToNext()
+            val cake = listOf("8", "https://example.com/cake", "Cake", "3", "20001", "{\"kept\":2}", null)
+            assertEquals(cake, (0..6).map { i -> it.getString(i) })
+            assertFalse(it.moveToNext())
         }
         // Sharing is as it was, and no meal is marked to be sent again.
         db.query("SELECT (SELECT generation FROM HealthSharing), (SELECT SUM(pending) FROM HealthLedger)").use {

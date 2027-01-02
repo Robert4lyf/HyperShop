@@ -545,6 +545,29 @@ class CookedBatchJourneyTest {
     }
 
     @Test
+    fun undoOfFreezingSaysWhyWhenThePortionsAreNotThereToGoBack() {
+        val c = saved()
+        begun(c)
+        launch(c)
+        openCake()
+        scrollPage("freeze-recipe")
+        compose.onNodeWithTag("freeze-recipe").performClick()
+        wait("freezer-from-batch")
+        compose.onNodeWithTag("freezer-save").performClick()
+        waitFor { batch(c)!!.left == Exact.ZERO }
+        // One taken out of the freezer behind the message.
+        val line = runBlocking { c.db.dao().freezer() }.single()
+        runBlocking { c.repository.setPortions(line.id, 3) }
+        Espresso.pressBack()
+        waitGone("recipe-detail")
+        waitText("Undo")
+        compose.onNodeWithText("Undo").performClick()
+        waitText("Not undone: that freezer line has changed")
+        assertEquals(Exact.ZERO, batch(c)!!.left)
+        assertEquals(3, runBlocking { c.db.dao().freezer() }.single().portions)
+    }
+
+    @Test
     fun whatWasLoggedBeforeBatchesIsLeftAloneAndHowMuchIsLeftIsAsked() {
         val c = saved()
         runBlocking {

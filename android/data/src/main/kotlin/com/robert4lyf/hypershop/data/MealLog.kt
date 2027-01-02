@@ -132,6 +132,8 @@ sealed interface LogResult {
         val cooked: CookedBatch? = null,
         /** The batch's row, when this meal began it. */
         val began: CookedBatchEntity? = null,
+        /** The row, then, of the batch the freezer line was moved out of ([frozenWas]). */
+        val frozenOf: CookedBatchEntity? = null,
     ) : LogResult
 
     /** A meal with this id is there already (a second tap, a retry): nothing more was written. */
@@ -160,6 +162,9 @@ enum class UndoResult {
 
     /** The line has no room for them: it was filled meanwhile. */
     NO_ROOM,
+
+    /** The batch the portions came out of is not as it was: it was said to have more or less, or moved from or to since. */
+    BATCH_CHANGED,
 
     /** A deleted meal's batch has not as much left any more: it was logged again, frozen or given away meanwhile. */
     NONE_LEFT,
@@ -245,18 +250,19 @@ class MealLog(
     }
 
     /**
-     * Portions of [key] on freezer lines made in the last few days, and since [cooked] was begun: what left a batch for
-     * the freezer has that batch's own moment ([MealSnapshot.takenAt]), which is no later than its beginning.
+     * Portions of [key] put in the freezer on their own in the last few days, and since [cooked] was begun. What was moved
+     * out of a batch says so ([FreezerEntryEntity.batchId]) and is that batch's, whatever its day and its figures.
      */
     private suspend fun frozenLately(
         key: String,
         cooked: CookedBatch?,
     ): Int {
         val now = repo.clock()
-        return dao.freezer().filter { it.libraryKey == key && now / MS_PER_DAY - it.frozenOn <= LATELY_DAYS }.filter {
-            val taken = MealSnapshot.decode(it.batch)?.takenAt ?: 0
-            taken > maxOf(cooked?.startedAt ?: 0, now - (LATELY_DAYS + 1) * MS_PER_DAY)
-        }.sumOf { it.portions }
+        val since = maxOf(cooked?.startedAt ?: 0, now - (LATELY_DAYS + 1) * MS_PER_DAY)
+        return dao.freezer()
+            .filter { it.batchId == null && it.libraryKey == key && now / MS_PER_DAY - it.frozenOn <= LATELY_DAYS }
+            .filter { CookedBatches.frozenAt(it) > since }
+            .sumOf { it.portions }
     }
 
     /**
@@ -289,7 +295,11 @@ class MealLog(
             val line = if (takeOut > 0) dao.freezer().firstOrNull { it.id == preview.frozen?.id && takeOut <= it.portions } else null
             if (takeOut > 0 && line == null) return@withTransaction LogResult.Stale
             val now = repo.clock()
-            val began = recipe?.starts?.let { CookedBatches.begun(recipe.libraryKey, preview.cooked, it, preview.snapshot, now) }
+            val began =
+                recipe?.starts?.let {
+                    val at = CookedBatches.beginsAt(dao, recipe.libraryKey, now)
+                    CookedBatches.begun(recipe.libraryKey, preview.cooked, it, preview.snapshot, at)
+                }
             val full = began != null && dao.countCookedBatches() >= CookedBatches.MAX_BATCHES
             if (recipe?.starts != null && (began == null || full)) return@withTransaction LogResult.Refused
             val row =
@@ -311,12 +321,12 @@ class MealLog(
                 )
             if (!sound(row)) return@withTransaction LogResult.Refused
             // Nothing has been changed before this line, and nothing after it refuses: every write, or (thrown) none.
-            line?.let { repo.setPortions(it.id, it.portions - takeOut) }
+            val taken = line?.let { repo.setPortions(it.id, it.portions - takeOut) }
             began?.let { dao.insertCookedBatch(it) }
             dao.insertMealLog(row)
             HealthShare.changed(dao, row.id, created = true)
             val cooked = row.batchId?.let { CookedBatches.of(dao, it) }
-            LogResult.Logged(read(row)!!, line, takeOut, repo.listEpoch(), cooked, began)
+            LogResult.Logged(read(row)!!, line, takeOut, repo.listEpoch(), cooked, began, taken?.batch)
         }
 
     /** Portions leave the freezer with a meal only as the whole portions eaten: one eaten, one out; never half, never other. */
@@ -345,11 +355,15 @@ class MealLog(
                 // Whatever was put in or taken out meanwhile stays: only what left with the meal comes back.
                 val now = dao.freezer().firstOrNull { it.id == was.id }
                 if (now != null && !sameLine(now, was)) return@withTransaction UndoResult.FREEZER_CHANGED
+                // Made again, a line of a batch must not be of portions that went back to that batch meanwhile.
+                val stands = now != null || repo.sourceStands(FreezerReceipt(was, logged.frozenOf, logged.epoch))
+                if (!stands) return@withTransaction UndoResult.BATCH_CHANGED
                 val portions = (now?.portions ?: 0) + logged.takenOut
                 if (portions > ListRepository.MAX_PORTIONS) return@withTransaction UndoResult.NO_ROOM
                 back = (now ?: was).copy(portions = portions)
             }
-            val began = logged.began?.takeIf { dao.cookedBatch(it.id) == it && dao.countMealsOf(it.id) == 1 }
+            val began =
+                logged.began?.takeIf { dao.cookedBatch(it.id) == it && dao.countMealsOf(it.id) == 1 && dao.countFrozenOf(it.id) == 0 }
             val at = later(row)
             val batchId = row.batchId.takeIf { began == null }
             dao.updateMealLog(row.copy(deletedAt = at, updatedAt = at, version = row.version + 1, batchId = batchId))
@@ -367,7 +381,7 @@ class MealLog(
         a: FreezerEntryEntity,
         b: FreezerEntryEntity,
     ): Boolean =
-        a.id == b.id && a.libraryKey == b.libraryKey && a.batch == b.batch &&
+        a.id == b.id && a.libraryKey == b.libraryKey && a.batch == b.batch && a.batchId == b.batchId &&
             (a.batch != null || (a.name == b.name && a.frozenOn == b.frozenOn))
 
     /**

@@ -77,16 +77,26 @@ Rules:
 6. **Undo of the meal that began a batch** takes the batch too, if nothing else has been had from it or said of it.
 
 **The freezer.** "Put in the freezer" on a recipe with a batch has "From the batch · 3 of 4 left", ticked: the portions
-leave the batch and join the freezer in one transaction, with the batch's figures, and Undo puts back what comes out.
-Unticked, or with no batch, the freezer is as it was. What is eaten from the freezer is the freezer's and never the
-batch's. The line's own "+" and a line edited by hand are corrections of the freezer and never touch a batch.
+leave the batch and go in the freezer in one transaction, with the batch's figures (`CookedBatches.freeze`). Each such
+move is a line of its own that says which batch it is of (`FreezerEntry.batchId`): nothing joins it, not another batch of
+the same recipe on the same day with the same figures, nor portions put in on their own. Unticked, or with no batch, the
+freezer is as it was. What is eaten from the freezer is the freezer's and never the batch's. The line's own "+" and a line
+edited by hand are corrections of the freezer and never touch a batch.
+
+Undo of a move goes by a receipt (`FreezerReceipt`: the line, its batch's row and the log's epoch, as the move left them),
+whole or not at all: eaten from, changed, taken back already, the batch said to have more or less, or a backup restored
+since, and nothing moves and it says which. A line of a batch is put back (Undo of taking it out, or of a meal from it)
+only while its batch is as it was then, so no portion is in the batch and the freezer both. A batch with a line in the
+freezer is not undone. "Frozen lately" counts only what went in on its own after the batch was begun; which came first is
+kept in order by the app, not left to the clock.
 
 **Before batches.** What was logged before v25 is of no batch and stays so: not counted, not guessed at, not capped.
 
 ## What is kept
 
 Schema v25, additive: a table `CookedBatch` (`id`, `libraryKey`, `number`, `made`, `gone`, `snapshot`, `startedAt`; one
-`number` per recipe, the highest is the one there is) and a nullable column `MealLog.batchId`. No row is changed.
+`number` per recipe, the highest is the one there is) and two nullable columns, `MealLog.batchId` and
+`FreezerEntry.batchId`. No row is changed.
 
 Schema v23, additive: a table `MealLog` and a nullable column `FreezerEntry.batch`. No existing column, row or meaning
 changes.
@@ -150,7 +160,8 @@ and where it came from, and either can be deleted. Later, Health Connect gets on
 written, if any meal does not read back, has an id that is not one or is there twice, a day, minute, offset, zone,
 portions or snapshot that cannot be, figures from a source its kind cannot have, or times out of order; or a batch
 that is not one. Since v25 also `cookedBatches` and a meal's `batchId`: refused if a batch has numbers that cannot be,
-is there twice, or was eaten more than it made, or a meal is of a batch that is not there or is another recipe's. An
+is there twice, or was eaten more than it made, or a meal or a freezer line is of a batch that is not there or is another
+recipe's, or a line doesn't hold what that batch's portions hold. An
 older file has none, and restores with none. An older file has neither and restores with nothing logged and no batch figures. A restore replaces
 the log, as it does everything else, so the same file twice is the same rows, under the same ids and versions.
 

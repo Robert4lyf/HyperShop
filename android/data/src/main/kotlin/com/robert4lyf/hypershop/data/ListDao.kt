@@ -782,6 +782,10 @@ interface ListDao {
     @Query("SELECT COUNT(*) FROM MealLog WHERE batchId = :id")
     suspend fun countMealsOf(id: String): Int
 
+    /** Freezer lines moved out of a batch. */
+    @Query("SELECT COUNT(*) FROM FreezerEntry WHERE batchId = :id")
+    suspend fun countFrozenOf(id: String): Int
+
     @Query("SELECT COUNT(*) FROM CookedBatch")
     suspend fun countCookedBatches(): Int
 

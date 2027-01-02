@@ -3,9 +3,11 @@ package com.robert4lyf.hypershop.ui.freezer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.robert4lyf.hypershop.core.nutrition.CookedBatch
+import com.robert4lyf.hypershop.data.UndoResult
 import com.robert4lyf.hypershop.data.current
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.ui.common.UiMessage
+import com.robert4lyf.hypershop.ui.meals.MealLogText
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -78,7 +80,7 @@ class FreezerViewModel(
         val saved = c.repository.observeLibrary().first()
         // Two saved under one title: the one saved last.
         val recipe = saved.filter { it.title.equals(name, ignoreCase = true) }.maxByOrNull { it.lastAddedAt }
-        messages.send(c.putInFreezer(recipe?.title ?: name, portions, frozenOn, recipe?.key, from))
+        messages.send(c.putInFreezer(recipe?.title ?: name, portions, frozenOn, recipe?.key, from) { messages.send(it) })
     }
 
     /** "− N portions +"; the last one out takes the line with it, with Undo. */
@@ -96,7 +98,7 @@ class FreezerViewModel(
     ) = viewModelScope.launch {
         c.awaitReady()
         val was = c.repository.setPortions(row.id, left) ?: return@launch
-        if (left < 1) messages.send(UiMessage(said, undo = { c.repository.restoreFrozen(was) }))
+        if (left < 1) messages.send(UiMessage(said, undo = { sayNotUndone(c.repository.restoreFrozen(was)) { messages.send(it) } }))
     }
 
     fun edit(
@@ -122,10 +124,26 @@ internal suspend fun AppContainer.putInFreezer(
     portions: Int,
     frozenOn: LocalDate,
     libraryKey: String?,
-    from: CookedBatch? = null,
+    from: CookedBatch?,
+    say: suspend (UiMessage) -> Unit,
 ): UiMessage {
     awaitReady()
-    val id =
-        repository.putInFreezer(name, portions, frozenOn, libraryKey, from) ?: return UiMessage("Couldn't put $name in the freezer")
-    return UiMessage("${portions(portions)} of $name in the freezer", undo = { repository.takeBackFrozen(id, portions, from?.id) })
+    val done = "${portions(portions)} of $name in the freezer"
+    val not = UiMessage("Couldn't put $name in the freezer")
+    if (from != null) {
+        if (from.libraryKey != libraryKey) return not
+        val moved = batches.freeze(from, name, portions, frozenOn) ?: return not
+        return UiMessage(done, undo = { sayNotUndone(batches.takeBack(moved), say) })
+    }
+    val epoch = repository.listEpoch()
+    val id = repository.putInFreezer(name, portions, frozenOn, libraryKey) ?: return not
+    return UiMessage(done, undo = { sayNotUndone(repository.takeBackFrozen(id, portions, epoch), say) })
+}
+
+/** An Undo that did nothing says why. */
+private suspend fun sayNotUndone(
+    result: UndoResult,
+    say: suspend (UiMessage) -> Unit,
+) {
+    MealLogText.notUndone(result)?.let { say(UiMessage(it)) }
 }

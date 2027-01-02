@@ -22,6 +22,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -449,7 +450,7 @@ class CookedBatchStoreTest {
                         0 -> meals.log(request(key, half))
                         1 -> meals.meal(meal.id)?.let { meals.edit(it.id, it.version, MealEdit(it.at, Exact.of(i.toLong() % 5 + 1))) }
                         2 -> meals.restore(gone)
-                        else -> batches.current(key)?.let { r.repo.putInFreezer("Cake", 1, today, key, from = it) }
+                        else -> batches.current(key)?.let { batches.freeze(it, "Cake", 1, today) }
                     }
                 }
             }.awaitAll()
@@ -553,11 +554,14 @@ class CookedBatchStoreTest {
             // More than are left, or of another recipe's batch, or of the batch as it was: nothing moves.
             val stew = r.save("Stew", "500g potatoes")
             val before = all()
-            assertNull(r.repo.putInFreezer("Cake", 4, today, key, from = shown))
-            assertNull(r.repo.putInFreezer("Stew", 1, today, stew, from = shown))
-            assertNull(r.repo.putInFreezer("Cake", 1, today, key, from = shown.copy(left = four)))
+            assertNull(batches.freeze(shown, "Cake", 4, today))
+            assertNull(batches.freeze(shown, "Cake", 0, today))
+            assertNull(batches.freeze(shown, " ", 1, today))
+            assertNull(batches.freeze(shown, "Cake", 1, today.plusDays(9)))
+            assertNull(batches.freeze(shown.copy(libraryKey = stew), "Stew", 1, today))
+            assertNull(batches.freeze(shown.copy(left = four), "Cake", 1, today))
             assertEquals(before, all())
-            val line = r.repo.putInFreezer("Cake", 2, today, key, from = shown)!!
+            val line = batches.freeze(shown, "Cake", 2, today)!!.line.id
             assertEquals(Exact.ONE, left(key))
             // What they hold is what the batch's portions hold, not the recipe as it has been corrected since.
             val frozen = MealSnapshot.decode(r.db.dao().freezer().single().batch)!!
@@ -578,21 +582,221 @@ class CookedBatchStoreTest {
             assertEquals(LogResult.Refused, log(key))
         }
 
+    private suspend fun frozen() = r.db.dao().freezer()
+
+    private suspend fun stock(id: String) = batches.observe().first().first { it.id == id }.left
+
     @Test
-    fun undoOfFreezingGivesTheBatchBackOnlyWhatComesOut() =
+    fun undoOfFreezingPutsThemBackOnceAndOnlyWhileAllIsAsItLeftIt() =
         runBlocking {
             val key = r.save("Cake", *cake)
             val b = batches.start(key, null, NewBatch(four))!!
-            val line = r.repo.putInFreezer("Cake", 3, today, key, from = b)!!
+            val was = all()
+            val moved = batches.freeze(b, "Cake", 3, today)!!
             assertEquals(Exact.ONE, left(key))
-            // One taken out of the freezer and eaten before the Undo: two come out, and two go back.
-            r.repo.setPortions(line, 2)
-            r.repo.takeBackFrozen(line, 3, b.id)
-            assertEquals(emptyList<FreezerEntryEntity>(), r.db.dao().freezer())
+            // Another portion eaten from the batch meanwhile is no reason not to.
+            val eaten = logged(key)
+            assertEquals(UndoResult.UNDONE, batches.takeBack(moved))
             assertEquals(Exact.of(3), left(key))
-            // The line gone already, there is nothing to take back.
-            r.repo.takeBackFrozen(line, 3, b.id)
-            assertEquals(Exact.of(3), left(key))
+            meals.undo(eaten)
+            assertEquals(was.second to was.third, batchRows() to frozen())
+            // Asked again, and again once as many more are frozen: those are others, and nothing comes back twice.
+            assertEquals(UndoResult.FREEZER_CHANGED, batches.takeBack(moved))
+            val again = batches.freeze(batches.current(key)!!, "Cake", 3, today)!!
+            assertNotEquals(moved.line.id, again.line.id)
+            val before = all()
+            assertEquals(UndoResult.FREEZER_CHANGED, batches.takeBack(moved))
+            assertEquals(before, all())
+            // One taken out, or one more put on the line by hand, or its day corrected: refused whole.
+            r.repo.setPortions(again.line.id, 2)
+            for (change in listOf<suspend () -> Unit>(
+                {},
+                { r.repo.setPortions(again.line.id, 4) },
+                { r.repo.editFrozen(again.line.id, "Cake", 3, today.minusDays(1)) },
+            )) {
+                change()
+                val now = all()
+                assertEquals(UndoResult.FREEZER_CHANGED, batches.takeBack(again))
+                assertEquals(now, all())
+            }
+            // Just as it was again, it is undone.
+            r.repo.editFrozen(again.line.id, "Cake", 3, today)
+            assertEquals(UndoResult.UNDONE, batches.takeBack(again))
+            assertEquals(four, left(key))
+        }
+
+    @Test
+    fun undoOfFreezingIsRefusedOnceTheBatchWasSaidToHaveMoreOrLess() =
+        runBlocking {
+            val key = r.save("Cake", *cake)
+            val b = batches.start(key, null, NewBatch(four))!!
+            val moved = batches.freeze(b, "Cake", 2, today)!!
+            // "Three left", said with two in the freezer: one of the two counts cannot be right, and it is not for us to say which.
+            batches.setLeft(batches.current(key)!!, Exact.of(3))
+            val before = all()
+            assertEquals(UndoResult.BATCH_CHANGED, batches.takeBack(moved))
+            assertEquals(before, all())
+            // Two moves of one batch are undone last first, each its own.
+            batches.setLeft(batches.current(key)!!, Exact.of(2))
+            val second = batches.freeze(batches.current(key)!!, "Cake", 1, today)!!
+            assertEquals(listOf(2, 1), frozen().map { it.portions })
+            assertEquals(UndoResult.BATCH_CHANGED, batches.takeBack(moved))
+            assertEquals(UndoResult.UNDONE, batches.takeBack(second))
+            assertEquals(UndoResult.UNDONE, batches.takeBack(moved))
+            assertEquals(four to emptyList<FreezerEntryEntity>(), left(key) to frozen())
+        }
+
+    @Test
+    fun twoBatchesOfOneRecipeFrozenOnOneDayAreTwoLinesEachOfItsOwn() =
+        runBlocking {
+            val key = r.save("Cake", *cake)
+            // The same recipe, the same figures, the same day, the same millisecond.
+            val a = batches.start(key, null, NewBatch(four))!!
+            val fromA = batches.freeze(a, "Cake", 2, today)!!
+            val b = batches.start(key, batches.current(key), NewBatch(four))!!
+            val fromB = batches.freeze(b, "Cake", 2, today)!!
+            assertEquals(listOf(a.id to 2, b.id to 2), frozen().map { it.batchId to it.portions })
+            assertEquals(MealSnapshot.decode(fromA.line.batch), MealSnapshot.decode(fromB.line.batch))
+            // And two put in on their own: theirs, and joined by more of the same, as ever.
+            val loose = r.repo.putInFreezer("Cake", 1, today, key)!!
+            assertEquals(loose, r.repo.putInFreezer("cake", 1, today, key))
+            assertEquals(listOf(a.id to 2, b.id to 2, null to 2), frozen().map { it.batchId to it.portions })
+            // The review of one is not the review of the other, though nothing it says is different.
+            val lineA = meals.preview(MealSource.Frozen(fromA.line.id, takeOut = 1))!!
+            val lineB = meals.preview(MealSource.Frozen(fromB.line.id, takeOut = 1))!!
+            assertTrue(lineA.snapshot.same(lineB.snapshot))
+            assertFalse(lineA.isWhatWasShown(lineB, stock = false))
+            val before = all()
+            val wrong = LogRequest(id(), MealSource.Frozen(fromB.line.id, takeOut = 1), at(), Exact.ONE, lineA)
+            assertEquals(LogResult.Stale, meals.log(wrong))
+            assertEquals(before, all())
+            // Each goes back to its own batch: the loose ones to none.
+            assertEquals(UndoResult.UNDONE, batches.takeBack(fromA))
+            assertEquals(four to Exact.of(2), stock(a.id) to stock(b.id))
+            assertEquals(UndoResult.FREEZER_CHANGED, r.repo.takeBackFrozen(fromB.line.id, 2))
+            assertEquals(UndoResult.UNDONE, r.repo.takeBackFrozen(loose, 2))
+            assertEquals(listOf(fromB.line), frozen())
+            assertEquals(four to Exact.of(2), stock(a.id) to stock(b.id))
+        }
+
+    @Test
+    fun portionsEatenFromALineOfABatchAreNotThereAgainInTheBatch() =
+        runBlocking {
+            val key = r.save("Cake", *cake)
+            val b = batches.start(key, null, NewBatch(four))!!
+            val moved = batches.freeze(b, "Cake", 2, today)!!
+            val source = MealSource.Frozen(moved.line.id, takeOut = 2)
+            val both = LogRequest(id(), source, at(), Exact.of(2), meals.preview(source)!!)
+            val eaten = meals.log(both) as LogResult.Logged
+            assertEquals(emptyList<FreezerEntryEntity>(), frozen())
+            // Eaten, they can't go back to the batch; the meal undone, they are in the freezer again, and then they can.
+            assertEquals(UndoResult.FREEZER_CHANGED, batches.takeBack(moved))
+            assertEquals(Exact.of(2), left(key))
+            assertEquals(UndoResult.UNDONE, meals.undo(eaten))
+            assertEquals(listOf(moved.line), frozen())
+            assertEquals(UndoResult.UNDONE, batches.takeBack(moved))
+            assertEquals(four, left(key))
+            // Gone back to the batch, no other Undo brings them into the freezer as well: not of taking them out of it ...
+            val more = batches.freeze(batches.current(key)!!, "Cake", 2, today)!!
+            val out = r.repo.setPortions(more.line.id, 0)!!
+            assertEquals(UndoResult.UNDONE, r.repo.restoreFrozen(out))
+            assertEquals(UndoResult.FREEZER_CHANGED, r.repo.restoreFrozen(out))
+            assertEquals(UndoResult.UNDONE, batches.takeBack(more))
+            var before = all()
+            assertEquals(UndoResult.BATCH_CHANGED, r.repo.restoreFrozen(out))
+            assertEquals(before, all())
+            // ... and not of a meal of them.
+            val last = batches.freeze(batches.current(key)!!, "Cake", 2, today)!!
+            val again = MealSource.Frozen(last.line.id, takeOut = 1)
+            val one = meals.log(LogRequest(id(), again, at(), Exact.ONE, meals.preview(again)!!)) as LogResult.Logged
+            r.repo.setPortions(last.line.id, 2)
+            assertEquals(UndoResult.UNDONE, batches.takeBack(last))
+            before = all()
+            assertEquals(UndoResult.BATCH_CHANGED, meals.undo(one))
+            assertEquals(before, all())
+        }
+
+    @Test
+    fun afterARestoreNoUndoFromBeforeItTouchesTheFreezerOrABatch() =
+        runBlocking {
+            val key = r.save("Cake", *cake)
+            val b = batches.start(key, null, NewBatch(four))!!
+            val moved = batches.freeze(b, "Cake", 2, today)!!
+            val epoch = r.repo.listEpoch()
+            val soup = r.repo.putInFreezer("Soup", 2, today)!!
+            // The very same lines and batch come back from the file: still not the ones those Undos knew.
+            val file = read(text(r.repo.exportBackup()))
+            val out = r.repo.setPortions(moved.line.id, 0)!!
+            r.repo.restoreFrozen(out)
+            assertEquals(emptyList<String>(), r.repo.restoreBackup(file, marker()))
+            val before = all()
+            assertEquals(moved.line, before.third.first())
+            assertEquals(UndoResult.RESTORED, batches.takeBack(moved))
+            assertEquals(UndoResult.RESTORED, r.repo.restoreFrozen(out))
+            assertEquals(UndoResult.RESTORED, r.repo.takeBackFrozen(soup, 2, epoch))
+            r.repo.setPortions(moved.line.id, 0)
+            assertEquals(UndoResult.RESTORED, r.repo.restoreFrozen(out))
+            assertEquals(before.second, batchRows())
+        }
+
+    @Test
+    fun aBatchWithPortionsInTheFreezerIsNotUndoneAwayFromUnderThem() =
+        runBlocking {
+            val key = r.save("Cake", *cake)
+            val b = batches.start(key, null, NewBatch(four))!!
+            val moved = batches.freeze(b, "Cake", 1, today)!!
+            batches.setLeft(batches.current(key)!!, four)
+            assertEquals(b, batches.current(key))
+            assertFalse(batches.undoStart(b))
+            r.repo.setPortions(moved.line.id, 0)
+            assertTrue(batches.undoStart(b))
+            // Nor by the Undo of the meal that began it: that gives back its portion, and the batch stays.
+            val first = logged(key, starts = NewBatch(four))
+            batches.freeze(first.cooked!!, "Cake", 1, today)
+            batches.setLeft(batches.current(key)!!, Exact.of(3))
+            assertEquals(UndoResult.UNDONE, meals.undo(first))
+            assertEquals(1, batchRows().size)
+            assertEquals(four, left(key))
+        }
+
+    @Test
+    fun whatWentInOnItsOwnSinceTheBatchIsToldApartWhateverTheClockSays() =
+        runBlocking {
+            val key = r.save("Cake", *cake)
+
+            suspend fun lately() = request(key, starts = NewBatch(Exact.ONE)).shown.frozenLately
+            // Nothing below moves the clock but where it is put back.
+            r.repo.putInFreezer("Cake", 1, today, key)
+            assertEquals(1, lately())
+            batches.start(key, null, NewBatch(four))
+            assertEquals(0, lately())
+            // Out of the batch: its own, and not asked about.
+            batches.freeze(batches.current(key)!!, "Cake", 1, today)
+            assertEquals(0, lately())
+            // On their own since: as many as went in, and not the one from before it.
+            r.repo.putInFreezer("Cake", 2, today, key)
+            assertEquals(2, lately())
+            r.now -= 60_000
+            r.repo.putInFreezer("Cake", 1, today, key)
+            assertEquals(3, lately())
+            assertEquals(listOf(1, 1, 3), frozen().map { it.portions })
+            batches.start(key, batches.current(key), NewBatch(four))
+            assertEquals(0, lately())
+        }
+
+    @Test
+    fun aLineOfAnEarlierBatchIsKnownByItsBatchWithTheClockPutBackBetweenThem() =
+        runBlocking {
+            val key = r.save("Cake", *cake)
+            val a = batches.start(key, null, NewBatch(four))!!
+            batches.freeze(a, "Cake", 2, today)
+            // By the clock, the line of the first batch is after the second.
+            r.now -= 60_000
+            batches.start(key, batches.current(key), NewBatch(four))
+            assertEquals(0, request(key).shown.frozenLately)
+            r.repo.putInFreezer("Cake", 1, today, key)
+            assertEquals(listOf(a.id to 2, null to 1), frozen().map { it.batchId to it.portions })
+            assertEquals(1, request(key).shown.frozenLately)
         }
 
     @Test
@@ -613,7 +817,7 @@ class CookedBatchStoreTest {
             val other = r.save("Stew", "500g potatoes")
             val stew = batches.start(other, null, NewBatch(four))!!
             r.now += 60_000
-            r.repo.putInFreezer("Stew", 2, today, other, from = stew)
+            batches.freeze(stew, "Stew", 2, today)
             assertEquals(0, request(other, starts = NewBatch(Exact.ONE)).shown.frozenLately)
         }
 
@@ -630,7 +834,7 @@ class CookedBatchStoreTest {
         runBlocking {
             val key = r.save("Cake", *cake)
             val first = logged(key, Exact.of(3, 2), NewBatch(four))
-            r.repo.putInFreezer("Cake", 1, today, key, from = first.cooked!!)
+            batches.freeze(first.cooked!!, "Cake", 1, today)
             logged(key, starts = NewBatch(Exact.of(2)))
             val mistake = logged(key).meal
             meals.delete(mistake.id, mistake.version)
@@ -645,7 +849,7 @@ class CookedBatchStoreTest {
             theirs.start(mine, null, NewBatch(four))
             repeat(2) {
                 assertEquals(emptyList<String>(), other.repo.restoreBackup(file, marker()))
-                assertEquals(was.first to was.second, other.db.dao().allMealLog() to other.db.dao().cookedBatches())
+                assertEquals(was, Triple(other.db.dao().allMealLog(), other.db.dao().cookedBatches(), other.db.dao().freezer()))
                 assertEquals(shown, theirs.observe().first())
             }
             // And is held to there: one left of the second.
@@ -661,17 +865,21 @@ class CookedBatchStoreTest {
     fun aFileFromBeforeBatchesRestoresWithNoneAndNothingIsMadeUp() =
         runBlocking {
             val key = r.save("Cake", *cake)
-            logged(key, Exact.of(2), NewBatch(four))
-            // As the last version wrote it: no such list, and no such thing said of a meal.
+            batches.freeze(logged(key, Exact.of(2), NewBatch(four)).cooked!!, "Cake", 1, today)
+            // As the last version wrote it: no such list, and no such thing said of a meal or a line.
             val now = json.parseToJsonElement(text(r.repo.exportBackup())).jsonObject
             val meals25 = now.getValue("mealLog") as kotlinx.serialization.json.JsonArray
             val meals24 = kotlinx.serialization.json.JsonArray(meals25.map { JsonObject(it.jsonObject - "batchId") })
-            val old = read(JsonObject(now - "cookedBatches" + ("mealLog" to meals24)).toString())
+            val lines = now.getValue("freezer") as kotlinx.serialization.json.JsonArray
+            assertTrue("batchId" in lines.single().jsonObject)
+            val lines24 = kotlinx.serialization.json.JsonArray(lines.map { JsonObject(it.jsonObject - "batchId") })
+            val old = read(JsonObject(now - "cookedBatches" + ("mealLog" to meals24) + ("freezer" to lines24)).toString())
             assertEquals(emptyList<String>(), BackupValidator.validate(old))
             assertEquals(emptyList<String>(), r.repo.restoreBackup(old, marker()))
             assertEquals(emptyList<CookedBatchEntity>(), batchRows())
             val meal = live().single()
             assertEquals("2" to null, meal.portions to meal.batchId)
+            assertEquals(1 to null, frozen().single().let { it.portions to it.batchId })
             val shown = request(key).shown
             assertNull(shown.cooked)
             assertTrue(shown.loggedBefore)
@@ -681,28 +889,34 @@ class CookedBatchStoreTest {
     fun aFileWithABatchThatCouldNotBeIsRefusedWholeAndNothingIsWritten() =
         runBlocking {
             val key = r.save("Cake", *cake)
-            logged(key, Exact.of(2), NewBatch(four))
+            batches.freeze(logged(key, Exact.of(2), NewBatch(four)).cooked!!, "Cake", 1, today)
             val b = r.repo.exportBackup()
             val batch = b.cookedBatches.single()
             val meal = b.mealLog.single()
+            val line = b.freezer.single()
+            val loose = b.copy(freezer = emptyList())
 
-            fun with(c: CookedBatchEntity) = b.copy(cookedBatches = listOf(c))
+            fun with(c: CookedBatchEntity) = loose.copy(cookedBatches = listOf(c))
+
+            fun of(f: FreezerEntryEntity) = b.copy(freezer = listOf(f))
+            val other24 = MealSnapshot.decode(line.batch)!!
             val typed = MealSnapshot.typed(emptyMap(), 0).copy(source = FigureSource.TYPED)
+            assertEquals(emptyList<String>(), BackupValidator.validate(loose))
             val bad =
                 listOf(
                     // Eaten more than it made, or had left.
                     with(batch.copy(made = "1")),
                     with(batch.copy(gone = "3")),
                     with(batch.copy(gone = "5")),
-                    b.copy(mealLog = listOf(meal, meal.copy(id = "another-one", portions = "5/2"))),
+                    loose.copy(mealLog = listOf(meal, meal.copy(id = "another-one", portions = "5/2"))),
                     // A meal of a batch that is not there, or of another recipe's, or that can be of none.
-                    b.copy(cookedBatches = emptyList()),
+                    loose.copy(cookedBatches = emptyList()),
                     with(batch.copy(libraryKey = "https://example.com/other")),
-                    b.copy(mealLog = listOf(meal.copy(kind = MealKind.FROZEN.name))),
-                    b.copy(mealLog = listOf(meal.copy(batchId = ""))),
+                    loose.copy(mealLog = listOf(meal.copy(kind = MealKind.FROZEN.name))),
+                    loose.copy(mealLog = listOf(meal.copy(batchId = ""))),
                     // Twice, or two under one number.
-                    b.copy(cookedBatches = listOf(batch, batch)),
-                    b.copy(cookedBatches = listOf(batch, batch.copy(id = "another-batch"))),
+                    loose.copy(cookedBatches = listOf(batch, batch)),
+                    loose.copy(cookedBatches = listOf(batch, batch.copy(id = "another-batch"))),
                     // Numbers that are not the app's.
                     with(batch.copy(made = "0")),
                     with(batch.copy(made = "100")),
@@ -717,6 +931,15 @@ class CookedBatchStoreTest {
                     with(batch.copy(snapshot = "{}")),
                     with(batch.copy(snapshot = typed.encode())),
                     with(batch.copy(snapshot = "x".repeat(MealSnapshot.MAX_JSON + 1))),
+                    // A freezer line of a batch that is not there, is another recipe's, or does not hold what it holds.
+                    b.copy(cookedBatches = emptyList(), mealLog = emptyList()),
+                    of(line.copy(batchId = "another-batch")),
+                    of(line.copy(batchId = "")),
+                    of(line.copy(libraryKey = "https://example.com/other")),
+                    of(line.copy(libraryKey = null)),
+                    of(line.copy(batch = null)),
+                    of(line.copy(batch = other24.copy(takenAt = other24.takenAt + 1).encode())),
+                    of(line.copy(batch = MealSnapshot.unknown(null).encode())),
                 )
             val other = DbRule().also { it.open() }
             other.now = r.now
@@ -736,11 +959,13 @@ class CookedBatchStoreTest {
         runBlocking {
             val key = r.save("Cake", *cake)
             val meal = logged(key, starts = NewBatch(four))
+            val moved = batches.freeze(meal.cooked!!, "Cake", 1, today)!!
             r.db.dao().updateCookedBatch(batchRows().single().copy(snapshot = "{}"))
             val file = r.repo.exportBackup()
             assertEquals(emptyList<String>(), BackupValidator.validate(file))
             assertEquals(emptyList<CookedBatchEntity>(), file.cookedBatches)
             assertEquals(meal.meal.id to null, file.mealLog.single().let { it.id to it.batchId })
+            assertEquals(moved.line.copy(batchId = null), file.freezer.single())
         }
 
     // ---- Health Connect ---------------------------------------------------------------------------
@@ -757,7 +982,7 @@ class CookedBatchStoreTest {
             share.sync()
             val begun = batches.start(key, earlier.cooked, NewBatch(Exact.of(3)))!!
             val fewer = batches.setLeft(begun, Exact.of(2))!!
-            r.repo.putInFreezer("Cake", 1, today, key, from = fewer)
+            batches.freeze(fewer, "Cake", 1, today)
             share.sync()
             assertEquals(emptyList<HealthLedgerEntity>(), r.db.dao().allHealthLedger().filter { it.pending })
             assertEquals(0, fake.records.size)

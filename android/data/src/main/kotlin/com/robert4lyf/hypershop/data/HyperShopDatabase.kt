@@ -340,8 +340,9 @@ abstract class HyperShopDatabase : RoomDatabase() {
 
         /**
          * v25: batches of saved recipes ([CookedBatchEntity]), and which one a logged meal is of ([MealLogEntity.batchId]).
-         * A new table and a new nullable column: every meal there was is as it was, and is of no batch, because nobody
-         * said which it was of. No recipe has a batch until you begin one.
+         * and which one a freezer line was moved out of ([FreezerEntryEntity.batchId]). A new table and two new nullable
+         * columns: every meal and line there was is as it was, and is of no batch, because nobody said which it was of. No
+         * recipe has a batch until you begin one.
          */
         val MIGRATION_24_25: Migration =
             object : LiveKeyMigration(24, 25) {
@@ -356,6 +357,7 @@ abstract class HyperShopDatabase : RoomDatabase() {
                     )
                     db.execSQL("ALTER TABLE `MealLog` ADD COLUMN `batchId` TEXT")
                     db.execSQL("CREATE INDEX IF NOT EXISTS `index_MealLog_batchId` ON `MealLog` (`batchId`)")
+                    db.execSQL("ALTER TABLE `FreezerEntry` ADD COLUMN `batchId` TEXT")
                 }
             }
 

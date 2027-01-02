@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 25,
-    "identityHash": "884c0d4e289fca8f3bfa91bb1165cb7a",
+    "identityHash": "e1e160a7740b425d5bf27b1e14d88897",
     "entities": [
       {
         "tableName": "Meta",
@@ -1535,7 +1535,7 @@
       },
       {
         "tableName": "FreezerEntry",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `libraryKey` TEXT, `name` TEXT NOT NULL, `portions` INTEGER NOT NULL, `frozenOn` INTEGER NOT NULL, `batch` TEXT)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `libraryKey` TEXT, `name` TEXT NOT NULL, `portions` INTEGER NOT NULL, `frozenOn` INTEGER NOT NULL, `batch` TEXT, `batchId` TEXT)",
         "fields": [
           {
             "fieldPath": "id",
@@ -1569,6 +1569,11 @@
           {
             "fieldPath": "batch",
             "columnName": "batch",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "batchId",
+            "columnName": "batchId",
             "affinity": "TEXT"
           }
         ],
@@ -1957,7 +1962,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '884c0d4e289fca8f3bfa91bb1165cb7a')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e1e160a7740b425d5bf27b1e14d88897')"
     ]
   }
 }
