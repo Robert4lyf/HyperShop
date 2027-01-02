@@ -1,7 +1,8 @@
 # Plan
 
 Nothing here has started. Each phase is its own pull request, can ship alone, and leaves the data as it is unless it
-says otherwise. In order of what helps most for the least risk.
+says otherwise. In order of what helps most for the least risk. The [addendum](addendum/README.md) puts nutrition from the
+recipe's page before these, and eating days after phase 4.
 
 | | What | Needs | Data change |
 | --- | --- | --- | --- |
@@ -32,7 +33,8 @@ Before phase 4, Meals has no "Ready to eat" card. It should not guess a count.
 - Adding, ticking and finishing: the same taps, offline, with the watch in step. No phase touches `:core`, the watch
   protocol or `garmin/`.
 - Only "Log" logs a meal. A logged meal's figures stay as they were logged. Undo is whole or not at all.
-- Meals has no week pager, no planned-only meals and no second way onto the list.
+- Meals has no week page to fill in and no second way onto the list. [Eating days](addendum/README.md), if they are built,
+  are set from a recipe, only for portions it makes, and adding to the list never asks for them.
 - The sync with Health Connect, the backup file and the import review.
 
 ## Easy to get wrong

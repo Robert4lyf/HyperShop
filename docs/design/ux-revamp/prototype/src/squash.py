@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the pictures in ../../images smaller without a colour you could see change. Needs Pillow and imagequant."""
+"""Makes the pictures in ../../images and ../../addendum/images smaller without a colour you could see change. Needs Pillow and imagequant."""
 import pathlib
 from concurrent.futures import ThreadPoolExecutor
 import imagequant
@@ -19,5 +19,5 @@ def small(f):
 
 if __name__ == "__main__":
     with ThreadPoolExecutor(4) as pool:
-        out = list(pool.map(small, (pathlib.Path(__file__).parents[2] / "images").rglob("*.png")))
+        out = list(pool.map(small, [f for d in ("images", "addendum/images") for f in (pathlib.Path(__file__).parents[2] / d).rglob("*.png")]))
     print(len(out), "pictures; the most any differs, on average:", round(max(out), 2), "of 255")

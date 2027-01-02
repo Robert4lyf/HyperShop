@@ -146,7 +146,9 @@ the freezer on its own, is worse: the freezer is opened too rarely to earn one.
 ### Why a Meals tab again
 
 Step Z took out a Meals tab on purpose, to have fewer ideas. That one had a week pager, meals planned but not on the
-list, and a second way to put things on it. This one has none of them, and must not get them. Since then the app gained
+list, and a second way to put things on it. This one has none of them, and must not get them. A day for a
+portion of one recipe, as the [addendum](addendum/README.md) has it, is a different thing: it is optional, is set from
+the recipe, and shows in Meals only when the day comes. Since then the app gained
 the freezer and the meal log, which ended up as icons on Recipes.
 
 ## What the prototype checks

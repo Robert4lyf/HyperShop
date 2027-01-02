@@ -2,6 +2,8 @@
 
 A design to look at and try. Nothing in the app has changed.
 
+**Added since:** [eating days, and nutrition from the recipe's page](addendum/README.md), with its own prototype.
+
 ![Three tabs: Shop, Meals, Recipes](images/sheets/overview-three-tabs.png)
 
 ## What I recommend
@@ -31,9 +33,9 @@ is saved.
 
 ## Decisions for you
 
-1. **Three tabs?** You removed a Meals tab before, in Step Z. That one was a week planner. This one plans nothing: it
-   shows food that exists. If you would rather keep two tabs, [the smaller option](AUDIT.md#the-smaller-option) fixes
-   the worst of it.
+1. **Three tabs?** You removed a Meals tab before, in Step Z. That one was a week planner. This one has no week
+   to fill in: it shows food that exists. [Eating days](addendum/README.md), if you want them, are an extra on a recipe.
+   If you would rather keep two tabs, [the smaller option](AUDIT.md#the-smaller-option) fixes the worst of it.
 2. **Should logging from the freezer take the portion out by itself?** The pictures show that tick already on. Today it
    starts off each time. I would turn it on, only when you start from the freezer.
 3. **Should "Mark as cooked" ask how many portions it made?** In [#122](https://github.com/Robert4lyf/HyperShop/pull/122) the count starts at the first meal you

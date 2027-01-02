@@ -1,8 +1,10 @@
 // Clicks through the prototype as a person would, and measures what it draws.
 //   node docs/design/ux-revamp/prototype/tests/flows.js      (needs Playwright and its Chromium; no network)
 // The tap counts it prints are the "after" column of AUDIT.md.
+//   node .../flows.js --days     the same journeys on ../../addendum/index.html, and the addendum's own (days.js)
 const { chromium } = require('playwright'), path = require('path'), assert = require('assert');
-const URL = 'file://' + path.resolve(__dirname, '../index.html');
+const DAYS = process.argv.includes('--days'), ONLY = process.argv.slice(2).find(x => !x.startsWith('--'));
+const URL = 'file://' + path.resolve(__dirname, DAYS ? '../../addendum/index.html' : '../index.html');
 let browser, page, taps, typed, trail; const errors = [], results = [];
 const at = async (scene, o = {}) => {
   const { w = 390, h = { 320: 640, 360: 780, 390: 844 }[w], text = 100, theme = 'light' } = o;
@@ -82,7 +84,7 @@ const tests = {
   },
   async 'import a recipe'() { await at('recipes'); await tap('Add recipe'); await tap(/Paste a link/); await sees('Add to list · 4 items'); await tap(/Add to list/); await sees('Tomato lentil soup added'); await sees('2 tins chopped tomatoes'); },
   async 'every picture: nothing cut off, targets 48dp, text readable'() {
-    const scenes = ['shop', 'shop-done', 'shop-finish', 'meals', 'meals-mixed', 'meals-finished', 'meals-empty', 'recipes', 'recipe-plan', 'recipe-list', 'recipe-ready', 'recipe-cooked', 'recipe-finished', 'cook', 'cooked', 'newbatch', 'log-sheet', 'log-first', 'putright', 'freeze-sheet', 'picker', 'typed', 'freezer', 'log-freezer', 'log', 'meal', 'nutrition', 'nutrition-done', 'line', 'settings', 'menu', 'menu-recipe', 'addrecipe', 'review'];
+    const scenes = ['shop', 'shop-done', 'shop-finish', 'meals', 'meals-mixed', 'meals-finished', 'meals-empty', 'recipes', 'recipe-plan', 'recipe-list', 'recipe-ready', 'recipe-cooked', 'recipe-finished', 'cook', 'cooked', 'newbatch', 'log-sheet', 'log-first', 'putright', 'freeze-sheet', 'picker', 'typed', 'freezer', 'log-freezer', 'log', 'meal', 'nutrition', 'nutrition-done', 'line', 'settings', 'menu', 'menu-recipe', 'addrecipe', 'review', ...(DAYS ? require('./days.js').scenes : [])];
     const bad = [], jobs = []; let n = 0;
     for (const o of [{ w: 390 }, { w: 390, theme: 'dark' }, { w: 320 }, { w: 360, text: 130 }, { w: 320, text: 200 }]) for (const s of scenes) {
       jobs.push([s, o]); }
@@ -109,7 +111,8 @@ function measure() {
 }
 (async () => {
   browser = await chromium.launch(); let failed = 0;
-  for (const [n, f] of Object.entries(tests)) { if (process.argv[2] && !n.includes(process.argv[2])) continue; try { await f(); console.log('ok   ' + n); } catch (e) { failed++; console.log('FAIL ' + n + '\n     ' + e.message.split('\n').slice(0, 64).join('\n     ')); } }
+  if (DAYS) Object.assign(tests, require('./days.js').tests({ at, app, tap, type, sees, not, sysBack, count, assert, restart: () => { taps = 0; typed = 0; trail = []; }, page: () => page }));
+  for (const [n, f] of Object.entries(tests)) { if (ONLY && !n.includes(ONLY)) continue; try { await f(); console.log('ok   ' + n); } catch (e) { failed++; console.log('FAIL ' + n + '\n     ' + e.message.split('\n').slice(0, 64).join('\n     ')); } }
   if (errors.length) { failed++; console.log('page errors:', [...new Set(errors)]); }
   console.log('\nTaps, from the Shop tab:'); for (const [n, t, y, tr] of results) console.log(`${n.padEnd(48)} ${t} taps, ${y} typed: ${tr}`);
   await browser.close(); console.log(failed ? `\n${failed} failed` : '\nAll passed'); process.exit(failed ? 1 : 0);

@@ -1,0 +1,16 @@
+
+/* ---- addendum 1: eating days, where the figures come from ---- */
+.kv2{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.days{display:flex;flex-direction:column;margin:0 -8px 0 0}
+.day{display:flex;align-items:center;min-height:48px;font-size:var(--t16);font-weight:500;color:var(--on-v);border-top:1px solid color-mix(in srgb,var(--outline-v) 60%,transparent)}
+.day:first-child{border-top:0}
+.day .m{flex:1;min-width:0}
+.day.on{color:var(--on);font-weight:700}
+.day .num{min-width:1.3em;text-align:center;font-size:var(--t20)}
+.rad{width:22px;height:22px;border-radius:11px;border:2px solid var(--on-v);flex:none;display:grid;place-items:center}
+[aria-checked=true]>.rad{border-color:var(--primary)}
+[aria-checked=true]>.rad::after{content:"";width:12px;height:12px;border-radius:6px;background:var(--primary)}
+.pad h1,.pad p{overflow-wrap:anywhere}
+[data-text="200"] .sheet .ft{flex-wrap:wrap}
+[data-text="200"] .sheet .ft .b.f{flex:1 1 200px}
+[data-text="200"] [data-t=planned] .art,[data-text="200"] [data-t=stock] .art{display:none}
