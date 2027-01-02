@@ -14,28 +14,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.robert4lyf.hypershop.core.nutrition.BatchPortions
+import com.robert4lyf.hypershop.core.nutrition.CookedBatch
 import com.robert4lyf.hypershop.ui.freezer.FreezerDialog
 import com.robert4lyf.hypershop.ui.freezer.FreezerForm
+import com.robert4lyf.hypershop.ui.freezer.batchName
 import com.robert4lyf.hypershop.ui.freezer.frozenLine
 import com.robert4lyf.hypershop.ui.freezer.portions
 import java.time.LocalDate
 
 internal const val PUT_IN_FREEZER = "Put in the freezer"
 
-/** "Put in the freezer" on a recipe: how many portions, starting at [offered], and when. */
+/** "Put in the freezer" on a recipe: how many portions, starting at all that is left of its batch or at [offered], and when. */
 @Composable
 internal fun FreezeRecipeDialog(
     row: LibraryRow,
     offered: Int,
     today: LocalDate,
-    onFreeze: (Int, LocalDate) -> Unit,
+    onFreeze: (Int, LocalDate, CookedBatch?) -> Unit,
     onDismiss: () -> Unit,
 ) = FreezerDialog(
-    FreezerForm(row.title, fixedName = true, portions = offered),
+    FreezerForm(
+        row.title,
+        fixedName = true,
+        portions = row.batch?.let { BatchPortions.whole(it.left) }?.takeIf { it > 0 } ?: offered,
+        batches = row.batch?.let { mapOf(batchName(row.title) to it) }.orEmpty(),
+    ),
     today,
-    onSave = { _, n, on ->
+    onSave = { _, n, on, from ->
         onDismiss()
-        onFreeze(n, on)
+        onFreeze(n, on, from)
     },
     onDismiss = onDismiss,
 )

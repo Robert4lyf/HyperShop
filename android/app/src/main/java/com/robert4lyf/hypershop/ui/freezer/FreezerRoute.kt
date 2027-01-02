@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.robert4lyf.hypershop.core.nutrition.CookedBatch
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.ui.common.EmptyHero
 import com.robert4lyf.hypershop.ui.common.ScreenHeader
@@ -57,7 +58,8 @@ import java.time.LocalDate
 
 /** What the freezer's screen can do. */
 data class FreezerActions(
-    val onPut: (String, Int, LocalDate) -> Unit = { _, _, _ -> },
+    /** What, how many, when, and the batch of the recipe they come out of, if they do. */
+    val onPut: (String, Int, LocalDate, CookedBatch?) -> Unit = { _, _, _, _ -> },
     val onPortions: (FrozenRow, Int) -> Unit = { _, _ -> },
     val onEdit: (FrozenRow, String, Int, LocalDate) -> Unit = { _, _, _, _ -> },
     val onRemove: (FrozenRow) -> Unit = {},
@@ -82,7 +84,7 @@ fun FreezerRoute(
         today = vm.today,
         actions =
             FreezerActions(
-                onPut = { name, n, on -> vm.put(name, n, on) },
+                onPut = { name, n, on, from -> vm.put(name, n, on, from) },
                 onPortions = { row, n -> vm.setPortions(row, n) },
                 onEdit = { row, name, n, on -> vm.edit(row, name, n, on) },
                 onRemove = { vm.remove(it) },
@@ -150,11 +152,11 @@ fun FreezerScreen(
     }
     if (adding) {
         FreezerDialog(
-            FreezerForm(saved = ui.saved),
+            FreezerForm(saved = ui.saved, batches = ui.batches),
             today,
-            onSave = { name, n, on ->
+            onSave = { name, n, on, from ->
                 adding = false
-                actions.onPut(name, n, on)
+                actions.onPut(name, n, on, from)
             },
             onDismiss = { adding = false },
         )
@@ -163,7 +165,7 @@ fun FreezerScreen(
         FreezerDialog(
             FreezerForm(row.name, row.fromRecipe, row.portions, row.frozenOn, editing = true),
             today,
-            onSave = { name, n, on ->
+            onSave = { name, n, on, _ ->
                 editing = null
                 actions.onEdit(row, name, n, on)
             },

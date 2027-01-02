@@ -50,8 +50,8 @@ class NutritionUsualStoreTest {
     private val calc = NutritionCalculator()
     private val ref = NutritionReferenceLoader.default
     private val planner by lazy { Planner(r.repo) }
-    private val cake = arrayOf("4 medium eggs", "200g caster sugar", "2 chicken breasts", "125ml milk")
-    private val omelette = arrayOf("2 medium eggs", "10g butter")
+    private val cake = arrayOf("4 eggs", "200g caster sugar", "2 chicken breasts", "125ml milk")
+    private val omelette = arrayOf("2 eggs", "10g butter")
 
     private fun marker() =
         EpochMarker(File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "m-${System.nanoTime()}"))
@@ -80,7 +80,7 @@ class NutritionUsualStoreTest {
     /** Remembered in place of whatever is remembered for the same thing now. */
     private suspend fun remember(e: UsualEntry): Boolean = r.repo.rememberUsual(e, r.repo.usual().under(e.key))
 
-    /** The three things a person might remember from [cake]: what a medium egg and a chicken breast weigh, and which milk. */
+    /** The three things a person might remember from [cake]: what a egg and a chicken breast weigh, and which milk. */
     private suspend fun entries(key: String): List<UsualEntry> {
         val n = estimate(key)
         return listOf(
@@ -288,7 +288,12 @@ class NutritionUsualStoreTest {
         val room =
             Room.databaseBuilder(ApplicationProvider.getApplicationContext(), HyperShopDatabase::class.java, name)
                 .addCallback(HyperShopDatabase.CALLBACK)
-                .addMigrations(HyperShopDatabase.MIGRATION_21_22, HyperShopDatabase.MIGRATION_22_23, HyperShopDatabase.MIGRATION_23_24)
+                .addMigrations(
+                    HyperShopDatabase.MIGRATION_21_22,
+                    HyperShopDatabase.MIGRATION_22_23,
+                    HyperShopDatabase.MIGRATION_23_24,
+                    HyperShopDatabase.MIGRATION_24_25,
+                )
                 .allowMainThreadQueries()
                 .build()
         runBlocking {

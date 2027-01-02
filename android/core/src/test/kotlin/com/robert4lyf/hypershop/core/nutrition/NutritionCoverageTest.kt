@@ -16,8 +16,9 @@ import java.io.File
  * What the estimate can say, unaided, about real recipes: the fifteen of `testdata/eval/basket-2026.json` (pages copied
  * verbatim in October 2026, for another purpose), each through the rule parser and the calculator with no correction.
  * It measures how many lines are counted, left out or asked about, and says nothing of whether a figure is right:
- * [NutritionCalculatorTest] does that. The report goes to build/reports/nutrition-coverage.md, and a copy of it is
- * docs/reports/stage-4a-coverage.md.
+ * [NutritionCalculatorTest] does that. The report goes to build/reports/nutrition-coverage.md. A copy of it as it was at
+ * Stage 4A is docs/reports/stage-4a-coverage.md (78 counted, 41 left out, 57 asked); as it is since the wider table of
+ * Stage 4E, docs/reports/stage-4e-coverage.md.
  *
  * The numbers are pinned, so that a change to the reader or the table shows here; they are not a target.
  */
@@ -57,13 +58,18 @@ class NutritionCoverageTest {
                     is Outcome.Counted -> {
                         val by =
                             when {
+                                o.portion?.ukOnly == true -> "a weight measured in UK shops"
                                 Caveat.PORTION in o.caveats -> "a USDA portion weight"
                                 Caveat.DENSITY in o.caveats -> "CoFID's specific gravity"
                                 else -> "a weight in the recipe"
                             }
                         how.merge(by, 1, Int::plus)
                         val grams = o.grams?.rounded(1)?.toPlainString()
-                        o.portion?.let { typical += "| $id | $said | $grams g | FDC ${it.fdcId}: ${it.wording} |" }
+                        o.portion?.let {
+                            val uk = "UK ${it.ukReport}: ${it.wording}, edible ${it.edibleProportion?.decimalText()}"
+                            val by = if (it.ukOnly) uk else "FDC ${it.fdcId}: ${it.wording}"
+                            typical += "| $id | $said | $grams g | $by |"
+                        }
                     }
                 }
             }
@@ -76,7 +82,7 @@ class NutritionCoverageTest {
         val settled = skips.filterKeys { it.settled }.values.sum()
         val report =
             buildString {
-                append("# Nutrition coverage on real recipes (Stage 4A)\n\n")
+                append("# Nutrition coverage on real recipes (the Stage 4A fifteen)\n\n")
                 append("Written by `NutritionCoverageTest`. ${recipes.size} recipes, $lines lines, read by the rule parser, ")
                 append("no corrections; ")
                 append("reference `${calc.estimate(emptyList(), UnitLocale.METRIC, null).referenceVersion}`.\n\n")
@@ -93,7 +99,8 @@ class NutritionCoverageTest {
                 for (g in Gap.entries) gaps[g]?.let { append("| $g | $it |\n") }
                 append("\n| Recipe | Source | Lines | Counted | Left out | Nothing in it | Asked | Energy |\n")
                 append("|---|---|---|---|---|---|---|---|\n").append(rows)
-                append("\n## Every line counted by a typical weight\n\n| Recipe | Line | Counted as | USDA portion |\n|---|---|---|---|\n")
+                append("\n## Every line counted by a typical weight\n\n")
+                append("| Recipe | Line | Counted as | Typical weight |\n|---|---|---|---|\n")
                 append(typical.joinToString("\n")).append("\n")
                 append("\n## Every line asked about\n\n| Recipe | Line | Why |\n|---|---|---|\n")
                 append(asked.joinToString("\n")).append("\n")
@@ -104,7 +111,11 @@ class NutritionCoverageTest {
         assertEquals(lines, counted + omitted + settled + gaps.values.sum())
         assertEquals(PINNED, listOf(lines, counted, omitted, settled, gaps.values.sum(), noGaps, complete), report)
         // Counted without anything being asked, and never by a weight that is not the recipe's or a cited one.
-        assertTrue(how.keys.all { it in setOf("a USDA portion weight", "CoFID's specific gravity", "a weight in the recipe") })
+        assertTrue(
+            how.keys.all {
+                it in setOf("a USDA portion weight", "a weight measured in UK shops", "CoFID's specific gravity", "a weight in the recipe")
+            },
+        )
     }
 
     /** One thing a person is imagined to have answered and ticked "Remember for other recipes" on. Not data: a made-up weight. */
@@ -214,7 +225,7 @@ class NutritionCoverageTest {
                 append("and says nothing about whether any figure is right.\n\n")
                 append("## Unaided, as before\n\n")
                 append("Counted ${before[0]}, left out ${before[1]}, nothing in it ${before[2]}, asked ${before[3]}; ")
-                append("recipes with nothing asked: ${before[4]} of ${recipes.size}. Unchanged by this work.\n\n")
+                append("recipes with nothing asked: ${before[4]} of ${recipes.size}.\n\n")
                 append("## ${entries.size} answers simulated as ticked \"Remember for other recipes\"\n\n")
                 append("| Recipe | Line it was said on | Remembered as |\n|---|---|---|\n")
                 for ((c, e) in CONFIRMED.zip(entries)) {
@@ -238,7 +249,7 @@ class NutritionCoverageTest {
                 append("- Of those, the lines the answers were given on: ${onSeed.size}. Each was a question once, answered once; a ")
                 append("correction kept for that recipe alone would have answered it there just the same.\n")
                 append("- **Repeat questions genuinely avoided in these fifteen: ${elsewhere.size}.** No two of them ask about the ")
-                append("same thing said the same way (\"4 eggs beaten\" and \"1 large egg\"; a cup of green onions \"chopped\" and ")
+                append("same thing said the same way (a cup of green onions \"chopped\" and ")
                 append("\"finely sliced\"; \"2 tbsp milk\" and milk with a note about dairy-free), and nothing is matched nearly.\n")
                 for ((id, l) in elsewhere) append("  - $id: ${l.line.raw.trim()}\n")
                 append("\n## Lines written for this test: the same things in other amounts\n\n")
@@ -288,14 +299,14 @@ class NutritionCoverageTest {
 
     private companion object {
         /** Lines, counted, left out, nothing in it, asked, recipes with nothing asked, recipes complete unaided. */
-        val PINNED = listOf(186, 78, 41, 10, 57, 0, 0)
+        val PINNED = listOf(186, 102, 28, 10, 46, 0, 0)
 
         /**
          * With [CONFIRMED]: counted, left out, nothing in it, asked, recipes with nothing asked; lines answered by what is
          * remembered, of them the lines it was said on, and any other (a repeat avoided); of [REPEATS], asked unaided and
          * answered; of [NEAR_MISSES], changed.
          */
-        val REMEMBERED = listOf(85, 42, 10, 49, 1, 8, 8, 0, 7, 7, 0)
+        val REMEMBERED = listOf(108, 29, 10, 39, 1, 7, 7, 0, 6, 6, 0)
 
         /** Simulated. A person's own answers would be their own; these only say where an answer would be used. */
         val CONFIRMED =
@@ -304,7 +315,6 @@ class NutritionCoverageTest {
                 Confirmed("bk-01", "8 tortillas", each = "62"),
                 Confirmed("bk-04", "4 eggs beaten", each = "50"),
                 Confirmed("bk-04", "2 tbsp milk", food = "whole_milk"),
-                Confirmed("bk-07", "1 large egg", each = "58"),
                 Confirmed("bk-07", "pepper", food = "black_pepper"),
                 Confirmed("bk-14", "1/2 cup chopped green onions", each = "50"),
                 Confirmed("bk-15", "1 tablespoon brown sugar (more to taste)", each = "13"),

@@ -60,7 +60,7 @@ class MealLogReviewTest {
         source: MealSource,
         portions: Exact = Exact.ONE,
         at: EatenAt = at(),
-    ) = LogRequest(id(), source, at, portions, meals.preview(source)!!)
+    ) = meals.asReviewed(source).let { LogRequest(id(), it, at, portions, meals.preview(it)!!) }
 
     private suspend fun rows() = r.db.dao().allMealLog()
 
@@ -326,7 +326,7 @@ class MealLogReviewTest {
             assertEquals(emptyList<MealLogEntity>(), rows())
             // This minute has, and so has every one before it.
             val meal = (meals.log(ok) as LogResult.Logged).meal
-            assertTrue(meals.log(ok.copy(id = id(), at = EatenAt.at(r.now - 60_000, london))) is LogResult.Logged)
+            assertTrue(meals.log(request(MealSource.Recipe(key), at = EatenAt.at(r.now - 60_000, london))) is LogResult.Logged)
             // A meal is not moved to a time to come either; changed otherwise, its own time stands.
             assertEquals(null, meals.edit(meal.id, meal.version, MealEdit(EatenAt.at(r.now + 60_000, london), Exact.ONE)))
             assertEquals(Exact.of(2), meals.edit(meal.id, meal.version, MealEdit(meal.at, Exact.of(2)))!!.portions)

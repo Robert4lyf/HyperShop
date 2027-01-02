@@ -506,6 +506,21 @@ data class FreezerEntryEntity(
      * portion is logged as eaten; the freezer's own counting never looks at it.
      */
     val batch: String? = null,
+    /**
+     * The cooked batch these portions were moved out of (v25, [CookedBatchEntity.id]): each such move is a line of its own,
+     * that nothing else joins. Null for everything put in the freezer on its own, and for what was there before v25.
+     */
+    val batchId: String? = null,
+)
+
+/**
+ * A freezer line as it was left or found, with the row of the batch it came out of ([FreezerEntryEntity.batchId]) and the
+ * log's epoch then: what an Undo has to find just so before it moves a portion of a batch.
+ */
+data class FreezerReceipt(
+    val line: FreezerEntryEntity,
+    val batch: CookedBatchEntity?,
+    val epoch: Long,
 )
 
 /**
@@ -515,10 +530,11 @@ data class FreezerEntryEntity(
  * ([com.robert4lyf.hypershop.core.nutrition.EatenAt]); [portions] an exact fraction ("3/2"); [snapshot] what one
  * portion held, frozen when it was logged ([com.robert4lyf.hypershop.core.nutrition.MealSnapshot] JSON) and never
  * worked out again. [libraryKey] says which saved recipe it was and is followed nowhere. [version] goes up with every
- * change; a deleted meal keeps its row ([deletedAt]) so its id is never used again.
+ * change; a deleted meal keeps its row ([deletedAt]) so its id is never used again. [batchId] (v25) is the batch of the
+ * recipe it was a portion of ([CookedBatchEntity]); null for every other kind, and for what was logged before batches.
  */
 @Serializable
-@Entity(tableName = "MealLog", indices = [Index("day")])
+@Entity(tableName = "MealLog", indices = [Index("day"), Index("batchId")])
 data class MealLogEntity(
     @PrimaryKey val id: String,
     /** [com.robert4lyf.hypershop.core.nutrition.MealKind], by name. */
@@ -535,6 +551,32 @@ data class MealLogEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val deletedAt: Long? = null,
+    val batchId: String? = null,
+)
+
+/**
+ * One cooking of a saved recipe (v25, docs/design/meal-log.md, "Batches"): the [number]th said to have been cooked. Made
+ * only because you said so. [made] is how many portions it made, an exact fraction, and never changes; [gone] what went
+ * from it without being logged as eaten (into the freezer, given away, said by hand). What is left is worked out: [made]
+ * less [gone] less the meals with its [id] ([MealLogEntity.batchId]) that are not deleted. [snapshot] is what one portion
+ * holds, as the recipe stood when it was begun. The batch with the highest [number] is the one a portion is of now.
+ */
+@Serializable
+@Entity(tableName = "CookedBatch", indices = [Index(value = ["libraryKey", "number"], unique = true)])
+data class CookedBatchEntity(
+    @PrimaryKey val id: String,
+    val libraryKey: String,
+    val number: Int,
+    val made: String,
+    val gone: String,
+    val snapshot: String,
+    val startedAt: Long,
+)
+
+/** A batch and the portions of one meal logged from it: a row for each, or one with null for a batch with none. */
+data class BatchMeal(
+    @Embedded val batch: CookedBatchEntity,
+    val eaten: String?,
 )
 
 /**

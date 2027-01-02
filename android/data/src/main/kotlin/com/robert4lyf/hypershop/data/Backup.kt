@@ -67,6 +67,8 @@ data class BackupData(
     val nutritionUsual: List<NutritionUsualEntity> = emptyList(),
     /** The meals logged as eaten, the deleted ones too. Absent from older files: nothing was logged. */
     val mealLog: List<MealLogEntity> = emptyList(),
+    /** The batches of saved recipes. Absent from older files: none was begun, and no meal says it is of one. */
+    val cookedBatches: List<CookedBatchEntity> = emptyList(),
     val arrangementVersion: Int = 0,
 ) {
     /**
@@ -442,6 +444,29 @@ object BackupValidator {
             check(
                 m.id.length <= MAX_TEXT && m.name.length <= MAX_TEXT && m.snapshot.length <= MealSnapshot.MAX_JSON && MealLog.sound(m),
                 "meal ${m.id.take(40)}: not a meal the app could have logged",
+            )
+        }
+        check(b.cookedBatches.size <= CookedBatches.MAX_BATCHES, "batches: more than a backup can hold")
+        check(b.cookedBatches.map { it.id }.toSet().size == b.cookedBatches.size, "batches: duplicate ids")
+        check(
+            b.cookedBatches.map { it.libraryKey to it.number }.toSet().size == b.cookedBatches.size,
+            "batches: two of a recipe under one number",
+        )
+        // A meal is of a batch of its own recipe that is in the file, and no batch has been eaten more than it made.
+        val batches = b.cookedBatches.associateBy { it.id }
+        for (m in b.mealLog) {
+            check(m.batchId == null || batches[m.batchId]?.libraryKey == m.libraryKey, "meal ${m.id.take(40)}: of no batch of its recipe")
+        }
+        // And a freezer line moved out of a batch is of one in the file, of its recipe, and holds what its portions hold.
+        for (f in b.freezer) {
+            check(f.batchId == null || CookedBatches.isOf(f, batches[f.batchId]), "freezer ${f.id}: of no batch of its recipe")
+        }
+        val eaten = b.mealLog.filter { it.batchId != null && it.deletedAt == null }.groupBy({ it.batchId }, { it.portions })
+        for (c in b.cookedBatches.take(CookedBatches.MAX_BATCHES)) {
+            check(
+                c.id.length <= MAX_TEXT && c.snapshot.length <= MealSnapshot.MAX_JSON && CookedBatches.sound(c) &&
+                    CookedBatches.within(c, eaten[c.id].orEmpty()),
+                "batch ${c.id.take(40)}: not a batch the app could have kept",
             )
         }
         check(b.nutritionUsual.size <= UsualEntry.MAX_ENTRIES, "remembered foods: more than a backup can hold")

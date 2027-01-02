@@ -84,17 +84,43 @@ class NutritionReferenceTest {
         assertTrue(ref.version.startsWith("cofid2021-"), ref.version)
         assertEquals("CoFID 2021", ref.edition)
         assertTrue("Open Government Licence v3.0" in ref.source && "Public Health England" in ref.source, ref.source)
-        // Every food with figures names its row in CoFID, by code and by name; one with neither has no figure at all.
+        // Every food with figures names its row: in CoFID by code and by name, in FoodData Central by id and by name.
+        // One with neither has no figure at all.
         for (f in ref.foods) {
             assertEquals(f.cofidCode == null, f.cofidName == null, f.id)
-            if (f.cofidCode == null) {
-                assertTrue(Nutrient.entries.all { f[it] == Figure.Missing }, f.id)
-            } else {
-                assertTrue(Regex("""\d{2}-\d{3,4}""").matches(f.cofidCode!!), f.id)
+            assertEquals(f.source == FoodSource.FDC, f.fdcId != null && f.fdcName != null && f.fdcDataset != null, f.id)
+            when {
+                f.source == FoodSource.FDC -> {
+                    assertNull(f.cofidCode, f.id)
+                    assertTrue(f.fdcDataset in setOf("foundation", "sr_legacy") && f.fdcId!!.all(Char::isDigit), f.id)
+                    assertTrue(f.energyKcal is Figure.Amount && f.protein is Figure.Amount, f.id)
+                    assertEquals("fdc:${f.fdcId}", f.row)
+                }
+                f.cofidCode == null -> assertTrue(Nutrient.entries.all { f[it] == Figure.Missing } && f.row == null, f.id)
+                else -> assertTrue(Regex("""\d{2}-\d{3,4}""").matches(f.cofidCode!!) && f.row == f.cofidCode, f.id)
             }
         }
-        assertEquals(224, ref.foods.size)
-        assertEquals(211, ref.foods.count { it.cofidCode != null })
+        // 460 foods chosen for what recipes say (450 of them a CoFID row), 53 from FoodData Central where CoFID has no
+        // row or no figures, and the rest of CoFID to be found by name and chosen by hand: no alcoholic drink among them.
+        val curated = ref.foods.filter { it.curated }
+        assertEquals(513, curated.size)
+        assertEquals(450, curated.count { it.cofidCode != null })
+        assertEquals(53, curated.count { it.source == FoodSource.FDC })
+        val unchosen = ref.foods.filter { !it.curated }
+        assertEquals(2406, unchosen.size)
+        // Alcoholic drinks are per 100 ml in CoFID: none is here, whatever group it is in.
+        for (drink in listOf("Coffee, Irish", "Cider, dry", "Shandy", "Sherry")) {
+            assertTrue(ref.foods.none { it.label.startsWith(drink) }, drink)
+        }
+        assertTrue(unchosen.all { it.cofidCode != null && it.id.startsWith("cofid_") && !it.isDefault && !it.seasoning })
+        assertTrue(ref.foods.none { it.label.startsWith("Wine,") || it.label.startsWith("Beer,") })
+        // A row nobody chose is never what a line is read as: it has no name but its own, and is found by searching.
+        assertEquals(emptyList<String>(), ref.concepts(FoodNames.key("Ackee, canned, drained")))
+        assertEquals("cofid_13_145", ref.search("ackee").single().id)
+        assertEquals(FoodState.CANNED_DRAINED, ref.food("cofid_13_145")!!.state)
+        // The foods chosen for recipes come first in a search.
+        assertEquals("passata", ref.search("passata").first().id)
+        assertTrue(ref.search("chicken", limit = 12).all { it.curated })
     }
 
     @Test
@@ -113,9 +139,12 @@ class NutritionReferenceTest {
 
     @Test
     fun aCellThatIsNotANumberIsKeptAsItIs() {
-        for (bad in listOf("-1", "-0.5", "(12)", "1,5", "abc", "1e3", "NaN", "Infinity", "12.34567", "99999", "tr", "n", "1.")) {
+        for (bad in listOf("-1", "-0.5", "(12)", "1,5", "abc", "1e3", "NaN", "Infinity", "99999", "tr", "n", "1.", "1.0000000000001")) {
             assertEquals(Figure.Unreadable(bad), Figure.parse(bad), bad)
         }
+        // FoodData Central prints a figure to as many places as it has: read exactly. What a person types never is.
+        assertEquals(Figure.Amount(Exact.of(3476031875, 100000000)), Figure.parse("34.76031875"))
+        assertNull(Exact.parseDecimal("34.76031875"))
     }
 
     @Test
@@ -168,10 +197,10 @@ class NutritionReferenceTest {
 
     @Test
     fun aVolumeIsOnlyWeighedByAFigureForThatFood() {
-        // CoFID's own specific gravity, for the seven foods here that have one.
+        // CoFID's own specific gravity, for the eleven foods chosen here that have one.
         assertEquals(Exact.of(103, 100), ref.food("semi_skimmed_milk")!!.density)
         assertEquals(Exact.of(94, 100), ref.food("double_cream")!!.density)
-        assertEquals(7, ref.foods.count { it.density != null })
+        assertEquals(11, ref.foods.count { it.curated && it.density != null })
         // Otherwise a FoodData Central portion of the same food, by its ids. Olive oil: 100 ml weighed 90.7 g.
         val oil = ref.portions("olive_oil").single()
         assertEquals(Measure.ML, oil.measure)
@@ -205,20 +234,56 @@ class NutritionReferenceTest {
         assertEquals(Exact.of(61), each("carrot", "medium").grams)
         assertEquals(Exact.of(119), each("red_pepper", "medium").grams)
         assertEquals(Exact.of(3), ref.portions("garlic").single().grams)
-        // An egg's sizes are US grades.
-        assertTrue(ref.portions("egg_raw").all { it.usOnly })
-        assertEquals(Exact.of(503, 10), each("egg_raw").grams)
+        // FoodData Central's egg sizes are US grades. A UK medium and a UK large egg were weighed in the UK: each its own
+        // column of the report's one line, whole, and how much of it is eaten.
+        val (uk, us) = ref.portions("egg_raw").partition { it.ukOnly }
+        assertTrue(us.all { it.usOnly })
+        assertEquals(Exact.of(503, 10), us.single { it.size.isEmpty() }.grams)
+        assertEquals(
+            mapOf("medium" to Exact.of(51504, 1000), "large" to Exact.of(57681, 1000)),
+            uk.associate { it.size to it.grams },
+        )
+        assertEquals(mapOf("medium" to Exact.of(592, 10), "large" to Exact.of(663, 10)), uk.associate { it.size to it.wholeGrams })
+        assertTrue(uk.all { it.edibleProportion == Exact.of(87, 100) && it.ukReport == "eggs2012" && "eggs" in it.ukCitation })
         // Two tablespoons of peanut butter weigh 32 g: 16 g each.
         assertEquals(Exact.of(16), ref.portions("peanut_butter").single { it.measure == Measure.TBSP }.gramsEach)
-        // Nothing here says what a chicken breast, a potato or a tin weighs.
-        for (id in listOf("chicken_breast_raw", "chicken_thigh_raw", "potato", "chickpeas_canned_drained", "canned_tomatoes")) {
+        // Nothing here says what a tin weighs; and a chicken breast or thigh only for an American recipe, by an American bird.
+        for (id in listOf("chickpeas_canned_drained", "canned_tomatoes", "black_beans_canned_drained")) {
             assertTrue(ref.portions(id).isEmpty(), id)
         }
-        assertEquals(102, ref.portions.size)
+        for (id in listOf("chicken_breast_raw", "chicken_thigh_raw")) {
+            assertTrue(ref.portions(id).single().usOnly, id)
+        }
+        assertEquals(Exact.of(149), each("chicken_thigh_raw").grams)
+        // A potato was weighed in UK shops, whole, and the report says how much of it is eaten: both its own figures.
+        val potato = each("potato")
+        assertEquals(listOf(Exact.of(1612, 10), Exact.of(85, 100)), listOf(potato.wholeGrams, potato.edibleProportion))
+        assertEquals(Exact.of(13702, 100), potato.grams)
+        assertEquals("fv2013", potato.ukReport)
+        assertEquals("Average weight of whole potato = 161.2g", potato.wording)
+        assertTrue(potato.ukOnly && !potato.usOnly)
+        assertTrue("Department of Health" in ref.ukReports.getValue("fv2013") && "2013" in ref.ukReports.getValue("fv2013"))
+        assertEquals(setOf("fv2013", "fv2017", "eggs2012"), ref.ukReports.keys)
+        assertEquals(15, ref.portions.count { it.ukOnly })
+        // A spoon of a spice is of the spice as the source weighed it.
+        assertEquals(
+            mapOf(PortionForm.GROUND to Exact.of(23, 10), PortionForm.WHOLE to Exact.of(29, 10)),
+            ref.portions("spice_black_pepper").filter { it.measure == Measure.TSP }.associate { it.form to it.grams },
+        )
+        assertEquals(PortionForm.LEAVES, ref.portions("spice_oregano").single().form)
+        assertEquals(PortionForm.ANY, ref.portions("spice_paprika").first().form)
+        assertEquals(220, ref.portions.size)
         assertTrue("FoodData Central" in ref.portionSource && "CC0" in ref.portionSource, ref.portionSource)
         // Every portion names its FDC food and portion row.
-        for (p in ref.portions) {
-            assertTrue(p.fdcId.all(Char::isDigit) && p.fdcPortionId.all(Char::isDigit) && p.fdcDescription.isNotEmpty(), p.foodId)
+        for (p in ref.portions.filterNot { it.ukOnly }) {
+            assertTrue(p.fdcId.isNotEmpty() && p.fdcId.all(Char::isDigit) && p.fdcPortionId.all(Char::isDigit), p.foodId)
+            assertTrue(p.fdcDescription.isNotEmpty(), p.foodId)
+        }
+        // And every UK weight its report, the report's own line, and how that report is cited.
+        for (p in ref.portions.filter { it.ukOnly }) {
+            assertTrue(p.ukReport in ref.ukReports && p.ukCitation == ref.ukReports[p.ukReport], p.foodId)
+            assertTrue(p.wording.startsWith("Average "), p.foodId)
+            assertEquals(p.wholeGrams!! * p.edibleProportion!!, p.grams, p.foodId)
         }
     }
 
@@ -258,7 +323,7 @@ class NutritionReferenceTest {
     fun aDamagedTableIsRefusedNotHalfRead() {
         val head = "#version\tt-1\n"
         val food = "F\tx\t\t\tx\tplain\tyes\t\t\t\t\t\t\t\t\t\t\t"
-        val portion = "P\tx\teach\t\t\t1\t50\t123\tsr_legacy\t456\tSomething, raw\tundetermined\tmedium"
+        val portion = "P\tx\teach\t\t\t\t1\t50\t123\tsr_legacy\t456\tSomething, raw\tundetermined\tmedium"
         assertEquals(Exact.of(50), NutritionReference.parse(head + food + "\n" + portion).portions("x").single().gramsEach)
         // A portion of no food, of nought grams, or of a measure nobody knows.
         assertThrows(IllegalArgumentException::class.java) { NutritionReference.parse(head + portion) }

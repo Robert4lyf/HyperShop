@@ -9,9 +9,13 @@ import com.robert4lyf.hypershop.core.nutrition.DayLog
 import com.robert4lyf.hypershop.core.nutrition.EatenAt
 import com.robert4lyf.hypershop.core.nutrition.Exact
 import com.robert4lyf.hypershop.core.nutrition.FigureSource
+import com.robert4lyf.hypershop.core.nutrition.LabelBasis
+import com.robert4lyf.hypershop.core.nutrition.LabelEdit
+import com.robert4lyf.hypershop.core.nutrition.LineEdit
 import com.robert4lyf.hypershop.core.nutrition.LoggedPortions
 import com.robert4lyf.hypershop.core.nutrition.MealKind
 import com.robert4lyf.hypershop.core.nutrition.MealSnapshot
+import com.robert4lyf.hypershop.core.nutrition.NewBatch
 import com.robert4lyf.hypershop.core.nutrition.NoFigures
 import com.robert4lyf.hypershop.core.nutrition.Nutrient
 import com.robert4lyf.hypershop.core.nutrition.NutritionCalculator
@@ -85,7 +89,7 @@ class MealLogStoreTest {
         portions: Exact = Exact.ONE,
         at: EatenAt = at(),
         id: String = id(),
-    ): LogResult = meals.log(LogRequest(id, source, at, portions, meals.preview(source)!!))
+    ): LogResult = meals.asReviewed(source).let { meals.log(LogRequest(id, it, at, portions, meals.preview(it)!!)) }
 
     private suspend fun logged(
         source: MealSource,
@@ -113,6 +117,28 @@ class MealLogStoreTest {
     /** Everything that is not the meal log, as the tests of the list dump it, and the notes and revs beside it. */
     private suspend fun everythingElse(): String =
         r.dump() + r.db.dao().recipeNotes().map { it.copy(updatedAt = 0) } + r.repo.snapshot().listRev + planner.week(planner.currentWeek())
+
+    /**
+     * [4E-4] A meal logged when a drained tin's label went by the whole tin keeps the figures it was logged with. Only the
+     * recipe is asked again: nobody knows today what was in the tin that was eaten.
+     */
+    @Test
+    fun aMealLoggedByTheWholeTinIsNotWorkedOutAgain() =
+        runBlocking {
+            val key = r.save("Beans", "400g can black beans drained but not rinsed")
+            val n = r.repo.nutritionSource(key)!!.let { calc.estimate(it.lines, it.locale, it.servings) }
+            val line = n.lines.single().key
+            val said = LineEdit(line.hash, line.nth, line.of, label = LabelEdit(LabelBasis.PER_100G, "120", "8"))
+            // The whole tin, as an earlier version took it: 480 kcal for four.
+            assertTrue(r.repo.setNutritionEdits(key, NutritionEdits(lines = listOf(said.copy(grams = "400")))))
+            val meal = logged(MealSource.Recipe(key)).meal
+            assertEquals(Exact.of(120), kcal(meal.snapshot))
+            // The same label with no weight is a question now, and the meal is what it was, figure for figure.
+            assertTrue(r.repo.setNutritionEdits(key, NutritionEdits(lines = listOf(said))))
+            val now = r.repo.nutritionSource(key)!!.let { calc.estimate(it.lines, it.locale, it.servings, it.edits) }
+            assertEquals(1, now.toReview.size)
+            assertEquals(meal, meals.meal(meal.id))
+        }
 
     // ---- nothing logs but "Log" ------------------------------------------------------------
 
@@ -162,7 +188,7 @@ class MealLogStoreTest {
     fun theSameRecipeTwiceIsTwoMealsAndTheSameRequestTwiceIsOne() =
         runBlocking {
             val key = r.save("Cake", *cake)
-            val source = MealSource.Recipe(key)
+            val source = MealSource.Recipe(key, starts = NewBatch(Exact.of(4)))
             val shown = meals.preview(source)!!
             val request = LogRequest(id(), source, at(), Exact.ONE, shown)
             val first = meals.log(request)
@@ -172,7 +198,7 @@ class MealLogStoreTest {
             assertEquals(LogResult.Already, meals.log(request.copy(portions = Exact.of(2))))
             assertEquals(1, live().size)
             // Lunch and supper of the same thing are asked for twice, and are two meals.
-            assertTrue(meals.log(request.copy(id = id(), at = at(time = LocalTime.of(8, 0)))) is LogResult.Logged)
+            logged(MealSource.Recipe(key), at = at(time = LocalTime.of(8, 0)))
             assertEquals(2, live().size)
             // A deleted meal's id is still its own: a stale retry does not bring it back.
             val meal = (first as LogResult.Logged).meal
@@ -185,8 +211,8 @@ class MealLogStoreTest {
     @Test
     fun manyAtOnceWriteEachMealOnce() =
         runBlocking {
-            val key = r.save("Cake", *cake)
-            val source = MealSource.Recipe(key)
+            // Something with no batch to run out of: what is left of one is CookedBatchStoreTest's.
+            val source = MealSource.Other("Toast")
             val shown = meals.preview(source)!!
             val same = LogRequest(id(), source, at(), Exact.ONE, shown)
             val results =
@@ -204,7 +230,7 @@ class MealLogStoreTest {
     fun whatCannotBeIsRefusedAndNothingIsWritten() =
         runBlocking {
             val key = r.save("Cake", *cake)
-            val source = MealSource.Recipe(key)
+            val source = MealSource.Recipe(key, starts = NewBatch(Exact.of(4)))
             val shown = meals.preview(source)!!
             val ok = LogRequest(id(), source, at(), Exact.ONE, shown)
             val bad =
@@ -232,15 +258,15 @@ class MealLogStoreTest {
             assertEquals(emptyList<MealLogEntity>(), rows())
             // Yesterday, last year and this very minute are all times something was eaten.
             assertTrue(meals.log(ok.copy(id = id(), at = at(today.minusDays(1)))) is LogResult.Logged)
-            assertTrue(meals.log(ok.copy(id = id(), at = at(today.minusYears(1)))) is LogResult.Logged)
-            assertTrue(meals.log(ok.copy(id = id(), at = at(time = LocalTime.of(13, 0)))) is LogResult.Logged)
+            assertTrue(log(MealSource.Recipe(key), at = at(today.minusYears(1))) is LogResult.Logged)
+            assertTrue(log(MealSource.Recipe(key), at = at(time = LocalTime.of(13, 0))) is LogResult.Logged)
         }
 
     @Test
     fun aMealIsOfWhatItsReviewShowed() =
         runBlocking {
             val key = r.save("Cake", *cake)
-            val source = MealSource.Recipe(key)
+            val source = MealSource.Recipe(key, starts = NewBatch(Exact.of(4)))
             val shown = meals.preview(source)!!
             // Corrected on another screen between the review being drawn and "Log" being tapped.
             portionsMade(key, "8")
@@ -267,7 +293,10 @@ class MealLogStoreTest {
             val was = rows().single()
             // Portions corrected: the recipe's own page now says half as much a portion.
             portionsMade(key, "8")
-            assertNear(kcal(meal.snapshot)!! / Exact.of(2), kcal(meals.preview(MealSource.Recipe(key))!!.snapshot))
+            val another = MealSource.Recipe(key, starts = NewBatch(Exact.of(8)))
+            assertNear(kcal(meal.snapshot)!! / Exact.of(2), kcal(meals.preview(another)!!.snapshot))
+            // The batch it came from holds what it held, and so will another portion of it.
+            assertTrue(meal.snapshot.same(meals.preview(MealSource.Recipe(key))!!.snapshot))
             // Saved again with another line, then deleted altogether.
             r.save("Cake", *cake, "300g double cream")
             r.repo.removeFromLibrary(key)
@@ -292,9 +321,10 @@ class MealLogStoreTest {
             // It is a meal in the day, with nothing known of it: not a nought.
             val day = DayLog.totals(listOf(LoggedPortions(meal.snapshot, meal.portions)))
             assertTrue(Nutrient.entries.all { day.getValue(it).notKnown && day.getValue(it).unknown == 1 })
-            // Once the portions are said, the next meal has figures; the one logged before still has none.
+            // Once the portions are said, the next meal can have figures; the one logged before still has none.
             portionsMade(key, "4")
-            assertTrue(logged(MealSource.Recipe(key)).meal.snapshot.any)
+            assertFalse(meals.preview(MealSource.Recipe(key))!!.snapshot.any)
+            assertTrue(logged(MealSource.Recipe(key, asRecipeNow = true)).meal.snapshot.any)
             assertFalse(meals.meal(meal.id)!!.snapshot.any)
         }
 
@@ -511,14 +541,14 @@ class MealLogStoreTest {
             assertEquals(meal.version + 1, row.version)
             // Deleted twice is deleted once.
             assertNull(meals.delete(meal.id, gone.version))
-            assertTrue(meals.restore(gone))
+            assertEquals(UndoResult.UNDONE, meals.restore(gone))
             val back = meals.meal(meal.id)!!
             assertEquals(meal.copy(version = meal.version + 2), back)
             // Undo twice is once; and an Undo does not undo a later delete.
-            assertFalse(meals.restore(gone))
+            assertEquals(UndoResult.ALREADY, meals.restore(gone))
             val again = meals.delete(back.id, back.version)!!
-            assertFalse(meals.restore(gone))
-            assertTrue(meals.restore(again))
+            assertEquals(UndoResult.ALREADY, meals.restore(gone))
+            assertEquals(UndoResult.UNDONE, meals.restore(again))
         }
 
     // ---- the day --------------------------------------------------------------------------

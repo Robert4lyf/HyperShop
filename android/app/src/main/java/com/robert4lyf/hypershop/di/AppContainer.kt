@@ -143,6 +143,9 @@ class AppContainer(
     /** The meal log (Stage 4B): written only when a meal is logged, and read by its own screen. */
     val meals = com.robert4lyf.hypershop.data.MealLog(repository)
 
+    /** The batches cooked of saved recipes (Stage 4F): begun only by logging a meal from one, or by hand. */
+    val batches = com.robert4lyf.hypershop.data.CookedBatches(repository)
+
     /** Whether the app is on the screen ([com.robert4lyf.hypershop.ui.HyperShopApp] says). Nothing is sent to Health Connect otherwise. */
     val foreground = MutableStateFlow(false)
 

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,7 +20,6 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +69,7 @@ import com.robert4lyf.hypershop.data.MealEdit
 import com.robert4lyf.hypershop.data.MealLog
 import com.robert4lyf.hypershop.data.MealPreview
 import com.robert4lyf.hypershop.data.MealSource
+import com.robert4lyf.hypershop.ui.common.CheckRow
 import com.robert4lyf.hypershop.ui.freezer.frozenLine
 import java.math.BigInteger
 import java.time.LocalDate
@@ -98,7 +96,10 @@ private data class Read(
 /**
  * "Log meal": when it was eaten, how many portions, and what will be logged, before anything is. "Log" writes one
  * meal under [id], which the screen made when this opened; nothing is written before it, and nothing else by it
- * unless the freezer's tick says so.
+ * unless the freezer's tick says so, or it is the first of a new batch.
+ *
+ * A portion of a recipe is a portion of a batch of it, and there are no more to have than are left. With no batch yet,
+ * what was cooked is asked here; with none left, "Start new batch" is for you to tap.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -113,9 +114,10 @@ internal fun LogMealDialog(
     var asRecipeNow by rememberSaveable { mutableStateOf(false) }
     var takeOut by rememberSaveable { mutableStateOf(false) }
     val typed = rememberSaveable(saver = TypedState.Saver) { TypedState("", Nutrient.entries.map { "" }) }
+    val another = rememberNewBatch()
     val source: MealSource? =
         when (target) {
-            is LogTarget.Recipe -> MealSource.Recipe(target.libraryKey)
+            is LogTarget.Recipe -> MealSource.Recipe(target.libraryKey, ASKED.takeIf { another.on }, asRecipeNow, target.cookingFor)
             is LogTarget.Frozen -> MealSource.Frozen(target.freezerId, asRecipeNow)
             LogTarget.Other -> null
         }
@@ -123,7 +125,12 @@ internal fun LogMealDialog(
     val read by produceState<Read?>(null, source) { value = source?.let { Read(actions.preview(it)) } }
     val other = target is LogTarget.Other
     val preview = read?.preview
-    val eaten = portions.value
+    // Of a recipe: the batch there is, or, with none or when you say so, another that is begun with this meal.
+    val cooked = preview?.cooked
+    val starting = target is LogTarget.Recipe && preview != null && (another.on || cooked == null)
+    val starts = if (starting) another.read(preview!!) else null
+    val most = if (starting) starts?.left else cooked?.left
+    val eaten = portions.held(most)
     val snapshot: MealSnapshot? = if (other) typed.read()?.let { MealSnapshot.typed(it, 0) } else preview?.snapshot
     val name = if (other) MealLog.named(typed.name) else preview?.name.orEmpty()
     val frozen = preview?.frozen
@@ -157,7 +164,9 @@ internal fun LogMealDialog(
                     )
                 }
                 WhenRow(at, zone, today, toCome, onDay = eatenAt::onDay, onMinute = eatenAt::onMinute)
-                PortionsRow(portions)
+                cooked?.let { b -> BatchChips(b, another.on) { another.on = it } }
+                if (starting) NewBatchFields(another, preview!!)
+                PortionsRow(portions, most)
                 if (other) TypedFields(typed)
                 if (preview?.recipeNow != null) {
                     CheckRow("Use the recipe as saved today", asRecipeNow, "log-recipe-now") { asRecipeNow = it }
@@ -181,14 +190,14 @@ internal fun LogMealDialog(
                 onClick = {
                     val what =
                         when (target) {
-                            is LogTarget.Recipe -> MealSource.Recipe(target.libraryKey)
+                            is LogTarget.Recipe -> MealSource.Recipe(target.libraryKey, starts, asRecipeNow, target.cookingFor)
                             is LogTarget.Frozen -> MealSource.Frozen(target.freezerId, asRecipeNow, if (takeOut) toTake ?: 0 else 0)
                             LogTarget.Other -> MealSource.Other(name, typed.read().orEmpty())
                         }
                     actions.log(LogRequest(id, what, at, eaten!!, shown!!))
                     onDismiss()
                 },
-                enabled = eaten != null && shown != null && name.isNotEmpty() && !toCome,
+                enabled = eaten != null && shown != null && name.isNotEmpty() && !toCome && (!starting || starts != null),
                 modifier = Modifier.heightIn(min = 48.dp).testTag("log-confirm"),
             ) { Text("Log") }
         },
@@ -204,6 +213,7 @@ internal fun LogMealDialog(
 /**
  * A logged meal, opened: when, how many portions, and for something typed its name and figures, changed; or deleted.
  * What a recipe's or a batch's portion held is shown and is not changed here: more portions are more of the same.
+ * [most]: what it ate of its batch and what is left of that, which is all there is to have.
  */
 @Composable
 internal fun EditMealDialog(
@@ -212,6 +222,7 @@ internal fun EditMealDialog(
     onSave: (MealEdit) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    most: Exact? = null,
 ) {
     // Its own time until another is chosen: the second 01:30 of the night the clocks go back stays the second.
     val eatenAt = rememberWhen(meal.at)
@@ -228,7 +239,7 @@ internal fun EditMealDialog(
         rememberSaveable(saver = TypedState.Saver) {
             TypedState(meal.name, Nutrient.entries.map { meal.snapshot[it].amount.orEmpty() })
         }
-    val eaten = portions.value
+    val eaten = portions.held(most)
     val snapshot: MealSnapshot? = if (other) typed.read()?.let { MealSnapshot.typed(it, 0) } else meal.snapshot
     val name = if (other) MealLog.named(typed.name) else meal.name
     AlertDialog(
@@ -247,7 +258,7 @@ internal fun EditMealDialog(
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 WhenRow(at, zone, today, toCome, onDay = eatenAt::onDay, onMinute = eatenAt::onMinute)
-                PortionsRow(portions)
+                PortionsRow(portions, most)
                 if (other) TypedFields(typed)
                 if (eaten != null && snapshot != null) WillLog(snapshot, eaten)
                 TextButton(
@@ -294,24 +305,6 @@ private fun NameField(
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
         modifier = Modifier.fillMaxWidth().testTag("log-other-name"),
     )
-}
-
-/** A line with a tick, as tall as a finger: the whole line is the tick. */
-@Composable
-private fun CheckRow(
-    text: String,
-    checked: Boolean,
-    tag: String,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Checkbox, onValueChange = onChange).testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Checkbox(checked = checked, onCheckedChange = null)
-        Text(text, style = MaterialTheme.typography.bodyLarge)
-    }
 }
 
 /**
@@ -527,6 +520,16 @@ internal class PortionsState(
     var custom by mutableStateOf(custom)
     val value: Exact? get() = PortionCount.parse(text)
 
+    /**
+     * What will be logged when there are only [most] to have (null: no such limit). More than that from a chip is all
+     * that is left; more than that typed is no number of portions.
+     */
+    fun held(most: Exact?): Exact? {
+        val v = value
+        if (v == null || most == null || v <= most) return v
+        return most.takeIf { !custom && PortionCount.valid(it) }
+    }
+
     companion object {
         val Saver =
             listSaver<PortionsState, String>(
@@ -540,16 +543,25 @@ internal class PortionsState(
 internal fun rememberPortions(first: Exact): PortionsState =
     rememberSaveable(saver = PortionsState.Saver) { PortionsState(PortionCount.typed(first), first !in PortionCount.QUICK) }
 
-/** "½ 1 1½ 2 Other": one tap for the usual, a field for the rest ("1.25", "3/4", "1 1/2"). */
+/**
+ * "½ 1 1½ 2 Other": one tap for the usual, a field for the rest ("1.25", "3/4", "1 1/2"). With only [most] to have,
+ * the chips for more are off, and where that is less than they go up to it has one of its own ("¾" of a portion left).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PortionsRow(state: PortionsState) {
+private fun PortionsRow(
+    state: PortionsState,
+    most: Exact? = null,
+) {
+    val held = state.held(most)
+    val rest = most?.takeIf { it < PortionCount.QUICK.last() && it !in PortionCount.QUICK && PortionCount.valid(it) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Portions", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (q in PortionCount.QUICK) {
+            for (q in (PortionCount.QUICK + listOfNotNull(rest)).sorted()) {
                 FilterChip(
-                    selected = !state.custom && state.value == q,
+                    selected = !state.custom && held == q,
+                    enabled = most == null || q <= most,
                     onClick = {
                         state.custom = false
                         state.text = PortionCount.typed(q)
@@ -564,7 +576,12 @@ private fun PortionsRow(state: PortionsState) {
             }
             FilterChip(
                 selected = state.custom,
-                onClick = { state.custom = true },
+                enabled = most == null || most.isPositive,
+                onClick = {
+                    // From what it stands at, which may be less than the chip last tapped.
+                    if (!state.custom) held?.let { state.text = PortionCount.typed(it) }
+                    state.custom = true
+                },
                 label = { Text("Other") },
                 modifier =
                     Modifier.heightIn(
@@ -573,12 +590,13 @@ private fun PortionsRow(state: PortionsState) {
             )
         }
         if (state.custom) {
+            val upTo = PortionCount.label(minOf(most ?: PortionCount.MAX, PortionCount.MAX))
             OutlinedTextField(
                 value = state.text,
                 onValueChange = { state.text = it.take(MAX_TYPED) },
                 label = { Text("Portions") },
-                supportingText = { Text("1.25, 3/4 or 1 1/2. Up to 20.") },
-                isError = state.value == null,
+                supportingText = { Text("1.25, 3/4 or 1 1/2. Up to $upTo.") },
+                isError = held == null,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth().testTag("eaten-field"),

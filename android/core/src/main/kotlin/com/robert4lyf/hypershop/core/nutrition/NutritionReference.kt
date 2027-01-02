@@ -38,7 +38,7 @@ sealed interface Figure {
                 t.isEmpty() -> Missing
                 t == "Tr" -> Trace
                 t == "N" -> NotKnown
-                else -> Exact.parseDecimal(t)?.takeIf { it <= MAX }?.let(::Amount) ?: Unreadable(t)
+                else -> Exact.parseCell(t)?.takeIf { it <= MAX }?.let(::Amount) ?: Unreadable(t)
             }
         }
     }
@@ -63,10 +63,20 @@ enum class FoodState {
     WITH_WASTE,
 }
 
+/** Whose figures a food's are. They are not the same kind of figure, and are never read as if they were. */
+enum class FoodSource {
+    /** CoFID 2021: carbohydrate as monosaccharide equivalents, fibre by AOAC or as NSP. */
+    COFID,
+
+    /** USDA FoodData Central: carbohydrate "by difference", which has the fibre in it; total dietary fibre. */
+    FDC,
+}
+
 /**
- * One row of the composition table, per 100 g of its edible part, as the source gives it. [cofidCode] and [cofidName]
+ * One row of a composition table, per 100 g of its edible part, as the source gives it. [cofidCode] and [cofidName]
  * are the row in CoFID 2021, both: one code there has two foods. Null for a name with no row (a spice blend), whose
- * figures are all [Figure.Missing].
+ * figures are all [Figure.Missing]; and for a food CoFID has no row or no figures for, which is a food of USDA
+ * FoodData Central instead ([source], [fdcId], [fdcName]) with that source's own figures.
  */
 data class Food(
     val id: String,
@@ -93,6 +103,23 @@ data class Food(
     /** CoFID's edible proportion: of a tin, what is left when it is drained. */
     val edibleProportion: Figure,
     val specificGravity: Figure,
+    val source: FoodSource = FoodSource.COFID,
+    /** The food in FoodData Central, and the download it is in, when [source] is that. */
+    val fdcId: String? = null,
+    val fdcDataset: String? = null,
+    val fdcName: String? = null,
+    /**
+     * FoodData Central's carbohydrate "by difference": what is left of 100 g after water, protein, fat and ash, so the
+     * fibre is in it. Not CoFID's cell and never converted as one: see [carbohydrate].
+     */
+    val carbohydrateByDifference: Figure = Figure.Missing,
+    /** FoodData Central's total dietary fibre (an AOAC method): what a label means by fibre. */
+    val fibreTotalDietary: Figure = Figure.Missing,
+    /**
+     * A row somebody chose for the names a recipe uses. False for the rest of CoFID: there to be found by its own
+     * name and chosen by hand, and never what a line is read as.
+     */
+    val curated: Boolean = true,
 ) {
     /** Grams in a millilitre, when CoFID gives this food a specific gravity. Never a guess. */
     val density: Exact? get() = (specificGravity as? Figure.Amount)?.value?.takeIf { it.isPositive }
@@ -106,6 +133,7 @@ data class Food(
      */
     val carbohydrate: Figure
         get() {
+            if (source == FoodSource.FDC) return carbohydrateLessFibre
             val total = (carbohydrateMonosaccharide as? Figure.Amount)?.value ?: return carbohydrateMonosaccharide
             if (total.isZero) return carbohydrateMonosaccharide
             val starch =
@@ -121,12 +149,32 @@ data class Food(
         }
 
     /**
+     * A FoodData Central food's carbohydrate as a label has it: "by difference" with the fibre taken out of it, both
+     * the source's own figures for this food. CoFID's factors are for monosaccharide equivalents and are not used.
+     * With no fibre figure there is nothing to take out and it is not known; a difference below nought by more than
+     * the figures' rounding is two cells that disagree.
+     */
+    private val carbohydrateLessFibre: Figure
+        get() {
+            val total = (carbohydrateByDifference as? Figure.Amount)?.value ?: return carbohydrateByDifference
+            if (total.isZero) return carbohydrateByDifference
+            val fibre = (fibreTotalDietary as? Figure.Amount)?.value ?: return Figure.NotKnown
+            val rest = total - fibre
+            return when {
+                rest >= Exact.ZERO -> Figure.Amount(rest)
+                rest + ROUNDING >= Exact.ZERO -> Figure.Amount(Exact.ZERO)
+                else -> Figure.NotKnown
+            }
+        }
+
+    /**
      * Fibre by the AOAC method, as a label has it. CoFID's older NSP figure leaves out resistant starch and lignin and
      * is not the same thing: a food with only that has no fibre figure here, unless it is nought by NSP too (meat).
      */
     val fibre: Figure
         get() =
             when {
+                source == FoodSource.FDC -> fibreTotalDietary
                 fibreAoac is Figure.Amount || fibreAoac is Figure.Trace -> fibreAoac
                 (fibreNsp as? Figure.Amount)?.value?.isZero == true -> fibreNsp
                 fibreAoac is Figure.Missing && fibreNsp is Figure.Missing -> Figure.Missing
@@ -146,7 +194,13 @@ data class Food(
     val addsNothing: Boolean get() = Nutrient.entries.all { (this[it] as? Figure.Amount)?.value?.isZero == true }
 
     /** What to call it where it is chosen: the table's own name, or the name it has here. */
-    val label: String get() = cofidName ?: id.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    val label: String get() = cofidName ?: fdcName ?: id.replace('_', ' ').replaceFirstChar { it.uppercase() }
+
+    /**
+     * The row it is in its source, for telling a later table's food under the same id from this one: CoFID's code, or
+     * "fdc:" and the FoodData Central id. Null for a name with no row.
+     */
+    val row: String? get() = cofidCode ?: fdcId?.let { "fdc:$it" }
 
     private companion object {
         val STARCH_FACTOR = Exact.of(110, 100)
@@ -178,7 +232,7 @@ data class Portion(
     val measure: Measure,
     /** "small", "medium", "large", "extra large", or empty for one of no stated size. */
     val size: String,
-    /** A US grade (an egg's): only for a recipe read as American. */
+    /** A US grade (an egg's) or an American bird's cut: only for a recipe read as American. */
     val usOnly: Boolean,
     /** How many of the measure [grams] is for: 1, or 100 for millilitres. */
     val amount: Exact,
@@ -189,8 +243,37 @@ data class Portion(
     val fdcDescription: String,
     /** As FoodData Central words it: "medium (2-1/2\" dia)". */
     val wording: String,
+    /** What a spoon of a spice was a spoon of, when the source says: a spoon ground is not a spoon whole. */
+    val form: PortionForm = PortionForm.ANY,
+    /**
+     * Measured in the UK ([ukReport]): one as it is bought, whole, and the proportion of it that is eaten, both the
+     * report's own. [grams] is the two multiplied: the edible part, like any other portion. Not for a recipe read as
+     * American.
+     */
+    val wholeGrams: Exact? = null,
+    val edibleProportion: Exact? = null,
+    val ukReport: String = "",
+    /** How that report is cited: its publisher, title and year. */
+    val ukCitation: String = "",
 ) {
     val gramsEach: Exact get() = grams / amount
+
+    val ukOnly: Boolean get() = wholeGrams != null
+}
+
+/** What a spoon's weight is of. A line has to say the same for the weight to be its weight. */
+enum class PortionForm {
+    /** Nothing to tell apart: the food only comes one way (paprika, a sauce). */
+    ANY,
+
+    /** Ground: the line has to say ground or powder. */
+    GROUND,
+
+    /** Whole seeds or corns: the line has to say whole, seeds or peppercorns. */
+    WHOLE,
+
+    /** A dried herb's leaves: any line that does not say ground. */
+    LEAVES,
 }
 
 /**
@@ -207,6 +290,8 @@ class NutritionReference(
     private val names: Map<String, List<String>>,
     val portions: List<Portion> = emptyList(),
     val portionSource: String = "",
+    /** How the UK reports a weight is from are cited, by the key a [Portion.ukReport] has. */
+    val ukReports: Map<String, String> = emptyMap(),
 ) {
     private val byId = foods.associateBy { it.id }
     private val byConcept = foods.groupBy { it.concept }
@@ -231,15 +316,49 @@ class NutritionReference(
         if (words.isEmpty()) return emptyList()
         val called = HashMap<String, MutableList<String>>()
         for ((name, concepts) in names) for (c in concepts) called.getOrPut(c) { ArrayList() } += name
+        // The foods chosen for what recipes say come first; the rest of CoFID after them, found by their own names.
         return foods.filter { f ->
             val text = (listOf(FoodNames.key(f.label)) + called[f.concept].orEmpty()).joinToString(" ")
             words.all { it in text }
-        }.sortedWith(compareBy({ FoodNames.key(it.label).length }, { it.id })).take(limit)
+        }.sortedWith(compareBy({ !it.curated }, { FoodNames.key(it.label).length }, { it.id })).take(limit)
     }
 
     companion object {
         private const val FOOD_FIELDS = 18
-        private const val PORTION_FIELDS = 13
+        private const val FDC_FOOD_FIELDS = 16
+        private const val PORTION_FIELDS = 14
+        private const val UK_FIELDS = 9
+        private const val EXTRA_FIELDS = 15
+
+        private fun cofid(
+            f: List<String>,
+            from: Int,
+            id: String,
+            concept: String,
+            state: String,
+            isDefault: Boolean,
+            seasoning: Boolean,
+            curated: Boolean,
+        ) = Food(
+            id = id,
+            cofidCode = f[2].ifEmpty { null },
+            cofidName = f[3].ifEmpty { null },
+            concept = concept,
+            state = FoodState.valueOf(state.uppercase()),
+            isDefault = isDefault,
+            seasoning = seasoning,
+            energyKcal = Figure.parse(f[from]),
+            protein = Figure.parse(f[from + 1]),
+            fat = Figure.parse(f[from + 2]),
+            carbohydrateMonosaccharide = Figure.parse(f[from + 3]),
+            starchMonosaccharide = Figure.parse(f[from + 4]),
+            totalSugarsMonosaccharide = Figure.parse(f[from + 5]),
+            fibreAoac = Figure.parse(f[from + 6]),
+            fibreNsp = Figure.parse(f[from + 7]),
+            edibleProportion = Figure.parse(f[from + 8]),
+            specificGravity = Figure.parse(f[from + 9]),
+            curated = curated,
+        )
 
         /** Parses the generated `reference.tsv` (tools/nutrition/build_reference.py). */
         fun parse(text: String): NutritionReference {
@@ -254,31 +373,46 @@ class NutritionReference(
                     line.startsWith("#") -> if (f.size == 2) head[f[0].removePrefix("#")] = f[1]
                     f[0] == "F" -> {
                         require(f.size == FOOD_FIELDS) { "reference.tsv: expected $FOOD_FIELDS fields, got ${f.size}: $line" }
+                        foods += cofid(f, 8, f[1], f[4], f[5], f[6] == "yes", f[7] == "seasoning", curated = true)
+                    }
+                    // A row of CoFID nobody chose a name for: a food of its own, in the state its own name says.
+                    f[0] == "X" -> {
+                        require(f.size == EXTRA_FIELDS) { "reference.tsv: expected $EXTRA_FIELDS fields, got ${f.size}: $line" }
+                        foods += cofid(f, 5, f[1], f[1], f[4], isDefault = false, seasoning = false, curated = false)
+                    }
+                    f[0] == "U" -> {
+                        require(f.size == FDC_FOOD_FIELDS) { "reference.tsv: expected $FDC_FOOD_FIELDS fields, got ${f.size}: $line" }
                         foods +=
                             Food(
                                 id = f[1],
-                                cofidCode = f[2].ifEmpty { null },
-                                cofidName = f[3].ifEmpty { null },
-                                concept = f[4],
-                                state = FoodState.valueOf(f[5].uppercase()),
-                                isDefault = f[6] == "yes",
-                                seasoning = f[7] == "seasoning",
-                                energyKcal = Figure.parse(f[8]),
-                                protein = Figure.parse(f[9]),
-                                fat = Figure.parse(f[10]),
-                                carbohydrateMonosaccharide = Figure.parse(f[11]),
-                                starchMonosaccharide = Figure.parse(f[12]),
-                                totalSugarsMonosaccharide = Figure.parse(f[13]),
-                                fibreAoac = Figure.parse(f[14]),
-                                fibreNsp = Figure.parse(f[15]),
-                                edibleProportion = Figure.parse(f[16]),
-                                specificGravity = Figure.parse(f[17]),
+                                cofidCode = null,
+                                cofidName = null,
+                                concept = f[5],
+                                state = FoodState.valueOf(f[6].uppercase()),
+                                isDefault = f[7] == "yes",
+                                seasoning = f[8] == "seasoning",
+                                energyKcal = Figure.parse(f[9]),
+                                protein = Figure.parse(f[11]),
+                                fat = Figure.parse(f[12]),
+                                carbohydrateMonosaccharide = Figure.Missing,
+                                starchMonosaccharide = Figure.Missing,
+                                totalSugarsMonosaccharide = Figure.Missing,
+                                fibreAoac = Figure.Missing,
+                                fibreNsp = Figure.Missing,
+                                edibleProportion = Figure.Missing,
+                                specificGravity = Figure.Missing,
+                                source = FoodSource.FDC,
+                                fdcId = f[2],
+                                fdcDataset = f[3],
+                                fdcName = f[4],
+                                carbohydrateByDifference = Figure.parse(f[13]),
+                                fibreTotalDietary = Figure.parse(f[14]),
                             )
                     }
                     f[0] == "P" -> {
                         require(f.size == PORTION_FIELDS) { "reference.tsv: expected $PORTION_FIELDS fields, got ${f.size}: $line" }
-                        val amount = requireNotNull(Exact.parseDecimal(f[5])?.takeIf { it.isPositive }) { line }
-                        val grams = requireNotNull(Exact.parseDecimal(f[6])?.takeIf { it.isPositive }) { line }
+                        val amount = requireNotNull(Exact.parseDecimal(f[6])?.takeIf { it.isPositive }) { line }
+                        val grams = requireNotNull(Exact.parseCell(f[7])?.takeIf { it.isPositive }) { line }
                         portions +=
                             Portion(
                                 foodId = f[1],
@@ -287,12 +421,36 @@ class NutritionReference(
                                 usOnly = f[4] == "US",
                                 amount = amount,
                                 grams = grams,
-                                fdcId = f[7],
-                                fdcDataset = f[8],
-                                fdcPortionId = f[9],
-                                fdcDescription = f[10],
+                                fdcId = f[8],
+                                fdcDataset = f[9],
+                                fdcPortionId = f[10],
+                                fdcDescription = f[11],
                                 // SR Legacy has no unit of its own ("undetermined"): its wording is the portion.
-                                wording = listOf(f[11].replace("undetermined", ""), f[12]).filter(String::isNotEmpty).joinToString(" "),
+                                wording = listOf(f[12].replace("undetermined", ""), f[13]).filter(String::isNotEmpty).joinToString(" "),
+                                form = if (f[5].isEmpty()) PortionForm.ANY else PortionForm.valueOf(f[5].uppercase()),
+                            )
+                    }
+                    f[0] == "W" -> {
+                        require(f.size == UK_FIELDS) { "reference.tsv: expected $UK_FIELDS fields, got ${f.size}: $line" }
+                        val whole = requireNotNull(Exact.parseDecimal(f[4])?.takeIf { it.isPositive }) { line }
+                        val edible = requireNotNull(Exact.parseDecimal(f[5])?.takeIf { it.isPositive && it <= Exact.ONE }) { line }
+                        portions +=
+                            Portion(
+                                foodId = f[1],
+                                measure = Measure.valueOf(f[2].uppercase()),
+                                size = f[3],
+                                usOnly = false,
+                                amount = Exact.ONE,
+                                grams = whole * edible,
+                                fdcId = "",
+                                fdcDataset = "",
+                                fdcPortionId = "",
+                                fdcDescription = "",
+                                wording = f[7],
+                                wholeGrams = whole,
+                                edibleProportion = edible,
+                                ukReport = f[6],
+                                ukCitation = requireNotNull(head["uk_${f[6]}"]) { "reference.tsv: a report nobody names: $line" },
                             )
                     }
                     f[0] == "N" -> {
@@ -303,8 +461,9 @@ class NutritionReference(
                 }
             }
             val version = requireNotNull(head["version"]) { "reference.tsv: no #version line" }
-            require(foods.map { it.id }.toSet().size == foods.size) { "reference.tsv: duplicate food ids" }
-            require(portions.all { p -> foods.any { it.id == p.foodId } }) { "reference.tsv: a portion of no food" }
+            val ids = foods.map { it.id }.toSet()
+            require(ids.size == foods.size) { "reference.tsv: duplicate food ids" }
+            require(portions.all { it.foodId in ids }) { "reference.tsv: a portion of no food" }
             return NutritionReference(
                 version,
                 head["edition"].orEmpty(),
@@ -313,6 +472,12 @@ class NutritionReference(
                 names,
                 portions,
                 head["portion_source"].orEmpty(),
+                // "#uk_fv2013": how that report is cited. Not its "#uk_fv2013_sha256", nor the "#uk_source" line.
+                head.filterKeys { it.startsWith("uk_") && !it.endsWith("_sha256") && it != "uk_source" }.mapKeys {
+                    it.key.removePrefix(
+                        "uk_",
+                    )
+                },
             )
         }
     }

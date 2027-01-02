@@ -1,0 +1,54 @@
+id,fdc_id,fdc_dataset,fdc_description,concept,state,default,class,note
+passata,2685582,foundation,"Tomato, puree, canned",passata,plain,yes,,"US tomato puree is sieved tomatoes, which is UK passata; UK tomato puree is US tomato paste and is CoFID's own row"
+black_beans_canned_drained,2644285,foundation,"Beans, black, canned, sodium added, drained and rinsed",black_beans,canned_drained,,,black (turtle) beans: CoFID has only blackeye beans and black gram
+black_beans_dried,173734,sr_legacy,"Beans, black, mature seeds, raw",black_beans,dried,,,
+black_beans_boiled,173735,sr_legacy,"Beans, black, mature seeds, cooked, boiled, without salt",black_beans,cooked,,,
+pinto_beans_canned_drained,2644292,foundation,"Beans, pinto, canned, sodium added, drained and rinsed",pinto_beans,canned_drained,,,CoFID has pinto beans dried and boiled only
+soured_cream,171257,sr_legacy,"Cream, sour, cultured",soured_cream,plain,yes,,CoFID has no soured cream
+reduced_fat_soured_cream,171256,sr_legacy,"Cream, sour, reduced fat, cultured",reduced_fat_soured_cream,plain,yes,,
+fish_sauce,174531,sr_legacy,"Sauce, fish, ready-to-serve",fish_sauce,plain,yes,,
+oyster_sauce,174529,sr_legacy,"Sauce, oyster, ready-to-serve",oyster_sauce,plain,yes,,
+hoisin_sauce,172886,sr_legacy,"Sauce, hoisin, ready-to-serve",hoisin_sauce,plain,yes,,
+sriracha,171186,sr_legacy,"Sauce, hot chile, sriracha",sriracha,plain,yes,,
+balsamic_vinegar,172241,sr_legacy,"Vinegar, balsamic",balsamic_vinegar,plain,yes,,CoFID's vinegar is not balsamic
+maple_syrup,169661,sr_legacy,"Syrups, maple",maple_syrup,plain,yes,,
+avocado_oil,173573,sr_legacy,"Oil, avocado",avocado_oil,plain,yes,,
+vegetable_stock,171583,sr_legacy,"Soup, vegetable broth, ready to serve",vegetable_stock,plain,yes,,"ready to use, as a stock made up from a cube is"
+beef_stock,171538,sr_legacy,"Soup, beef broth or bouillon canned, ready-to-serve",beef_stock,plain,yes,,ready to use
+sun_dried_tomatoes,168567,sr_legacy,"Tomatoes, sun-dried",sun_dried_tomatoes,plain,yes,,
+sun_dried_tomatoes_in_oil,169384,sr_legacy,"Tomatoes, sun-dried, packed in oil, drained",sun_dried_tomatoes_in_oil,plain,yes,,drained of their oil
+miso,172442,sr_legacy,Miso,miso,plain,yes,,
+heavy_cream,170859,sr_legacy,"Cream, fluid, heavy whipping",heavy_cream,plain,yes,,American heavy cream: less fat than double cream
+spice_allspice,171315,sr_legacy,"Spices, allspice, ground",spice_allspice,plain,yes,seasoning,
+spice_basil,171317,sr_legacy,"Spices, basil, dried",spice_basil,plain,yes,seasoning,
+spice_caraway_seed,170918,sr_legacy,"Spices, caraway seed",spice_caraway_seed,plain,yes,seasoning,
+spice_cardamom,170919,sr_legacy,"Spices, cardamom",spice_cardamom,plain,yes,seasoning,
+spice_celery_seed,170920,sr_legacy,"Spices, celery seed",spice_celery_seed,plain,yes,seasoning,
+spice_chilli_powder,171319,sr_legacy,"Spices, chili powder",spice_chilli_powder,plain,yes,seasoning,CoFID's chilli powder row has these figures and no energy
+spice_cinnamon,171320,sr_legacy,"Spices, cinnamon, ground",spice_cinnamon,plain,yes,seasoning,
+spice_cloves,171321,sr_legacy,"Spices, cloves, ground",spice_cloves,plain,yes,seasoning,
+spice_coriander_leaf,170921,sr_legacy,"Spices, coriander leaf, dried",spice_coriander_leaf,plain,yes,seasoning,
+spice_coriander_seed,170922,sr_legacy,"Spices, coriander seed",spice_coriander_seed,plain,yes,seasoning,ground coriander is the seed
+spice_cumin,170923,sr_legacy,"Spices, cumin seed",spice_cumin,plain,yes,seasoning,ground cumin is the seed
+spice_dill,171322,sr_legacy,"Spices, dill weed, dried",spice_dill,plain,yes,seasoning,
+spice_fennel_seed,171323,sr_legacy,"Spices, fennel seed",spice_fennel_seed,plain,yes,seasoning,
+spice_fenugreek_seed,171324,sr_legacy,"Spices, fenugreek seed",spice_fenugreek_seed,plain,yes,seasoning,
+spice_mace,170927,sr_legacy,"Spices, mace, ground",spice_mace,plain,yes,seasoning,
+spice_marjoram,170928,sr_legacy,"Spices, marjoram, dried",spice_marjoram,plain,yes,seasoning,
+spice_mustard_seed,170929,sr_legacy,"Spices, mustard seed, ground",spice_mustard_seed,plain,yes,seasoning,"the seed, whole or ground"
+spice_nutmeg,171326,sr_legacy,"Spices, nutmeg, ground",spice_nutmeg,plain,yes,seasoning,
+spice_onion_powder,171327,sr_legacy,"Spices, onion powder",spice_onion_powder,plain,yes,seasoning,
+spice_oregano,171328,sr_legacy,"Spices, oregano, dried",spice_oregano,plain,yes,seasoning,CoFID's dried oregano row has these figures and no energy
+spice_paprika,171329,sr_legacy,"Spices, paprika",spice_paprika,plain,yes,seasoning,smoked paprika is paprika dried over smoke
+spice_parsley,170930,sr_legacy,"Spices, parsley, dried",spice_parsley,plain,yes,seasoning,
+spice_black_pepper,170931,sr_legacy,"Spices, pepper, black",spice_black_pepper,plain,yes,seasoning,
+spice_cayenne,170932,sr_legacy,"Spices, pepper, red or cayenne",spice_cayenne,plain,yes,seasoning,
+spice_white_pepper,170933,sr_legacy,"Spices, pepper, white",spice_white_pepper,plain,yes,seasoning,
+spice_poppy_seed,171330,sr_legacy,"Spices, poppy seed",spice_poppy_seed,plain,yes,seasoning,
+spice_rosemary,171333,sr_legacy,"Spices, rosemary, dried",spice_rosemary,plain,yes,seasoning,
+spice_saffron,170934,sr_legacy,"Spices, saffron",spice_saffron,plain,yes,seasoning,
+spice_sage,170935,sr_legacy,"Spices, sage, ground",spice_sage,plain,yes,seasoning,
+spice_tarragon,170937,sr_legacy,"Spices, tarragon, dried",spice_tarragon,plain,yes,seasoning,
+spice_thyme,170938,sr_legacy,"Spices, thyme, dried",spice_thyme,plain,yes,seasoning,
+spice_turmeric,172231,sr_legacy,"Spices, turmeric, ground",spice_turmeric,plain,yes,seasoning,
+spice_vanilla_extract,173471,sr_legacy,Vanilla extract,spice_vanilla_extract,plain,yes,seasoning,

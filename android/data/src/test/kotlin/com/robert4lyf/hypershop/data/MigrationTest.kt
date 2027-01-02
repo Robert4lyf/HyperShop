@@ -108,6 +108,7 @@ class MigrationTest {
                     HyperShopDatabase.MIGRATION_21_22,
                     HyperShopDatabase.MIGRATION_22_23,
                     HyperShopDatabase.MIGRATION_23_24,
+                    HyperShopDatabase.MIGRATION_24_25,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -156,6 +157,7 @@ class MigrationTest {
                     HyperShopDatabase.MIGRATION_21_22,
                     HyperShopDatabase.MIGRATION_22_23,
                     HyperShopDatabase.MIGRATION_23_24,
+                    HyperShopDatabase.MIGRATION_24_25,
                 )
                 .allowMainThreadQueries()
                 .build()
@@ -303,9 +305,10 @@ class MigrationTest {
                 HyperShopDatabase.MIGRATION_21_22,
                 HyperShopDatabase.MIGRATION_22_23,
                 HyperShopDatabase.MIGRATION_23_24,
+                HyperShopDatabase.MIGRATION_24_25,
             )
-        // Room's own check of every table against the exported v24 schema.
-        val db = helper.runMigrationsAndValidate(name, 24, true, *all)
+        // Room's own check of every table against the exported v25 schema.
+        val db = helper.runMigrationsAndValidate(name, 25, true, *all)
         val expected =
             listOf(
                 "Recipe" to 1,
@@ -315,6 +318,7 @@ class MigrationTest {
                 "FreezerEntry" to 0,
                 "HealthSharing" to 0,
                 "HealthLedger" to 0,
+                "CookedBatch" to 0,
             )
         for ((table, rows) in expected) {
             db.query("SELECT COUNT(*) FROM $table").use {
@@ -367,7 +371,7 @@ class MigrationTest {
         val room =
             Room.databaseBuilder(ApplicationProvider.getApplicationContext(), HyperShopDatabase::class.java, name)
                 .addCallback(HyperShopDatabase.CALLBACK)
-                .addMigrations(HyperShopDatabase.MIGRATION_23_24)
+                .addMigrations(HyperShopDatabase.MIGRATION_23_24, HyperShopDatabase.MIGRATION_24_25)
                 .allowMainThreadQueries()
                 .build()
         runBlocking {
@@ -381,6 +385,63 @@ class MigrationTest {
             assertEquals(1, room.dao().allHealthLedger().size)
         }
         room.close()
+    }
+
+    @Test
+    fun v24GainsBatchesWithNoneBegunAndEveryMealOfNone() {
+        helper.createDatabase(name, 24).apply {
+            execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_Item_mergeKey_live ON Item(mergeKey) WHERE deletedAt IS NULL")
+            for ((id, deleted) in listOf("meal-0001" to "NULL", "meal-0002" to "40")) {
+                execSQL(
+                    "INSERT INTO MealLog (id, kind, name, day, minute, offsetSeconds, zone, portions, snapshot, libraryKey, version, " +
+                        "createdAt, updatedAt, deletedAt) VALUES ('$id', 'RECIPE', 'Cake', 20000, 480, 0, 'Europe/London', " +
+                        "'3/2', '{\"kept\":1}', 'https://example.com/cake', 3, 10, 30, $deleted)",
+                )
+            }
+            execSQL("INSERT INTO FreezerEntry (id, libraryKey, name, portions, frozenOn, batch) VALUES (7, NULL, 'Stock', 2, 20000, NULL)")
+            execSQL(
+                "INSERT INTO FreezerEntry (id, libraryKey, name, portions, frozenOn, batch) " +
+                    "VALUES (8, 'https://example.com/cake', 'Cake', 3, 20001, '{\"kept\":2}')",
+            )
+            execSQL("INSERT INTO HealthSharing (id, enabled, generation) VALUES (1, 1, 4)")
+            execSQL(
+                "INSERT INTO HealthLedger (mealId, pending, insertOnly, owned, hc, failures, retryAt) " +
+                    "VALUES ('meal-0001', 0, 0, 1, 'NONE', 0, 0)",
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 25, true, HyperShopDatabase.MIGRATION_24_25)
+        // Nothing is worked out from what was logged before: no batch, and no meal put into one.
+        db.query("SELECT COUNT(*) FROM CookedBatch").use {
+            it.moveToFirst()
+            assertEquals(0, it.getInt(0))
+        }
+        db.query("SELECT id, portions, snapshot, libraryKey, version, updatedAt, deletedAt, batchId FROM MealLog ORDER BY id").use {
+            assertTrue(it.moveToFirst())
+            val kept = listOf("meal-0001", "3/2", "{\"kept\":1}", "https://example.com/cake", "3", "30")
+            assertEquals(kept, (0..5).map { i -> it.getString(i) })
+            assertTrue(it.isNull(6))
+            assertTrue(it.isNull(7))
+            assertTrue(it.moveToNext())
+            assertEquals(40, it.getInt(6))
+            assertTrue(it.isNull(7))
+            assertFalse(it.moveToNext())
+        }
+        // Nor is anything in the freezer said to have come out of one.
+        db.query("SELECT id, libraryKey, name, portions, frozenOn, batch, batchId FROM FreezerEntry ORDER BY id").use {
+            it.moveToFirst()
+            assertEquals(listOf("7", null, "Stock", "2", "20000", null, null), (0..6).map { i -> it.getString(i) })
+            it.moveToNext()
+            val cake = listOf("8", "https://example.com/cake", "Cake", "3", "20001", "{\"kept\":2}", null)
+            assertEquals(cake, (0..6).map { i -> it.getString(i) })
+            assertFalse(it.moveToNext())
+        }
+        // Sharing is as it was, and no meal is marked to be sent again.
+        db.query("SELECT (SELECT generation FROM HealthSharing), (SELECT SUM(pending) FROM HealthLedger)").use {
+            it.moveToFirst()
+            assertEquals(listOf(4, 0), (0..1).map { i -> it.getInt(i) })
+        }
+        db.close()
     }
 
     @Test

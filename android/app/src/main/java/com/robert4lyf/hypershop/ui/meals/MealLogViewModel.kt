@@ -2,12 +2,15 @@ package com.robert4lyf.hypershop.ui.meals
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.robert4lyf.hypershop.core.nutrition.BatchPortions
+import com.robert4lyf.hypershop.core.nutrition.CookedBatch
 import com.robert4lyf.hypershop.core.nutrition.DayFigure
 import com.robert4lyf.hypershop.core.nutrition.DayLog
 import com.robert4lyf.hypershop.core.nutrition.LoggedPortions
 import com.robert4lyf.hypershop.core.nutrition.Nutrient
 import com.robert4lyf.hypershop.data.LoggedMeal
 import com.robert4lyf.hypershop.data.MealEdit
+import com.robert4lyf.hypershop.data.current
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.ui.common.UiMessage
 import com.robert4lyf.hypershop.ui.freezer.frozenLine
@@ -47,6 +50,8 @@ data class MealLogUi(
     val frozen: List<MealPick> = emptyList(),
     /** Every saved recipe, the latest put on the list first. */
     val saved: List<MealPick> = emptyList(),
+    /** Every batch cooked of a saved recipe, by its id: how much more a meal logged from one could be. */
+    val batches: Map<String, CookedBatch> = emptyMap(),
 )
 
 /**
@@ -78,16 +83,23 @@ class MealLogViewModel(
 
     val ui: StateFlow<MealLogUi> =
         day.flatMapLatest { d ->
-            combine(c.meals.observe(d.toEpochDay()), week, c.repository.observeFreezer(), c.repository.observeLibrary()) {
-                    meals, week, frozen, saved ->
+            combine(
+                c.meals.observe(d.toEpochDay()),
+                week,
+                c.repository.observeFreezer(),
+                c.repository.observeLibrary(),
+                c.batches.observe(),
+            ) { meals, week, frozen, saved, batches ->
                 val today = c.today()
+                val left = batches.current()
+                val sub = { key: String -> left[key]?.let(BatchPortions::label) }
                 MealLogUi(
                     loaded = true,
                     day = d,
                     today = today,
                     meals = meals,
                     totals = DayLog.totals(meals.map { LoggedPortions(it.snapshot, it.portions) }),
-                    week = week,
+                    week = week.map { it.copy(sub = (it.target as? LogTarget.Recipe)?.let { r -> sub(r.libraryKey) }) },
                     frozen =
                         frozen.map {
                             MealPick(
@@ -96,7 +108,8 @@ class MealLogViewModel(
                                 LogTarget.Frozen(it.id),
                             )
                         },
-                    saved = saved.sortedByDescending { it.lastAddedAt }.map { MealPick(it.title, null, LogTarget.Recipe(it.key)) },
+                    saved = saved.sortedByDescending { it.lastAddedAt }.map { MealPick(it.title, sub(it.key), LogTarget.Recipe(it.key)) },
+                    batches = batches.associateBy { it.id },
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MealLogUi())
@@ -126,7 +139,12 @@ class MealLogViewModel(
             if (gone == null) {
                 messages.send(UiMessage(MealLogText.CHANGED))
             } else {
-                messages.send(UiMessage("Deleted ${meal.name} from the log", undo = { c.meals.restore(gone) }))
+                messages.send(
+                    UiMessage(
+                        "Deleted ${meal.name} from the log",
+                        undo = { MealLogText.notUndone(c.meals.restore(gone))?.let { messages.send(UiMessage(it)) } },
+                    ),
+                )
             }
         }
 }

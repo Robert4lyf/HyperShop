@@ -1,0 +1,224 @@
+chicken_breast_raw	18-290	raw	
+chicken_breast_grilled	18-323	cooked	
+chicken_thigh_raw	18-289	raw	
+chicken_raw	18-488	raw	
+chicken_roasted	18-331	cooked	
+chicken_whole_raw_with_bone	18-298	with_waste	
+chicken_whole_raw	18-297	raw	
+turkey_breast_raw	18-349	raw	
+turkey_raw	18-350	raw	
+beef_mince_raw	18-469	raw	
+beef_mince_extra_lean_raw	18-508	raw	
+lamb_mince_raw	18-481	raw	
+pork_mince_raw	18-606	raw	
+stewing_beef_raw	18-077	raw	
+back_bacon_raw	19-497	raw	
+streaky_bacon_raw	19-016	raw	
+pork_sausage_raw	19-510	raw	
+chorizo	19-516	plain	
+salmon_raw	16-356	raw	
+cod_raw	16-372	raw	
+haddock_raw	16-375	raw	
+smoked_haddock_raw	16-492	raw	
+prawns_raw	16-387	raw	
+prawns_cooked	16-389	cooked	
+tuna_in_brine_drained	16-416	canned_drained	
+tuna_in_oil_drained	16-417	canned_drained	
+red_lentils_dried	13-657	dried	
+red_lentils_boiled	13-658	cooked	
+green_lentils_dried	13-089	dried	
+green_lentils_boiled	13-661	cooked	
+chickpeas_dried	13-074	dried	
+chickpeas_boiled	13-662	cooked	
+chickpeas_canned_drained	13-670	canned_drained	
+kidney_beans_dried	13-109	dried	
+kidney_beans_boiled	13-659	cooked	
+kidney_beans_canned_drained	13-660	canned_drained	
+butter_beans_dried	13-070	dried	
+butter_beans_boiled	13-663	cooked	
+butter_beans_canned_drained	13-559	canned_drained	
+cannellini_beans_canned_drained	13-666	canned_drained	
+haricot_beans_dried	13-086	dried	
+haricot_beans_boiled	13-087	cooked	
+haricot_beans_canned_drained	13-665	canned_drained	
+peas_frozen	13-527	raw	
+tofu	13-570	plain	
+white_rice_raw	11-861	dried	
+white_rice_boiled	11-862	cooked	
+basmati_rice_raw	11-857	dried	
+basmati_rice_boiled	11-858	cooked	
+brown_rice_raw	11-868	dried	
+brown_rice_boiled	11-869	cooked	
+risotto_rice_raw	11-878	dried	
+pasta_dried	11-716	dried	
+pasta_boiled	11-1129	cooked	
+wholewheat_pasta_dried	11-718	dried	
+wholewheat_pasta_boiled	11-723	cooked	
+egg_noodles_dried	11-719	dried	
+oats	11-788	plain	
+couscous_raw	11-901	dried	
+couscous_cooked	11-902	cooked	
+quinoa_raw	14-843	dried	
+pearl_barley_raw	11-002	dried	
+plain_flour	11-886	plain	
+self_raising_flour	11-888	plain	
+strong_white_flour	11-887	plain	
+wholemeal_flour	11-889	plain	
+egg_raw	12-937	raw	
+egg_white_raw	12-938	raw	
+egg_yolk_raw	12-939	raw	
+whole_milk	12-596	plain	
+semi_skimmed_milk	12-313	plain	
+skimmed_milk	12-307	plain	
+butter	17-661	plain	
+salted_butter	17-685	plain	
+cheddar	12-346	plain	
+feta	12-525	plain	
+parmesan	12-526	plain	
+mozzarella	12-360	plain	
+halloumi	12-496	plain	
+paneer	12-495	plain	
+cottage_cheese	12-539	plain	
+ricotta	12-176	plain	
+mascarpone	12-490	plain	
+double_cream	12-334	plain	
+single_cream	12-332	plain	
+creme_fraiche	12-335	plain	
+half_fat_creme_fraiche	12-336	plain	
+greek_yogurt	12-555	plain	
+whole_milk_yogurt	12-184	plain	
+low_fat_yogurt	12-379	plain	
+onion	13-499	raw	
+red_onion	13-499	raw	
+carrot	13-496	raw	
+potato	13-489	raw	
+new_potato	13-618	raw	
+sweet_potato	13-463	raw	
+tomato	13-517	raw	
+cherry_tomato	13-519	raw	
+canned_tomatoes	13-530	canned	
+tomato_puree	13-531	plain	
+red_pepper	13-524	raw	
+yellow_pepper	13-526	raw	
+green_pepper	13-318	raw	
+courgette	13-627	raw	
+mushroom	13-505	raw	
+spinach	13-572	raw	
+baby_spinach	13-521	raw	
+broccoli	13-502	raw	
+cauliflower	13-512	raw	
+aubergine	13-161	raw	
+celery	13-636	raw	
+leek	13-624	raw	
+cabbage	13-582	raw	
+kale	13-234	raw	
+sweetcorn_canned_drained	13-529	canned_drained	
+butternut_squash	13-355	raw	
+cucumber	13-523	raw	
+lettuce	13-520	raw	
+spring_onion	13-352	raw	
+parsnip	13-312	raw	
+green_beans	13-514	raw	
+lemon_juice	14-277	plain	
+lime_juice	14-279	plain	
+lemon	14-128	raw	
+banana	14-318	raw	
+banana_with_skin	14-347	with_waste	
+apple	14-319	raw	
+apple_with_core	14-346	with_waste	
+avocado	14-386	raw	
+avocado_with_skin_and_stone	14-387	with_waste	
+blueberries	14-325	raw	
+raspberries	14-375	raw	
+strawberries	14-324	raw	
+orange	14-327	raw	
+mango	14-378	raw	
+olive_oil	17-038	plain	
+rapeseed_oil	17-041	plain	
+sunflower_oil	17-045	plain	
+vegetable_oil	17-686	plain	
+sesame_oil	17-043	plain	
+coconut_oil	17-031	plain	
+ghee	17-640	plain	
+white_sugar	17-063	plain	
+brown_sugar	17-060	plain	
+demerara_sugar	17-061	plain	
+honey	17-050	plain	
+salt	17-367	plain	
+water	17-377	plain	
+soy_sauce	17-721	plain	
+peanut_butter	14-892	plain	
+tahini	14-847	plain	
+coconut_milk	14-889	plain	
+reduced_fat_coconut_milk	14-890	plain	
+almonds	14-896	plain	
+cashews	14-811	plain	
+peanuts	14-877	plain	
+chicken_stock	17-681	plain	
+chicken_stock_cube	17-726	plain	
+vegetable_stock_cube	17-727	plain	
+beef_stock_cube	17-515	plain	
+mayonnaise	17-654	plain	
+tomato_ketchup	17-709	plain	
+vinegar	17-339	plain	
+garlic	13-244	raw	seasoning
+ginger	13-890	raw	seasoning
+red_chilli	13-317	raw	seasoning
+fresh_coriander	13-888	raw	seasoning
+fresh_parsley	13-844	raw	seasoning
+fresh_basil	13-804	raw	seasoning
+fresh_mint	13-836	raw	seasoning
+fresh_thyme	13-893	raw	seasoning
+fresh_rosemary	13-892	raw	seasoning
+black_pepper	13-880	plain	seasoning
+cumin	13-889	plain	seasoning
+ground_coriander	13-875	plain	seasoning
+paprika	13-879	plain	seasoning
+chilli_powder	13-873	plain	seasoning
+curry_powder	13-876	plain	seasoning
+turmeric	13-861	plain	seasoning
+cinnamon	13-874	plain	seasoning
+garam_masala	13-829	plain	seasoning
+ground_ginger	13-832	plain	seasoning
+dried_oregano	13-878	plain	seasoning
+dried_thyme	13-883	plain	seasoning
+bay_leaf	13-806	plain	seasoning
+nutmeg	13-877	plain	seasoning
+salt_and_pepper		plain	seasoning
+chilli_flakes		plain	seasoning
+smoked_paprika		plain	seasoning
+cayenne_pepper		plain	seasoning
+mixed_herbs		plain	seasoning
+mixed_spice		plain	seasoning
+fresh_dill		raw	seasoning
+fresh_chives		raw	seasoning
+cardamom		plain	seasoning
+cloves		plain	seasoning
+fennel_seeds		plain	seasoning
+mustard_seeds	13-839	plain	seasoning
+vanilla_extract		plain	seasoning
+jasmine_rice_raw	11-874	dried	
+jasmine_rice_boiled	11-875	cooked	
+icing_sugar	17-062	plain	
+watercress	13-669	raw	
+lime	14-131	raw	
+lime_with_peel	14-132	with_waste	
+tortilla	11-925	plain	
+bicarbonate_of_soda	17-356	plain	
+baking_powder	17-355	plain	seasoning
+garlic_powder	13-830	plain	seasoning
+green_chilli	13-316	raw	seasoning
+wholegrain_mustard	17-365	plain	seasoning
+mustard	17-364	plain	seasoning
+tabasco		plain	seasoning
+marmalade	17-078	plain	
+jam	17-073	plain	
+semolina	11-903	dried	
+split_peas_dried	13-141	dried	
+split_chickpeas_dried	13-076	dried	
+flaked_almonds	14-870	plain	
+rocket	13-522	raw	
+raisins	14-393	plain	
+sultanas	14-263	plain	
+cocoa_powder	12-545	plain	
+worcestershire_sauce	17-723	plain	seasoning

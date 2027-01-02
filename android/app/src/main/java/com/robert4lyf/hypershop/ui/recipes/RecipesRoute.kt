@@ -93,6 +93,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.robert4lyf.hypershop.core.nutrition.BatchPortions
+import com.robert4lyf.hypershop.core.nutrition.CookedBatch
 import com.robert4lyf.hypershop.core.nutrition.RecipeNutrition
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.ui.common.EmptyHero
@@ -110,6 +112,7 @@ import com.robert4lyf.hypershop.ui.common.siteName
 import com.robert4lyf.hypershop.ui.common.webLink
 import com.robert4lyf.hypershop.ui.freezer.portionsToOffer
 import com.robert4lyf.hypershop.ui.list.show
+import com.robert4lyf.hypershop.ui.meals.BatchDialog
 import com.robert4lyf.hypershop.ui.meals.LogMealHost
 import com.robert4lyf.hypershop.ui.meals.LogTarget
 import com.robert4lyf.hypershop.ui.meals.MealLogText
@@ -191,6 +194,8 @@ fun RecipesRoute(
     )
     val detail by vm.detail.collectOnMain()
     val nutrition by vm.nutrition.collectOnMain()
+    // Whose batch is open to put right, by key, so it survives a rotation.
+    var batchOf by rememberSaveable { mutableStateOf<String?>(null) }
     // The photo picker: the system's, so no permission; the recipe it is for is kept across the trip there.
     var photoFor by rememberSaveable { mutableStateOf<String?>(null) }
     val picker =
@@ -227,7 +232,7 @@ fun RecipesRoute(
                     },
                     onPagePhoto = vm::pagePhoto,
                     onRemovePhoto = vm::removePhoto,
-                    onFreeze = { row, n, on -> vm.putInFreezer(row, n, on) },
+                    onFreeze = { row, n, on, from -> vm.putInFreezer(row, n, on, from) },
                     onReady = { vm.markReady(it) },
                     onCooked = { row ->
                         // As Add to list: the message with Undo is under this page.
@@ -235,7 +240,8 @@ fun RecipesRoute(
                         vm.markCooked(row)
                     },
                     onCookedWhileCooking = { row, done -> if (done) vm.markCooked(row, say = false) else vm.undoCooked(row) },
-                    onLogMeal = { row -> logging.open(LogTarget.Recipe(row.key)) },
+                    onLogMeal = { row, people -> logging.open(LogTarget.Recipe(row.key, people)) },
+                    onBatch = { batchOf = it.key },
                 ),
             collections = ui.collections,
             onCollections = collections,
@@ -257,6 +263,9 @@ fun RecipesRoute(
         )
     }
     LogMealHost(logging, vm.logging.actions)
+    ui.libraryRow(batchOf)?.let { row ->
+        row.batch?.let { b -> BatchDialog(row.title, b, vm.logging.actions, onDismiss = { batchOf = null }) }
+    }
     val editor by vm.collectionEditor.collectOnMain()
     editor?.let {
         CollectionDialog(
@@ -673,14 +682,19 @@ data class RecipeNoteActions(
     val onChoosePhoto: (LibraryRow) -> Unit = {},
     val onPagePhoto: (LibraryRow) -> Unit = {},
     val onRemovePhoto: (LibraryRow) -> Unit = {},
-    /** "Put in the freezer": how many portions, and when they were frozen. */
-    val onFreeze: (LibraryRow, Int, LocalDate) -> Unit = { _, _, _ -> },
+    /** "Put in the freezer": how many portions, when they were frozen, and the batch they come out of, if they do. */
+    val onFreeze: (LibraryRow, Int, LocalDate, CookedBatch?) -> Unit = { _, _, _, _ -> },
     val onReady: (LibraryRow) -> Unit = {},
     val onCooked: (LibraryRow) -> Unit = {},
     /** "Mark as cooked" at the end of the cooking view (true), and its Undo there (false). */
     val onCookedWhileCooking: (LibraryRow, Boolean) -> Unit = { _, _ -> },
-    /** "Log meal": the review of a portion eaten. Cooking it, freezing it and marking it cooked log nothing. */
-    val onLogMeal: (LibraryRow) -> Unit = {},
+    /**
+     * "Log meal": the review of a portion eaten, from the cooking view with how many it is being cooked for. Cooking it,
+     * freezing it and marking it cooked log nothing.
+     */
+    val onLogMeal: (LibraryRow, Int?) -> Unit = { _, _ -> },
+    /** "3 of 4 left": how many are left of the batch put right, or another begun. */
+    val onBatch: (LibraryRow) -> Unit = {},
 )
 
 /**
@@ -853,14 +867,14 @@ fun RecipeDetailContent(
 ) {
     var cooking by rememberSaveable(detail.row.key) { mutableStateOf(false) }
     var freezing by rememberSaveable(detail.row.key) { mutableStateOf(false) }
-    val freeze: (Int, LocalDate) -> Unit = { n, on -> notes.onFreeze(detail.row, n, on) }
+    val freeze: (Int, LocalDate, CookedBatch?) -> Unit = { n, on, from -> notes.onFreeze(detail.row, n, on, from) }
     if (cooking) {
         CookingView(
             detail,
             today,
             onFreeze = freeze,
             onCooked = { notes.onCookedWhileCooking(detail.row, it) },
-            onLog = { notes.onLogMeal(detail.row) },
+            onLog = { notes.onLogMeal(detail.row, it) },
         ) { cooking = false }
     }
     if (freezing) {
@@ -922,7 +936,16 @@ fun RecipeDetailContent(
                 FlowRow {
                     TextButton(onClick = { cooking = true }, modifier = Modifier.testTag("cook-recipe")) { Text("Cooking view") }
                     TextButton(onClick = { freezing = true }, modifier = Modifier.testTag("freeze-recipe")) { Text(PUT_IN_FREEZER) }
-                    TextButton(onClick = { notes.onLogMeal(row) }, modifier = Modifier.testTag("log-meal")) { Text(MealLogText.LOG_MEAL) }
+                    TextButton(onClick = { notes.onLogMeal(row, null) }, modifier = Modifier.testTag("log-meal")) {
+                        Text(MealLogText.LOG_MEAL)
+                    }
+                    row.batch?.let { b ->
+                        AssistChip(
+                            onClick = { notes.onBatch(row) },
+                            label = { Text(BatchPortions.label(b)) },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("batch-left"),
+                        )
+                    }
                     if (!row.ready) {
                         TextButton(onClick = { notes.onReady(row) }, modifier = Modifier.testTag("detail-ready")) {
                             Text("Mark ready to cook")

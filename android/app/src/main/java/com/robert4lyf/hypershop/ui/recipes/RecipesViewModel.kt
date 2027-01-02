@@ -11,6 +11,7 @@ import com.robert4lyf.hypershop.core.merge.GoesWell
 import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.Rational
 import com.robert4lyf.hypershop.core.model.UnitLocale
+import com.robert4lyf.hypershop.core.nutrition.CookedBatch
 import com.robert4lyf.hypershop.core.nutrition.Food
 import com.robert4lyf.hypershop.core.nutrition.LineEdit
 import com.robert4lyf.hypershop.core.nutrition.LineKey
@@ -26,12 +27,14 @@ import com.robert4lyf.hypershop.data.AddedToList
 import com.robert4lyf.hypershop.data.BeforeCooked
 import com.robert4lyf.hypershop.data.FrozenFood
 import com.robert4lyf.hypershop.data.LibraryRecipe
+import com.robert4lyf.hypershop.data.ListRepository
 import com.robert4lyf.hypershop.data.NutritionKept
 import com.robert4lyf.hypershop.data.NutritionSource
 import com.robert4lyf.hypershop.data.NutritionWrite
 import com.robert4lyf.hypershop.data.RecipeCollection
 import com.robert4lyf.hypershop.data.UseSummary
 import com.robert4lyf.hypershop.data.bookRef
+import com.robert4lyf.hypershop.data.current
 import com.robert4lyf.hypershop.di.AppContainer
 import com.robert4lyf.hypershop.importing.ImportInput
 import com.robert4lyf.hypershop.importing.ImportResult
@@ -170,6 +173,8 @@ data class LibraryRow(
     val frozenSince: Boolean = false,
     /** Since when it has been ready to cook: all of it bought, or marked so by hand. Null: it isn't. */
     val readySince: Long? = null,
+    /** The batch of it there is to eat from: the one begun last, however much is left. Null: none was begun. */
+    val batch: CookedBatch? = null,
 ) {
     val ready get() = readySince != null
     val facts get() = RecipeFacts(key, title, lastAddedAt, rating, timesAdded, lastAddedToList)
@@ -205,6 +210,7 @@ class RecipesViewModel(
         val added: Map<String, AddedToList>,
         val collections: List<RecipeCollection>,
         val freezer: List<FrozenFood>,
+        val batches: Map<String, CookedBatch>,
     )
 
     /** What narrows and orders the saved recipes. */
@@ -300,12 +306,13 @@ class RecipesViewModel(
                 c.repository.observeAddedToList(),
                 c.repository.observeCollections(),
                 c.repository.observeFreezer(),
+                c.batches.observe().map { it.current() },
                 ::Kept,
             ),
             c.repository.observeRecipeNotes(),
             c.recipePhotos.paths(),
             combine(terms, order, shownCollection, placed, ::View),
-        ) { uses, (lib, added, groups, freezer), notes, photos, (search, view, chosenId, places) ->
+        ) { uses, (lib, added, groups, freezer, batches), notes, photos, (search, view, chosenId, places) ->
             val (q, typing) = search
             val (sort, highly) = view
             // "On the shopping list" until the shop is finished: a recipe bought stays a use for a week, and the badge said
@@ -335,11 +342,12 @@ class RecipesViewModel(
                         servings = live[it.key]?.maxByOrNull { u -> u.useId }?.servings,
                         listCount = live[it.key]?.size ?: 0,
                         listServings = live[it.key]?.map { u -> u.servings }?.takeIf { null !in it }?.sumOf { n -> n!! },
-                        cookingFor = added[it.key]?.takeIf { a -> c.clock() - a.lastAt < COOKED_WITHIN_MS }?.servings,
+                        cookingFor = added[it.key]?.takeIf { a -> c.clock() - a.lastAt < ListRepository.COOKED_WITHIN_MS }?.servings,
                         frozen = frozen[it.key]?.sumOf { f -> f.portions } ?: 0,
                         frozenOn = frozen[it.key]?.minOf { f -> f.frozenOn },
                         frozenSince = frozen[it.key].orEmpty().distinctBy { f -> f.frozenOn }.size > 1,
                         readySince = notes[it.key]?.readySince,
+                        batch = batches[it.key],
                     )
                 }
             val collections = groups.map { collectionRow(it, lib) }
@@ -1009,7 +1017,8 @@ class RecipesViewModel(
         row: LibraryRow,
         portions: Int,
         frozenOn: LocalDate,
-    ) = viewModelScope.launch { messages.send(c.putInFreezer(row.title, portions, frozenOn, row.key)) }
+        from: CookedBatch? = null,
+    ) = viewModelScope.launch { messages.send(c.putInFreezer(row.title, portions, frozenOn, row.key, from) { messages.send(it) }) }
 
     /** "Delete recipe" (what's on the list stays); Undo brings it back. */
     fun removeFromLibrary(row: LibraryRow) =
@@ -1064,9 +1073,6 @@ class RecipesViewModel(
         ingredients: String,
     ) = viewModelScope.launch { newRecipe.manual(title, servings, ingredients)?.let { reviews.send(it) } }
 }
-
-/** How long after a recipe went on the list its cooking view still opens at the size it was shopped for: two weeks. */
-private const val COOKED_WITHIN_MS = 14 * 24 * 60 * 60 * 1000L
 
 /** How long after an add its card may still show "Add to list": taps in that time are the same tap. */
 private const val ADD_GUARD_MS = 800L

@@ -40,7 +40,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.robert4lyf.hypershop.core.nutrition.BatchPortions
+import com.robert4lyf.hypershop.core.nutrition.CookedBatch
 import com.robert4lyf.hypershop.data.ListRepository
+import com.robert4lyf.hypershop.ui.common.CheckRow
 import com.robert4lyf.hypershop.ui.common.ServingsStepper
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -94,15 +97,23 @@ data class FreezerForm(
     val editing: Boolean = false,
     /** Saved recipes' titles, offered as the name is typed. */
     val saved: List<String> = emptyList(),
+    /** The batch there is of a saved recipe, by [batchName] of its title: what the portions can come out of. */
+    val batches: Map<String, CookedBatch> = emptyMap(),
 )
 
-/** "Put in the freezer": what, how many portions and when it was frozen (today, unless changed). */
+/** A recipe's name as [FreezerForm.batches] has it: typed in any case, it is that recipe. */
+internal fun batchName(title: String) = title.trim().lowercase()
+
+/**
+ * "Put in the freezer": what, how many portions and when it was frozen (today, unless changed). While there is a whole
+ * portion left of a batch of it, they come out of that batch, and no more than are left, unless the tick is taken off.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FreezerDialog(
     form: FreezerForm,
     today: LocalDate,
-    onSave: (String, Int, LocalDate) -> Unit,
+    onSave: (String, Int, LocalDate, CookedBatch?) -> Unit,
     onDismiss: () -> Unit,
     onRemove: () -> Unit = {},
 ) {
@@ -110,6 +121,10 @@ fun FreezerDialog(
     var n by rememberSaveable { mutableIntStateOf(form.portions) }
     var day by rememberSaveable { mutableLongStateOf((form.frozenOn ?: today).toEpochDay()) }
     var picking by rememberSaveable { mutableStateOf(false) }
+    var fromBatch by rememberSaveable { mutableStateOf(true) }
+    val batch = form.batches[batchName(name)]?.takeIf { BatchPortions.whole(it.left) > 0 }
+    val from = batch?.takeIf { fromBatch }
+    val most = from?.let { BatchPortions.whole(it.left) } ?: ListRepository.MAX_PORTIONS
     AlertDialog(
         onDismissRequest = onDismiss,
         // As the unit amount dialog: with a text field, a platform-width dialog never goes idle in tests of this screen size.
@@ -145,7 +160,16 @@ fun FreezerDialog(
                         }
                     }
                 }
-                PortionsStepper(n, onChange = { n = it }, tag = "freezer-portions", modifier = Modifier.offset(x = (-12).dp))
+                batch?.let { b ->
+                    CheckRow("From the batch · ${BatchPortions.label(b)}", fromBatch, "freezer-from-batch") { fromBatch = it }
+                }
+                PortionsStepper(
+                    minOf(n, most),
+                    onChange = { n = it },
+                    tag = "freezer-portions",
+                    modifier = Modifier.offset(x = (-12).dp),
+                    most = most,
+                )
                 AssistChip(
                     onClick = { picking = true },
                     label = { Text(frozenLine(LocalDate.ofEpochDay(day), today)) },
@@ -163,7 +187,7 @@ fun FreezerDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(name.trim(), n, LocalDate.ofEpochDay(day)) },
+                onClick = { onSave(name.trim(), minOf(n, most), LocalDate.ofEpochDay(day), from) },
                 enabled = name.isNotBlank(),
                 modifier = Modifier.testTag("freezer-save"),
             ) { Text("Save") }
@@ -186,6 +210,7 @@ internal fun PortionsStepper(
     tag: String,
     modifier: Modifier = Modifier,
     least: Int = 1,
+    most: Int = ListRepository.MAX_PORTIONS,
 ) = ServingsStepper(
     n,
     onChange,
@@ -195,6 +220,7 @@ internal fun PortionsStepper(
     fewer = if (least == 0) "Take a portion out" else "Fewer portions",
     more = if (least == 0) "Put a portion in" else "More portions",
     least = least,
+    most = most,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)

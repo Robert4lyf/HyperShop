@@ -534,6 +534,10 @@ interface ListDao {
     @Query("SELECT libraryKey AS `key`, COUNT(*) AS n, MAX(addedAt) AS lastAt, servings FROM PlannedMeal GROUP BY libraryKey")
     fun observeMealUse(): Flow<List<KeyUse>>
 
+    /** The meal of the saved recipe [key] planned last. */
+    @Query("SELECT * FROM PlannedMeal WHERE libraryKey = :key ORDER BY addedAt DESC, id DESC LIMIT 1")
+    suspend fun lastPlanned(key: String): PlannedMealEntity?
+
     @Query("SELECT * FROM PlannedMeal WHERE id = :id")
     suspend fun plannedMeal(id: Long): PlannedMealEntity?
 
@@ -745,6 +749,60 @@ interface ListDao {
         fromDay: Long,
         limit: Int,
     ): List<MealLogEntity>
+
+    /** A portion of the saved recipe [key] was logged before there were batches. */
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM MealLog WHERE libraryKey = :key AND kind = 'RECIPE' AND batchId IS NULL AND deletedAt IS NULL)",
+    )
+    suspend fun loggedWithoutBatch(key: String): Boolean
+
+    // ---- batches of saved recipes ---------------------------------------------------------
+
+    /** Both tables in one read, so a batch is never seen without the meal logged with it. */
+    @Query(
+        "SELECT b.*, m.portions AS eaten FROM CookedBatch b LEFT JOIN MealLog m ON m.batchId = b.id AND m.deletedAt IS NULL " +
+            "ORDER BY b.libraryKey, b.number",
+    )
+    fun observeCookedBatches(): Flow<List<BatchMeal>>
+
+    @Query("SELECT * FROM CookedBatch ORDER BY libraryKey, number")
+    suspend fun cookedBatches(): List<CookedBatchEntity>
+
+    @Query("SELECT * FROM CookedBatch WHERE id = :id")
+    suspend fun cookedBatch(id: String): CookedBatchEntity?
+
+    @Query("SELECT * FROM CookedBatch WHERE libraryKey = :key ORDER BY number DESC LIMIT 1")
+    suspend fun lastCookedBatch(key: String): CookedBatchEntity?
+
+    /** What was eaten of a batch: the portions of each meal logged from it and not deleted. */
+    @Query("SELECT portions FROM MealLog WHERE batchId = :id AND deletedAt IS NULL")
+    suspend fun eatenOf(id: String): List<String>
+
+    /** Every meal that names a batch, the deleted ones too. */
+    @Query("SELECT COUNT(*) FROM MealLog WHERE batchId = :id")
+    suspend fun countMealsOf(id: String): Int
+
+    /** Freezer lines moved out of a batch. */
+    @Query("SELECT COUNT(*) FROM FreezerEntry WHERE batchId = :id")
+    suspend fun countFrozenOf(id: String): Int
+
+    @Query("SELECT COUNT(*) FROM CookedBatch")
+    suspend fun countCookedBatches(): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertCookedBatch(e: CookedBatchEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertCookedBatches(rows: List<CookedBatchEntity>)
+
+    @Update
+    suspend fun updateCookedBatch(e: CookedBatchEntity)
+
+    @Query("DELETE FROM CookedBatch WHERE id = :id")
+    suspend fun deleteCookedBatch(id: String)
+
+    @Query("DELETE FROM CookedBatch")
+    suspend fun clearCookedBatches()
 
     // ---- sharing with Health Connect (docs/design/health-connect.md) ---------------------
 

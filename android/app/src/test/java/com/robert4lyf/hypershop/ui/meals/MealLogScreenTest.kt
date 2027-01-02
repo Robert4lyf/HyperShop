@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.robert4lyf.hypershop.core.nutrition.CookedBatch
 import com.robert4lyf.hypershop.core.nutrition.Coverage
 import com.robert4lyf.hypershop.core.nutrition.DayLog
 import com.robert4lyf.hypershop.core.nutrition.EatenAt
@@ -116,6 +117,11 @@ private val FLAPJACK =
         null,
         1,
     )
+
+/** Four made and none eaten yet; and six of something nothing is known of. */
+private val CHILLI_BATCH = CookedBatch("batch-0001", "k1", 1, Exact.of(4), Exact.ZERO, Exact.of(4), CHILLI_PORTION, 0)
+private val STEW =
+    CookedBatch("batch-0004", "k4", 1, Exact.of(6), Exact.ZERO, Exact.of(6), MealSnapshot.unknown(NoFigures.NO_PORTIONS), 0)
 private val TAKEAWAY = LoggedMeal("meal-0005", MealKind.OTHER, "Takeaway", at(20, 15), Exact.ONE, MealSnapshot.unknown(null), null, 1)
 private val WATER =
     LoggedMeal(
@@ -168,8 +174,8 @@ class MealLogScreenTest {
         when (source) {
             is MealSource.Recipe ->
                 when (source.libraryKey) {
-                    "k1" -> MealPreview(MealKind.RECIPE, "Weeknight chilli", CHILLI_PORTION, "k1")
-                    "k4" -> MealPreview(MealKind.RECIPE, "Stew", MealSnapshot.unknown(NoFigures.NO_PORTIONS), "k4")
+                    "k1" -> MealPreview(MealKind.RECIPE, "Weeknight chilli", CHILLI_PORTION, "k1", cooked = CHILLI_BATCH)
+                    "k4" -> STEW.let { MealPreview(MealKind.RECIPE, "Stew", it.snapshot, "k4", cooked = it) }
                     else -> null
                 }
             is MealSource.Frozen -> {
@@ -360,6 +366,7 @@ class MealLogScreenTest {
         assertEquals(1, requests.map { it.id }.toSet().size)
         val request = requests.first()
         assertEquals(MealSource.Recipe("k1"), request.source)
+        assertEquals(CHILLI_BATCH, request.shown.cooked)
         assertEquals(Exact.of(2), request.portions)
         assertEquals(at(13, 5), request.at)
         assertEquals(CHILLI_PORTION, request.shown.snapshot)

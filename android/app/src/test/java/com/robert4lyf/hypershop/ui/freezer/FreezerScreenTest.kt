@@ -43,7 +43,7 @@ class FreezerScreenTest {
 
     private val actions =
         FreezerActions(
-            onPut = { name, n, on -> events += "put $name $n $on" },
+            onPut = { name, n, on, from -> events += "put $name $n $on${from?.let { " of ${it.id}" }.orEmpty()}" },
             onPortions = { row, n -> events += "portions ${row.id} $n" },
             onEdit = { row, name, n, on -> events += "edit ${row.id} $name $n $on" },
             onRemove = { events += "remove ${it.id}" },

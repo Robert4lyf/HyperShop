@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.robert4lyf.hypershop.core.model.ParsedBy
 import com.robert4lyf.hypershop.core.model.UnitLocale
 import com.robert4lyf.hypershop.core.nutrition.Exact
+import com.robert4lyf.hypershop.core.nutrition.NewBatch
 import com.robert4lyf.hypershop.core.nutrition.Nutrient
 import com.robert4lyf.hypershop.core.parse.RuleParser
 import com.robert4lyf.hypershop.data.LogRequest
@@ -45,7 +46,7 @@ class MealLogBackupFileTest {
             val s = c.repository.storeRecipe(cake, "Cake", 4, UnitLocale.METRIC, "WEB", ParsedBy.RULES, null, false, lines)
             c.repository.saveToLibrary(s.recipe.id, null)
             val frozen = c.repository.putInFreezer("Cake", 3, c.today(), cake)!!
-            c.log(MealSource.Recipe(cake), Exact.of(3, 2))
+            c.log(MealSource.Recipe(cake, starts = NewBatch(Exact.of(4))), Exact.of(3, 2))
             c.log(MealSource.Frozen(frozen, takeOut = 1))
             c.log(MealSource.Other("Water", mapOf(Nutrient.ENERGY to Exact.ZERO)))
             val mistake = c.log(MealSource.Other("Mistake")).meal
@@ -71,15 +72,20 @@ class MealLogBackupFileTest {
             val text = m.jsonOf(file)
             assertTrue(m.inspectText(text) is Inspection.Ok)
             assertTrue(text.contains("\"mealLog\""))
+            assertTrue(text.contains("\"cookedBatches\""))
+            val batchWas = c.batches.current(cake)!!
+            assertEquals(Exact.of(5, 2), batchWas.left)
             // Eaten, changed and deleted since the file was written.
             val later = c.log(MealSource.Other("Later")).meal
             c.meals.edit(later.id, later.version, com.robert4lyf.hypershop.data.MealEdit(later.at, Exact.of(2)))
             c.meals.delete(was.first().id, was.first().version)
             c.repository.setPortions(frozenWas.single().id, 0)
+            c.batches.start(cake, c.batches.current(cake), NewBatch(Exact.of(9)))
             assertTrue(m.restore(file) is RestoreOutcome.Restored)
             // The meals of the file, under their own ids and versions, the deleted one still deleted; and the batch.
             assertEquals(was, rows(c))
             assertEquals(frozenWas, freezer(c))
+            assertEquals(batchWas, c.batches.current(cake))
             assertEquals(3, c.meals.observe(c.today().toEpochDay()).first().size)
             // Restored again from the same file, it is the same again.
             assertTrue(m.restore(file) is RestoreOutcome.Restored)
