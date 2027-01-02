@@ -57,7 +57,7 @@ class NutritionJourneyTest {
             "300g basmati rice",
             "2 tbsp olive oil",
             "400g tin chopped tomatoes",
-            "2 potatoes",
+            "2 large potatoes",
             "1 tsp ground cumin",
         )
 

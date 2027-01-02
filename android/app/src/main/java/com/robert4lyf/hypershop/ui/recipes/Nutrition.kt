@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.robert4lyf.hypershop.core.nutrition.Food
+import com.robert4lyf.hypershop.core.nutrition.FoodState
+import com.robert4lyf.hypershop.core.nutrition.Gap
 import com.robert4lyf.hypershop.core.nutrition.LabelBasis
 import com.robert4lyf.hypershop.core.nutrition.LabelEdit
 import com.robert4lyf.hypershop.core.nutrition.LineEdit
@@ -324,6 +326,7 @@ internal fun NumberField(
  * One line, corrected: which food it is, what the part eaten weighs, that it isn't eaten at all, or the figures off
  * its pack. For nutrition only: the recipe's line and the shopping list are not touched.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LineEditor(
     l: LineNutrition,
@@ -336,24 +339,31 @@ private fun LineEditor(
     // What was kept about the line when its page was opened: what the fields start from, and what a Save is a change of.
     val shown by rememberSaveable { mutableStateOf(l.edit?.encode()) }
     val was = LineEdit.decode(shown)
+    // What the fields start from. Nothing of a side this line no longer has: that was said of something else.
+    val from = was.takeUnless { l.choiceGone }
     val counted = l.outcome as? Outcome.Counted
     val asked = l.outcome as? Outcome.Unresolved
     val candidates = asked?.candidates.orEmpty()
     val known = counted?.food ?: asked?.food
-    var food by rememberSaveable { mutableStateOf(was?.food) }
-    var foodLabel by rememberSaveable { mutableStateOf(counted?.food?.takeIf { it.id == was?.food }?.label) }
+    var food by rememberSaveable { mutableStateOf(from?.food) }
+    var foodLabel by rememberSaveable { mutableStateOf(counted?.food?.takeIf { it.id == from?.food }?.label) }
     var query by rememberSaveable { mutableStateOf("") }
-    var grams by rememberSaveable { mutableStateOf(was?.grams.orEmpty()) }
-    var excluded by rememberSaveable { mutableStateOf(was?.excluded == true) }
-    var include by rememberSaveable { mutableStateOf(was?.include == true) }
-    var label by rememberSaveable { mutableStateOf(was?.label != null) }
-    var perPortion by rememberSaveable { mutableStateOf(was?.label?.per == LabelBasis.PER_PORTION) }
-    var kcal by rememberSaveable { mutableStateOf(was?.label?.kcal.orEmpty()) }
-    var protein by rememberSaveable { mutableStateOf(was?.label?.protein.orEmpty()) }
-    var fat by rememberSaveable { mutableStateOf(was?.label?.fat.orEmpty()) }
-    var carbohydrate by rememberSaveable { mutableStateOf(was?.label?.carbohydrate.orEmpty()) }
-    var fibre by rememberSaveable { mutableStateOf(was?.label?.fibre.orEmpty()) }
-    var used by rememberSaveable { mutableStateOf(was?.label?.portions ?: "1") }
+    var grams by rememberSaveable { mutableStateOf(from?.grams.orEmpty()) }
+    var excluded by rememberSaveable { mutableStateOf(from?.excluded == true) }
+    var include by rememberSaveable { mutableStateOf(from?.include == true) }
+    // Which side of an "A or B" line it is, once chosen: everything else on the page is then about that side alone.
+    val option = l.option?.text
+    // Not chosen yet: the page asks only that. A food or a weight here would be of one side without saying which.
+    val choosing = l.options.size > 1 && option == null && counted == null
+    val needsDrained = (asked?.food ?: counted?.food)?.state == FoodState.CANNED_DRAINED && asked?.why == Gap.NEEDS_EDIBLE_WEIGHT
+    var label by rememberSaveable { mutableStateOf(from?.label != null) }
+    var perPortion by rememberSaveable { mutableStateOf(from?.label?.per == LabelBasis.PER_PORTION) }
+    var kcal by rememberSaveable { mutableStateOf(from?.label?.kcal.orEmpty()) }
+    var protein by rememberSaveable { mutableStateOf(from?.label?.protein.orEmpty()) }
+    var fat by rememberSaveable { mutableStateOf(from?.label?.fat.orEmpty()) }
+    var carbohydrate by rememberSaveable { mutableStateOf(from?.label?.carbohydrate.orEmpty()) }
+    var fibre by rememberSaveable { mutableStateOf(from?.label?.fibre.orEmpty()) }
+    var used by rememberSaveable { mutableStateOf(from?.label?.portions ?: "1") }
     // Off unless it is ticked, each time: a correction is of this recipe, and nothing is learnt from saving one.
     var remember by rememberSaveable { mutableStateOf(false) }
     // What one weighs, once it is typed over; until then, the weight above shared among as many as the line says.
@@ -390,6 +400,8 @@ private fun LineEditor(
             include = include && !excluded,
             food = food.takeIf { !excluded && !label },
             grams = grams.ifBlank { null }.takeIf { !excluded && !(label && perPortion) },
+            // With a label too: its figures are for that side's own weight.
+            option = option.takeIf { !excluded },
             label =
                 if (label && !excluded) {
                     LabelEdit(
@@ -406,7 +418,11 @@ private fun LineEditor(
                 },
         )
     // A label half typed isn't wrong yet: say what is, once both figures it needs are there.
-    val unfinished = label && !excluded && (kcal.isBlank() || protein.isBlank())
+    val per100 = label && !perPortion
+    // What a tin's label is per 100 g of is what is left in it drained: never the tin.
+    val drained = needsDrained || (per100 && l.tinDrained)
+    val noWeight = per100 && grams.isBlank() && l.writtenGrams == null
+    val unfinished = label && !excluded && (kcal.isBlank() || protein.isBlank() || noWeight)
     val problem = if (unfinished) null else edit.problem()
     val leftOut = l.outcome is Outcome.NotCounted && !excluded
     // What could be remembered of what is being said: the food chosen here, for a name the table doesn't know; and
@@ -449,6 +465,42 @@ private fun LineEditor(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // Whose figures, and which row of theirs: CoFID's, or FoodData Central's where CoFID has none.
+                    counted?.food?.let(NutritionText::foodSource)?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("nutrition-food-source"),
+                        )
+                    }
+                }
+                // "A or B": one tap says which. Its own amount and its own food are then what is counted; never both, and
+                // never the first for being first.
+                if (l.options.size > 1 && !excluded) {
+                    Column(Modifier.testTag("nutrition-options")) {
+                        Text("Which one?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+                        l.options.forEachIndexed { i, o ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .selectable(selected = o.text == option, role = Role.RadioButton) {
+                                        if (o.text != option) {
+                                            // Another side is another thing: what was said of the first does not go with it.
+                                            val chosen = LineEdit(line = l.key.hash, nth = l.key.nth, of = l.key.of, option = o.text)
+                                            actions.onLine(LineSaid(recipe, was, chosen, emptyList()))
+                                            onDismiss()
+                                        }
+                                    }
+                                    .testTag("nutrition-option-$i"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = o.text == option, onClick = null)
+                                Text(o.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp))
+                            }
+                        }
+                    }
                 }
                 // Counted by something remembered: whose it is, that nothing was weighed today, and the way to change it
                 // for every recipe. A weight typed below is for this recipe only.
@@ -464,15 +516,16 @@ private fun LineEditor(
                 }
                 // Remembered for a line that says this, and not used by itself because something about this line is in
                 // doubt: one tap puts it in, for this recipe, to be looked at and saved.
-                if (!excluded && !label) {
-                    memory.offeredFood?.takeIf { food != it.food }?.let { e ->
+                if (!excluded && !(label && perPortion)) {
+                    memory.offeredFood?.takeIf { !label && food != it.food }?.let { e ->
                         FilledTonalButton(
                             onClick = { choose(e.food, e.foodName) },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-offer-food"),
                         ) { Text("Use your usual: ${e.foodName}") }
                     }
                     // One of a food weighs what one of that food weighs: with another food chosen here, it is not offered.
-                    memory.offeredWeight?.takeIf { it.food == effective }?.let { e ->
+                    // With a label per 100 g, only what was left of this tin drained: that is what its figures go by.
+                    memory.offeredWeight?.takeIf { it.food == effective && (!label || it.tin != null) }?.let { e ->
                         val total = memory.weight?.count?.let { n -> e.gramsValue?.let { NutritionText.plain(n * it) } }
                         if (total != null && grams != total) {
                             FilledTonalButton(
@@ -481,11 +534,11 @@ private fun LineEditor(
                                     offered = total
                                 },
                                 modifier = Modifier.heightIn(min = 48.dp).testTag("nutrition-offer-weight"),
-                            ) { Text("Use your usual: ${e.grams} g each, $total g") }
+                            ) { Text("Use your usual: ${NutritionText.usualEach(e)}, $total g") }
                         }
                     }
                 }
-                if (!excluded) {
+                if (!excluded && !choosing) {
                     // The food and its weight first: most lines that are asked about only need the weight.
                     if (!label) {
                         FoodChooser(food, foodLabel ?: known?.label, candidates, query, { query = it }, actions.search) {
@@ -496,9 +549,16 @@ private fun LineEditor(
                         NumberField(
                             grams,
                             { grams = it },
-                            "Weight eaten, g",
+                            if (drained) "Drained weight, g" else "Weight eaten, g",
                             "nutrition-grams",
-                            supporting = countedAs + "Without bone, skin or peel",
+                            supporting =
+                                when {
+                                    // What figures per 100 g go by: the line's own weight, or one that is needed.
+                                    drained -> "From the tin's label"
+                                    per100 && grams.isBlank() ->
+                                        l.writtenGrams?.let { "${NutritionText.plain(it)} g in the recipe" } ?: "Needed"
+                                    else -> countedAs + "Without bone, skin or peel"
+                                },
                         )
                     }
                     // One tap, and off by default: this recipe only unless it is ticked. Ticked, it says exactly what will be
@@ -506,13 +566,14 @@ private fun LineEditor(
                     if (canRemember) {
                         Toggle("Remember for other recipes", remember, "nutrition-remember") { remember = it }
                         if (remember) {
+                            val tin = weightScope?.tin != null
                             if (weightScope != null) {
                                 NumberField(
                                     each,
                                     { eachTyped = it },
-                                    "One weighs, g",
+                                    if (tin) "One tin, drained, g" else "One weighs, g",
                                     "nutrition-each",
-                                    supporting = "Without shell, bone, skin or peel",
+                                    supporting = if (tin) "From the tin's label" else "Without shell, bone, skin or peel",
                                 )
                             }
                             Column(Modifier.testTag("nutrition-remember-preview")) {
@@ -533,7 +594,7 @@ private fun LineEditor(
                                     }
                                 }
                                 Text(
-                                    NutritionText.USUAL_SCOPE,
+                                    weightEntry?.let(NutritionText::usualScope) ?: NutritionText.USUAL_SCOPE,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -542,7 +603,8 @@ private fun LineEditor(
                     }
                     Toggle("Use the figures on its pack", label, "nutrition-label") { label = it }
                     if (label) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // One under the other at the largest text, rather than either cut short.
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
                                 !perPortion,
                                 onClick = { perPortion = false },

@@ -126,7 +126,9 @@ internal class LineReader(
                 waste = WASTE.any { " $it " in all } && WASTE.none { " $it " in " $key " },
             )
         val picked = concepts.map { pick(ref.variants(it), state) }
-        val one = picked.singleOrNull()
+        // "1 x 400g tin of plum tomatoes": of the foods the name can mean, the only one that comes in a tin.
+        val tinned = picked.filter { it is FoodMatch.One && it.food.state in TINNED }.takeIf { state.canned }?.singleOrNull()
+        val one = picked.singleOrNull() ?: tinned
         return when {
             one is FoodMatch.One && unanswered -> FoodMatch.Choice(ref.variants(one.food.concept))
             one != null -> one
@@ -207,7 +209,10 @@ internal class LineReader(
         if (unit != null && unit.dimension != Dimension.COUNT) {
             // "2 cups (500ml)", "2 tbsp (30g)": the recipe's own metric figure is what was measured. Once, not as well.
             p.metricAlt?.let { (alt, altUnit) -> return of(Exact.of(alt) * middle / Exact.of(q), altUnit) }
-            return of(middle, unit, drained = inNote?.drained == true && inNote.unit == null)
+            // "240g drained black beans"; not the 400 g of "400g black beans, 240g drained".
+            val said = DRAINED_WEIGHT.find(p.raw.lowercase())?.let { Exact.parseDecimal(it.groupValues[1]) }
+            val drained = (inNote?.drained == true && inNote.unit == null) || (said != null && said == Exact.of(q))
+            return of(middle, unit, drained = drained)
         }
         // So many of something. "2 x 400g tins": the recipe says what each holds.
         val each =
@@ -250,7 +255,15 @@ internal class LineReader(
         val value = Exact.parseDecimal(m.groupValues[1]) ?: return null
         val unit = QtyUnit.fromSerial(m.groupValues[2]) ?: return null
         val after = m.groupValues[3]
-        return NoteAmount(value, unit, each = after == "each", total = after.endsWith("total") || after == "altogether", drained = drained)
+        // "(240g drained weight)", or "(240g drained)" and no more.
+        val isDrained = drained || text.substring(m.range.last + 1).trimStart().startsWith("drained")
+        return NoteAmount(
+            value,
+            unit,
+            each = after == "each",
+            total = after.endsWith("total") || after == "altogether",
+            drained = isDrained,
+        )
     }
 
     /**
@@ -334,6 +347,41 @@ internal class LineReader(
         }
     }
 
+    /** A word an amount is written with: a number, a fraction, a unit, "x", "a". Not a size and not a thing. */
+    fun isAmountWord(word: String): Boolean {
+        val w = word.lowercase().trim('(', ')', ',', '.')
+        return w.isNotEmpty() && (w.any { it.isDigit() || it in FRACTIONS } || w in UNIT_WORDS || w in NUMBER_WORDS || w in AMOUNT_JOINS)
+    }
+
+    /** "1 celery stick": the line counts sticks by the thing's own name, where "1 stick celery" has them for its unit. */
+    fun namesAStick(p: ParsedIngredient): Boolean =
+        FoodNames.words(p.name).let { it.size > 1 && FoodNames.singular(it.last()) in setOf("stick", "stalk") }
+
+    /** Words that are all about how a thing comes or was cut, none of them a thing: "sliced", "fresh", "frozen". */
+    fun saysNothingOfTheFood(words: List<String>): Boolean =
+        FoodNames.words(words.joinToString(" ")).all {
+            val w = FoodNames.singular(it)
+            it in SAYS_NOTHING || w in SAYS_NOTHING || it in DESCRIPTORS || it in STATE_WORDS || it in SIZE_WORDS
+        }
+
+    /**
+     * What the line says of the form a spoon of a spice was in: a spoon of ground pepper is not a spoon of
+     * peppercorns, and a weight for one is not used for the other ([PortionForm]).
+     */
+    fun allows(
+        p: ParsedIngredient,
+        form: PortionForm,
+    ): Boolean {
+        val words = (FoodNames.words(p.raw) + FoodNames.words(p.name) + FoodNames.words(p.note.orEmpty())).map(FoodNames::singular)
+        val ground = GROUND.any { it in words }
+        return when (form) {
+            PortionForm.ANY -> true
+            PortionForm.GROUND -> ground
+            PortionForm.WHOLE -> !ground && WHOLE.any { it in words }
+            PortionForm.LEAVES -> !ground
+        }
+    }
+
     /** The line says it is weighed or counted with its bone, skin, shell or peel. */
     fun withWaste(p: ParsedIngredient): Boolean {
         val all = " " + FoodNames.key(FoodNames.words(p.raw) + FoodNames.words(p.note.orEmpty())) + " "
@@ -344,6 +392,9 @@ internal class LineReader(
     fun saysAWeight(p: ParsedIngredient): Boolean =
         noteAmount(p.note)?.unit != null || p.metricAlt != null ||
             (p.altQuantity != null && p.altUnit?.dimension != Dimension.COUNT) || WEIGHT_SAID.containsMatchIn(p.raw.lowercase())
+
+    /** The line says something was drained: of a tin's weight, that the tin is not what was eaten. */
+    fun saysDrained(p: ParsedIngredient): Boolean = "drained" in FoodNames.words(p.raw) + FoodNames.words(p.note.orEmpty())
 
     /** Whether a weight on [p] is of a tin with its liquid, for a food whose figures are for it drained. */
     fun weighedInTheTin(p: ParsedIngredient): Boolean {
@@ -357,6 +408,14 @@ internal class LineReader(
         val CANNED = setOf("tinned", "canned")
         val DRIED = setOf("dried", "dry")
         val RAW = setOf("raw", "uncooked")
+        const val FRACTIONS = "½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞"
+        val AMOUNT_JOINS = setOf("x", "×", "a", "an", "half", "of", "to", "-", "–", "and")
+        val GROUND = setOf("ground", "powder", "powdered")
+        val WHOLE = setOf("whole", "seed", "peppercorn")
+
+        /** A weight with "drained" straight after it is a weight of what was drained: "240g drained chickpeas". */
+        val DRAINED_WEIGHT = Regex("""(\d+(?:\.\d+)?)\s*(?:g|kg|oz|lb|lbs|grams?|ounces?|pounds?)\s+(?:of\s+)?(?:well[- ])?drained\b""")
+        val TINNED = setOf(FoodState.CANNED, FoodState.CANNED_DRAINED)
         val STATE_WORDS = COOKED + CANNED + DRIED + RAW + setOf("drained", "frozen")
         val PARTS = setOf("zest", "rind", "peel", "zested")
         val PART_OF = Regex("""\b(?:zest|rind|peel)\s+(?:of|from)\b""")

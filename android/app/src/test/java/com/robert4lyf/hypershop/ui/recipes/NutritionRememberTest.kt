@@ -80,7 +80,7 @@ class NutritionRememberTest {
         return UsualEntry.weight(l.memory.weight!!, food, each)!!
     }
 
-    private val egg = weight("2 medium eggs", "58")
+    private val egg = weight("2 eggs", "58")
     private val breast = weight("2 chicken breasts", "150")
     private val milk = UsualEntry.food(estimate(listOf("125ml milk")).lines.single().memory.food!!, ref.food("whole_milk")!!)!!
 
@@ -135,7 +135,7 @@ class NutritionRememberTest {
 
     @Test
     fun aCorrectionIsOfThisRecipeUnlessRememberIsTickedAndThenItSaysExactlyWhatIsKept() {
-        open(estimate(listOf("4 medium eggs", "200g caster sugar")), 0)
+        open(estimate(listOf("4 eggs", "200g caster sugar")), 0)
         // Nothing to remember until there is something said.
         compose.onNodeWithTag("nutrition-remember").assertDoesNotExist()
         compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("232")
@@ -151,7 +151,7 @@ class NutritionRememberTest {
         compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("232")
         compose.onNodeWithTag("nutrition-remember").performScrollTo().performClick().assertIsOn()
         compose.onNodeWithTag("nutrition-each").performScrollTo().assertTextContains("58")
-        compose.onNode(hasText("1 medium egg = 58 g") and inEditor).assertExists()
+        compose.onNode(hasText("1 egg = 58 g") and inEditor).assertExists()
         compose.onNode(hasText("Eggs, chicken, whole, raw · edible part · UK and metric recipes") and inEditor).assertExists()
         compose.onNode(hasText(NutritionText.USUAL_SCOPE) and inEditor).assertExists()
         // Never the recipe's total.
@@ -160,14 +160,14 @@ class NutritionRememberTest {
         compose.onRoot().captureRoboImage(Shots.path("nutrition-remember-light.png"))
         // One is put right by hand: that is what is remembered; the recipe keeps the weight typed for it.
         compose.onNodeWithTag("nutrition-each").performTextReplacement("60")
-        compose.onNode(hasText("1 medium egg = 60 g") and inEditor).assertExists()
+        compose.onNode(hasText("1 egg = 60 g") and inEditor).assertExists()
         // A weight for one that cannot be one is not saved.
         compose.onNodeWithTag("nutrition-each").performTextReplacement("0")
         compose.onNodeWithTag("nutrition-problem").performScrollTo().assertTextEquals("What one weighs is out of range")
         compose.onNodeWithTag("nutrition-save").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("nutrition-each").performScrollTo().performTextReplacement("60")
         compose.onNodeWithTag("nutrition-save").performScrollTo().assertIsEnabled().performClick()
-        assertEquals(listOf("line " + LineEdit("", grams = "232") + " + 1 medium egg = 60 g"), got)
+        assertEquals(listOf("line " + LineEdit("", grams = "232") + " + 1 egg = 60 g"), got)
     }
 
     @Test
@@ -218,6 +218,14 @@ class NutritionRememberTest {
         for (i in recipe.indices) {
             compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("nutrition-line-$i"))
             compose.onNodeWithTag("nutrition-line-$i").performClick()
+            if (i == 2) {
+                // One of two: the page asks which, and nothing can be said of a side nobody chose, least of all remembered.
+                compose.onNodeWithTag("nutrition-options").assertExists()
+                compose.onNodeWithTag("nutrition-grams").assertDoesNotExist()
+                compose.onNodeWithTag("nutrition-remember").assertDoesNotExist()
+                compose.onNodeWithTag("nutrition-cancel").performScrollTo().performClick()
+                continue
+            }
             compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("100")
             compose.onNodeWithTag("nutrition-remember").assertDoesNotExist()
             // Figures off a pack are that pack's, "not eaten" is this recipe's: neither has one either.
@@ -233,7 +241,7 @@ class NutritionRememberTest {
     @Test
     fun whatIsLeftOutOrNotEatenOrFromALabelHasNoRememberEvenWhereTheLineWouldAllowIt() {
         // An optional line, counted after all: still a decision about this recipe.
-        open(estimate(listOf("2 medium eggs (optional)", "200g caster sugar")), 0)
+        open(estimate(listOf("2 eggs (optional)", "200g caster sugar")), 0)
         compose.onNodeWithTag("nutrition-include").performScrollTo().performClick()
         compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("116")
         compose.onNodeWithTag("nutrition-remember").assertDoesNotExist()
@@ -242,18 +250,18 @@ class NutritionRememberTest {
 
     @Test
     fun aLineCountedByWhatIsRememberedSaysWhoseItIsAndIsChangedForThisRecipeOrForAll() {
-        val n = estimate(listOf("2 medium eggs", "125ml milk", "10g butter"), Usual(listOf(egg, milk)))
+        val n = estimate(listOf("2 eggs", "125ml milk", "10g butter"), Usual(listOf(egg, milk)))
         open(n, 0)
         compose.onNode(hasText("Eggs, chicken, whole, raw · 116 g · 152 kcal · your usual weight") and inEditor).assertExists()
         compose.onNodeWithTag("nutrition-usual-weight").assertExists()
-        compose.onNode(hasText("Your usual weight: 1 medium egg = 58 g. Not weighed for this recipe.") and inEditor).assertExists()
+        compose.onNode(hasText("Your usual weight: 1 egg = 58 g. Not weighed for this recipe.") and inEditor).assertExists()
         compose.onRoot().captureRoboImage(Shots.path("nutrition-usual-line-light.png"))
         // For every recipe: its own small page, with the weight of one.
         compose.onNodeWithTag("nutrition-usual-change-weight").assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithTag("usual-save").assertIsNotEnabled()
         compose.onNodeWithTag("usual-grams").performTextReplacement("61")
         compose.onNodeWithTag("usual-save").assertIsEnabled().performClick()
-        assertEquals(listOf("usual 1 medium egg = 58 g -> 61"), got)
+        assertEquals(listOf("usual 1 egg = 58 g -> 61"), got)
         got.clear()
         // For this recipe only: the weight typed here, and nothing remembered with it unless ticked.
         compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("130")
@@ -294,15 +302,15 @@ class NutritionRememberTest {
     @Test
     @Config(sdk = [34], qualifiers = "w320dp-h568dp-xhdpi", fontScale = 2f)
     fun atTheLargestTextOnASmallPhoneRememberIsStillThereToReadAndTap() {
-        open(estimate(listOf("4 medium eggs", "200g caster sugar")), 0)
+        open(estimate(listOf("4 eggs", "200g caster sugar")), 0)
         compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("232")
         compose.onNodeWithTag("nutrition-remember").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithTag("nutrition-each").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        compose.onNode(hasText("1 medium egg = 58 g") and inEditor).performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("1 egg = 58 g") and inEditor).performScrollTo().assertIsDisplayed()
         compose.onNode(hasText(NutritionText.USUAL_SCOPE) and inEditor).performScrollTo().assertIsDisplayed()
         compose.onRoot().captureRoboImage(Shots.path("nutrition-remember-small-large-text.png"))
         compose.onNodeWithTag("nutrition-save").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
-        assertEquals(listOf("line " + LineEdit("", grams = "232") + " + 1 medium egg = 58 g"), got)
+        assertEquals(listOf("line " + LineEdit("", grams = "232") + " + 1 egg = 58 g"), got)
     }
 
     private fun showList(
@@ -327,7 +335,7 @@ class NutritionRememberTest {
         compose.onNodeWithText(NutritionText.USUAL_SCOPE).assertExists()
         compose.onNodeWithTag("usual-none").assertDoesNotExist()
         for (e in listOf(egg, breast, milk)) compose.onNodeWithTag("usual-${e.key}").assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithText("1 medium egg = 58 g").assertExists()
+        compose.onNodeWithText("1 egg = 58 g").assertExists()
         compose.onNodeWithText("1 chicken breast = 150 g").assertExists()
         compose.onNodeWithText("Chicken, light meat, raw · edible part · UK and metric recipes").assertExists()
         compose.onNodeWithText("“milk” is Milk, whole, pasteurised, average").assertExists()
@@ -354,7 +362,7 @@ class NutritionRememberTest {
         compose.onNodeWithTag("usual-forget-all").performClick()
         compose.onNodeWithTag("usual-forget-all-confirm").performClick()
         compose.onNodeWithTag("usual-back").performClick()
-        assertEquals(listOf("usual 1 medium egg = 58 g -> 61.5", "forget 1 chicken breast = 150 g", "forget all 3", "back"), got)
+        assertEquals(listOf("usual 1 egg = 58 g -> 61.5", "forget 1 chicken breast = 150 g", "forget all 3", "back"), got)
     }
 
     @Test
@@ -441,7 +449,7 @@ class NutritionRememberTest {
     /** The same from a recipe's own line: "Change for every recipe" is of the entry the line showed when it was opened. */
     @Test
     fun changeForEveryRecipeIsOfTheEntryTheLineShowedWhenItWasOpened() {
-        val recipe = listOf("2 medium eggs", "10g butter")
+        val recipe = listOf("2 eggs", "10g butter")
         var n by mutableStateOf(estimate(recipe, Usual(listOf(egg))))
         compose.setContent {
             HyperShopTheme(
@@ -456,7 +464,7 @@ class NutritionRememberTest {
         n = estimate(recipe, Usual(listOf(egg.copy(grams = "61"))))
         compose.waitForIdle()
         compose.onNodeWithTag("usual-save").performClick()
-        assertEquals(listOf("usual 1 medium egg = 58 g -> 70"), got)
+        assertEquals(listOf("usual 1 egg = 58 g -> 70"), got)
     }
 
     /**
@@ -491,7 +499,7 @@ class NutritionRememberTest {
      */
     @Test
     fun aSaveCarriesWhatItsPageShowedAndWhatATickWouldReplaceIsSaid() {
-        val recipe = listOf("4 medium eggs", "200g caster sugar")
+        val recipe = listOf("4 eggs", "200g caster sugar")
         // Nothing remembered: the tick expects to find nothing.
         val fresh = estimate(recipe)
         open(fresh, 0)
@@ -514,14 +522,14 @@ class NutritionRememberTest {
 
     @Test
     fun tickingOverSomethingAlreadyRememberedSaysWhatItReplacesAndExpectsToFindIt() {
-        val recipe = listOf("4 medium eggs", "200g caster sugar")
+        val recipe = listOf("4 eggs", "200g caster sugar")
         val old = egg.copy(grams = "61")
         val n = estimate(recipe, Usual(listOf(old)))
         // The line is counted by what is remembered (4 x 61). A weight typed for this recipe, and ticked: 58 in place of 61.
         open(n, 0)
         compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("232")
         compose.onNodeWithTag("nutrition-remember").performScrollTo().assertIsOff().performClick()
-        compose.onNodeWithTag("nutrition-remember-replaces").performScrollTo().assertTextEquals("In place of 1 medium egg = 61 g")
+        compose.onNodeWithTag("nutrition-remember-replaces").performScrollTo().assertTextEquals("In place of 1 egg = 61 g")
         compose.onNodeWithTag("nutrition-save").performScrollTo().performClick()
         assertEquals(listOf(UsualChange(egg, old)), said.single().remember)
         assertEquals(null, said.single().was)
@@ -531,7 +539,7 @@ class NutritionRememberTest {
     /** What was kept about the line when its page was opened is what a Save says it was, whatever is kept by the time it is tapped. */
     @Test
     fun aLinesPageSpeaksOfTheLineItOpenedAndClosesWhenThatLineIsGone() {
-        val recipe = listOf("4 medium eggs", "2 potatoes")
+        val recipe = listOf("4 eggs", "2 large potatoes")
         val first = estimate(recipe)
         var n by mutableStateOf(first)
         compose.setContent {
@@ -556,7 +564,7 @@ class NutritionRememberTest {
         compose.waitForIdle()
         compose.onNodeWithTag("nutrition-line-1").performClick()
         compose.onNodeWithTag("nutrition-grams").performScrollTo().performTextInput("300")
-        n = estimate(listOf("4 medium eggs", "3 sweet potatoes"))
+        n = estimate(listOf("4 eggs", "3 sweet potatoes"))
         compose.waitForIdle()
         compose.onNodeWithTag("nutrition-editor").assertDoesNotExist()
         assertEquals(emptyList<LineSaid>(), said)

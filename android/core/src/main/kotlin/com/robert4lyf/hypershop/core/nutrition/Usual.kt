@@ -44,6 +44,8 @@ data class WeightScope(
     val doubt: Boolean,
     /** A range, or an amount the reader guessed: applied half way and marked, as a typical weight is, but not learnt from. */
     val uncertain: Boolean,
+    /** Grams on the outside of the tin the line counts ("400"), for what is left of one drained; null for anything else. */
+    val tin: String? = null,
 ) {
     val learnable: Boolean get() = !doubt && !uncertain
 }
@@ -77,7 +79,10 @@ data class UsualEntry(
     val food: String,
     /** What the table called that food then, to show it by; nothing is matched on it. */
     val foodName: String = "",
-    /** The CoFID row and the state the food had then: a later table with another food under the same id is not it. */
+    /**
+     * The row ([Food.row]: CoFID's code, or "fdc:" and a FoodData Central id) and the state the food had then: a later
+     * table with another food under the same id is not it.
+     */
     val cofid: String? = null,
     val state: String,
     val measure: String? = null,
@@ -85,6 +90,11 @@ data class UsualEntry(
     val prep: List<String> = emptyList(),
     /** What one weighs, in grams of the edible part ("58"). */
     val grams: String? = null,
+    /**
+     * With [measure] [TIN]: the size of the tin in grams as a recipe gives it ("400"), [grams] being what its label said
+     * was in it drained. For that food and that size; offered to a recipe that has the same, never used by itself.
+     */
+    val tin: String? = null,
 ) {
     val said: Said get() = Said(region, name, marks)
 
@@ -95,11 +105,11 @@ data class UsualEntry(
         get() =
             when (kind) {
                 UsualKind.FOOD -> foodKey(said)
-                UsualKind.WEIGHT -> weightKey(said, food, measure.orEmpty(), size.orEmpty(), prep)
+                UsualKind.WEIGHT -> tin?.let { tinKey(region, food, it) } ?: weightKey(said, food, measure.orEmpty(), size.orEmpty(), prep)
             }
 
     /** Still the food it was made for, in the table as it is now. */
-    fun isOf(f: Food): Boolean = f.id == food && f.cofidCode == cofid && f.state.name == state
+    fun isOf(f: Food): Boolean = f.id == food && f.row == cofid && f.state.name == state
 
     /** Why this can't be kept, or null. A backup with one that can't is refused; the app never writes one. */
     fun problem(): String? =
@@ -112,7 +122,9 @@ data class UsualEntry(
             foodName.length > MAX_LABEL || (cofid?.length ?: 0) > MAX_CODE -> "A food that isn't one"
             FoodState.entries.none { it.name == state } -> "A state that isn't one"
             kind == UsualKind.FOOD ->
-                "A food with a weight".takeIf { measure != null || size != null || prep.isNotEmpty() || grams != null }
+                "A food with a weight".takeIf { measure != null || size != null || prep.isNotEmpty() || grams != null || tin != null }
+            (measure == TIN) != (tin != null) -> "A tin with no size"
+            tin != null -> tinProblem()
             measure !in MEASURES -> "A measure that isn't one"
             size !in SIZES -> "A size that isn't one"
             prep.size > MAX_WORDS || prep != prep.distinct().sorted() || prep.any { !WORD.matches(it) } -> "A cut that isn't one"
@@ -123,10 +135,24 @@ data class UsualEntry(
             else -> null
         }
 
+    /** What is left of a tin drained is some of it, and a tin is known by its food and size alone. */
+    private fun tinProblem(): String? {
+        val holds = tin?.let(Exact::parseDecimal)?.takeIf { it.isPositive && it <= MAX_EACH } ?: return "A tin of no size"
+        val more = marks.isNotEmpty() || prep.isNotEmpty() || !size.isNullOrEmpty()
+        return when {
+            more || state != FoodState.CANNED_DRAINED.name -> "A tin that isn't one"
+            gramsValue?.let { it.isPositive && it <= holds } != true -> "More than the tin holds"
+            else -> null
+        }
+    }
+
     fun encode(): String = JSON.encodeToString(serializer(), this)
 
     companion object {
         const val VERSION = 1
+
+        /** The one measure that is a pack: what its label says is left of it drained, for a tin of a size the recipe gives. */
+        const val TIN = "tin"
         const val US = "us"
         const val METRIC = "metric"
 
@@ -170,6 +196,18 @@ data class UsualEntry(
                     .joinToString(SEP),
             )
 
+        /** By the food and the size of the tin, and nothing else the line says: how it was rinsed is not what was in it. */
+        fun tinKey(
+            region: String,
+            food: String,
+            tin: String,
+        ): String = RecipeIdentity.sha(listOf("usual-tin-1", region, food, tin).joinToString(SEP))
+
+        fun tinName(food: Food): String = FoodNames.key(food.id.replace('_', ' '))
+
+        /** Its figures are for it drained, and the table has no proportion to drain a tin of it by. */
+        fun tinned(food: Food): Boolean = food.state == FoodState.CANNED_DRAINED && food.edibleProportion !is Figure.Amount
+
         /** "[scope]'s name is [food]", to be remembered; null for a line nothing is learnt from. */
         fun food(
             scope: FoodScope,
@@ -182,7 +220,7 @@ data class UsualEntry(
                 marks = scope.said.marks,
                 food = food.id,
                 foodName = food.label.take(MAX_LABEL),
-                cofid = food.cofidCode,
+                cofid = food.row,
                 state = food.state.name,
             ).takeIf { scope.learnable && it.problem() == null }
 
@@ -203,13 +241,14 @@ data class UsualEntry(
                 marks = scope.said.marks,
                 food = food.id,
                 foodName = food.label.take(MAX_LABEL),
-                cofid = food.cofidCode,
+                cofid = food.row,
                 state = food.state.name,
                 measure = scope.measure,
                 size = scope.size,
                 prep = scope.prep,
                 grams = gramsEach.trim(),
-            ).takeIf { scope.learnable && weighable(food) && it.problem() == null }
+                tin = scope.tin,
+            ).takeIf { scope.learnable && weighable(food) && (scope.tin == null || tinned(food)) && it.problem() == null }
 
         /**
          * A food one of which can have a usual weight. Not a seasoning (left out unless the recipe weighs it), not
@@ -257,7 +296,10 @@ data class Usual(
         scope: WeightScope,
         food: Food,
     ): UsualEntry? =
-        byKey[UsualEntry.weightKey(scope.said, food.id, scope.measure, scope.size, scope.prep)]
+        byKey[
+            scope.tin?.let { UsualEntry.tinKey(scope.said.region, food.id, it) }
+                ?: UsualEntry.weightKey(scope.said, food.id, scope.measure, scope.size, scope.prep),
+        ]
             ?.takeIf { it.kind == UsualKind.WEIGHT && it.isOf(food) && UsualEntry.weighable(food) }
 
     companion object {

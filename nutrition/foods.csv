@@ -156,9 +156,9 @@ almonds,14-896,"Almonds, whole kernels",almonds,plain,yes,,
 cashews,14-811,"Cashew nuts, kernel only, plain",cashews,plain,yes,,
 peanuts,14-877,"Peanuts, kernel only, plain, unsalted",peanuts,plain,yes,,
 chicken_stock,17-681,"Stock, chicken, ready made, retail",chicken_stock,plain,yes,,ready made
-chicken_stock_cube,17-726,"Stock cubes, chicken",chicken_stock_cube,plain,yes,,
-vegetable_stock_cube,17-727,"Stock cubes, vegetable",vegetable_stock_cube,plain,yes,,
-beef_stock_cube,17-515,"Stock cubes, beef",beef_stock_cube,plain,yes,,
+chicken_stock_cube,17-726,"Stock cubes, chicken",chicken_stock_cube,plain,yes,seasoning,a cube flavours the pot: left out and listed unless the recipe weighs it
+vegetable_stock_cube,17-727,"Stock cubes, vegetable",vegetable_stock_cube,plain,yes,seasoning,a cube flavours the pot: left out and listed unless the recipe weighs it
+beef_stock_cube,17-515,"Stock cubes, beef",beef_stock_cube,plain,yes,seasoning,a cube flavours the pot: left out and listed unless the recipe weighs it
 mayonnaise,17-654,"Mayonnaise, standard, retail",mayonnaise,plain,yes,,
 tomato_ketchup,17-709,Tomato ketchup,tomato_ketchup,plain,yes,,
 vinegar,17-339,Vinegar,vinegar,plain,yes,,
@@ -189,10 +189,10 @@ salt_and_pepper,,,salt_and_pepper,plain,yes,seasoning,no CoFID row
 chilli_flakes,,,chilli_flakes,plain,yes,seasoning,no CoFID row
 smoked_paprika,,,smoked_paprika,plain,yes,seasoning,no CoFID row
 cayenne_pepper,,,cayenne_pepper,plain,yes,seasoning,no CoFID row
-mixed_herbs,,,mixed_herbs,plain,yes,seasoning,no CoFID row
+mixed_herbs,13-884,"Mixed herbs, dried",mixed_herbs,plain,yes,seasoning,no CoFID row
 mixed_spice,,,mixed_spice,plain,yes,seasoning,no CoFID row
-fresh_dill,,,fresh_dill,raw,yes,seasoning,no CoFID row
-fresh_chives,,,fresh_chives,raw,yes,seasoning,no CoFID row
+fresh_dill,13-824,"Dill, fresh",fresh_dill,raw,yes,seasoning,no CoFID row
+fresh_chives,13-887,"Chives, fresh",fresh_chives,raw,yes,seasoning,no CoFID row
 cardamom,,,cardamom,plain,yes,seasoning,no CoFID row
 cloves,,,cloves,plain,yes,seasoning,no CoFID row
 fennel_seeds,,,fennel_seeds,plain,yes,seasoning,no CoFID row
@@ -223,3 +223,239 @@ raisins,14-393,"Raisins, dried",raisins,plain,yes,,
 sultanas,14-263,Sultanas,sultanas,plain,yes,,
 cocoa_powder,12-545,Cocoa powder,cocoa_powder,plain,yes,,
 worcestershire_sauce,17-723,Worcestershire sauce,worcestershire_sauce,plain,yes,seasoning,
+braising_steak_raw,18-007,"Beef, braising steak, raw, lean and fat",braising_steak,raw,yes,,
+beef_brisket_raw,18-013,"Beef, brisket, raw, lean and fat",beef_brisket,raw,yes,,
+fillet_steak_raw,18-017,"Beef, fillet steak, raw, lean and fat",fillet_steak,raw,yes,,
+rump_steak_raw,18-471,"Beef, rump steak, raw, lean and fat",rump_steak,raw,yes,,
+sirloin_steak_raw,18-065,"Beef, sirloin steak, raw, lean and fat",sirloin_steak,raw,yes,,
+beef_topside_raw,18-085,"Beef, topside, raw, lean and fat",beef_topside,raw,yes,,
+beef_silverside_raw,18-055,"Beef, silverside, raw, lean and fat",beef_silverside,raw,yes,,
+lamb_raw,18-478,"Lamb, average, raw, lean and fat",lamb,raw,yes,,lamb with no cut named: CoFID's average of cuts
+lamb_shoulder_raw,18-170,"Lamb, shoulder, raw, lean and fat",lamb_shoulder,raw,yes,,
+lamb_neck_fillet_raw,18-161,"Lamb, neck fillet, raw, lean and fat",lamb_neck_fillet,raw,yes,,
+stewing_lamb_raw,18-182,"Lamb, stewing, raw, lean and fat",stewing_lamb,raw,yes,,
+pork_belly_raw,18-557,"Pork, belly joint/slices, raw, lean and fat",pork_belly,raw,yes,,
+diced_pork_raw,18-530,"Pork, diced, raw, lean and fat",diced_pork,raw,yes,,
+pork_fillet_raw,18-511,"Pork, fillet medallions, raw, lean and fat",pork_fillet,raw,yes,,the fillet is the tenderloin
+pork_loin_steak_raw,18-522,"Pork, loin steaks, raw, lean and fat",pork_loin_steak,raw,yes,,
+pork_shoulder_raw,18-602,"Pork, hand, shoulder joint, raw, lean and fat",pork_shoulder,raw,yes,,
+gammon_raw,19-020,"Ham, gammon joint, raw",gammon,raw,yes,,
+ham,19-496,Ham,ham,plain,yes,,
+black_pudding_raw,19-113,"Black pudding, raw",black_pudding,raw,yes,,
+chicken_liver_raw,18-411,"Liver, chicken, raw",chicken_liver,raw,yes,,
+lamb_liver_raw,18-413,"Liver, lamb, raw",lamb_liver,raw,yes,,
+turkey_thigh_raw,18-348,"Turkey, dark meat, raw",turkey_thigh,raw,yes,,thigh and leg are the dark meat
+sea_bass_raw,16-385,"Bass, sea, flesh only, raw",sea_bass,raw,yes,,
+coley_raw,16-383,"Coley, flesh only, raw",coley,raw,yes,,
+hake_raw,16-070,"Hake, flesh only, raw",hake,raw,yes,,
+halibut_raw,16-073,"Halibut, flesh only, raw",halibut,raw,yes,,
+monkfish_raw,16-092,"Monkfish, flesh only, raw",monkfish,raw,yes,,
+plaice_raw,16-381,"Plaice, flesh only, raw",plaice,raw,yes,,
+pollock_raw,16-378,"Pollock, Alaskan, flesh only, raw",pollock,raw,yes,,
+lemon_sole_raw,16-379,"Lemon sole, flesh only, raw",lemon_sole,raw,yes,,
+mackerel_raw,16-393,"Mackerel, flesh only, raw",mackerel,raw,yes,,
+smoked_mackerel,16-414,"Mackerel, flesh only, smoked",smoked_mackerel,plain,yes,,
+smoked_salmon,16-412,"Salmon, smoked (cold-smoked)",smoked_salmon,plain,yes,,cold-smoked is what is sold as smoked salmon
+hot_smoked_salmon,16-413,"Salmon, smoked (hot-smoked)",hot_smoked_salmon,plain,yes,,
+trout_raw,16-395,"Trout, rainbow, flesh only, raw",trout,raw,yes,,
+tuna_steak_raw,16-399,"Tuna, flesh only, raw",tuna_steak,raw,yes,,
+tilapia_raw,16-154,"Tilapia, raw",tilapia,raw,yes,,
+basa_raw,16-382,"Pangasius, flesh only, raw",basa,raw,yes,,basa is pangasius
+whiting_raw,16-159,"Whiting, flesh only, raw",whiting,raw,yes,,
+anchovies_in_oil_drained,16-448,"Anchovies, canned in oil, drained",anchovies,canned_drained,yes,,
+sardines_raw,16-401,"Sardines, flesh only, raw",sardines,raw,,,
+sardines_in_brine_drained,16-424,"Sardines, canned in brine, drained",sardines_in_brine,canned_drained,yes,,
+sardines_in_olive_oil_drained,16-440,"Sardines, canned in olive oil, drained",sardines_in_olive_oil,canned_drained,yes,,
+sardines_in_sunflower_oil_drained,16-439,"Sardines, canned in sunflower oil, drained",sardines_in_sunflower_oil,canned_drained,yes,,
+sardines_in_tomato_sauce,16-422,"Sardines, canned in tomato sauce, whole contents",sardines_in_tomato_sauce,canned,yes,,whole contents: nothing is drained
+mussels_raw,16-497,"Mussels, raw",mussels,raw,,,flesh only
+mussels_cooked,16-390,"Mussels, purchased cooked",mussels,cooked,,,
+squid_raw,16-263,"Squid, raw",squid,raw,yes,,
+crab_canned_drained,16-452,"Crab, canned in brine, drained",crab,canned_drained,,,
+white_crab_meat_cooked,16-392,"Crab, white meat, purchased cooked",white_crab_meat,cooked,yes,,sold cooked
+condensed_milk,12-520,"Milk, condensed, whole, sweetened",condensed_milk,plain,yes,,
+evaporated_milk,12-522,"Milk, evaporated, whole",evaporated_milk,plain,yes,,
+light_evaporated_milk,12-324,"Milk, evaporated, light",light_evaporated_milk,plain,yes,,
+soya_milk_unsweetened,12-524,"Milk, soya, non-dairy alternative to milk, unsweetened, fortified",soya_milk_unsweetened,plain,yes,,
+soya_milk_sweetened,12-523,"Milk, soya, non-dairy alternative to milk, sweetened, fortified",soya_milk_sweetened,plain,yes,,
+camembert,12-345,"Cheese, Camembert",camembert,plain,yes,,
+danish_blue,12-354,"Cheese, Danish blue",danish_blue,plain,yes,,
+edam,12-355,"Cheese, Edam",edam,plain,yes,,
+emmental,12-493,"Cheese, Emmental",emmental,plain,yes,,
+goats_cheese,12-357,"Cheese, goats milk, full fat, soft, white rind",goats_cheese,plain,yes,,"the soft, white-rinded kind"
+gouda,12-358,"Cheese, Gouda",gouda,plain,yes,,
+gruyere,12-164,"Cheese, Gruyere",gruyere,plain,yes,,
+double_gloucester,12-487,"Cheese, Double Gloucester",double_gloucester,plain,yes,,
+lancashire,12-488,"Cheese, Lancashire",lancashire,plain,yes,,
+red_leicester,12-485,"Cheese, Red Leicester",red_leicester,plain,yes,,
+stilton,12-367,"Cheese, Stilton, blue",stilton,plain,yes,,blue
+wensleydale,12-489,"Cheese, Wensleydale",wensleydale,plain,yes,,
+cheshire,12-486,"Cheese, White Cheshire",cheshire,plain,yes,,
+quark,12-174,"Cheese, Quark",quark,plain,yes,,
+cream_cheese,12-551,"Cheese, spreadable, full fat, soft, white",cream_cheese,plain,yes,,full fat soft white cheese
+light_cream_cheese,12-538,"Cheese, spreadable, medium fat, soft, white",light_cream_cheese,plain,yes,,medium fat soft white cheese
+low_fat_soft_cheese,12-541,"Cheese, spreadable, soft white, low fat",low_fat_soft_cheese,plain,yes,,
+reduced_fat_cottage_cheese,12-550,"Cheese, cottage, plain, reduced fat",reduced_fat_cottage_cheese,plain,yes,,
+reduced_fat_cheddar,12-548,"Cheese, Cheddar type, '30% less fat'",reduced_fat_cheddar,plain,yes,,30% less fat
+half_fat_cheddar,12-348,"Cheese, Cheddar type, half fat",half_fat_cheddar,plain,yes,,
+fat_free_yogurt,12-533,"Yogurt, virtually fat free/diet, plain",fat_free_yogurt,plain,yes,,
+fromage_frais_fat_free,12-528,"Fromage frais, virtually fat free, natural",fromage_frais_fat_free,plain,yes,,
+bulgur_wheat_raw,11-904,"Wheat, bulgur, raw",bulgur_wheat,dried,yes,,
+cornflour,11-1045,"Flour, corn",cornflour,plain,yes,,
+gram_flour,11-896,"Flour, gram",gram_flour,plain,yes,,
+rice_flour,11-021,"Flour, rice",rice_flour,plain,yes,,
+rye_flour,11-897,"Flour, rye",rye_flour,plain,yes,,
+strong_wholemeal_flour,11-890,"Flour, wheat, wholemeal, bread/strong",strong_wholemeal_flour,plain,yes,,
+wholemeal_self_raising_flour,11-891,"Flour, wheat, wholemeal, self raising",wholemeal_self_raising_flour,plain,yes,,
+arrowroot,11-001,Arrowroot,arrowroot,plain,yes,,
+custard_powder,11-1138,Custard powder,custard_powder,plain,yes,,
+cornmeal,11-011,"Cornmeal, sifted",cornmeal,plain,yes,,
+buckwheat_raw,11-006,"Buckwheat, groats",buckwheat,dried,yes,,
+wheat_bran,11-906,"Bran, wheat",wheat_bran,plain,yes,,
+wheatgerm,11-907,Wheatgerm,wheatgerm,plain,yes,,
+brown_basmati_rice_raw,11-866,"Rice, brown, basmati, raw",brown_basmati_rice,dried,yes,,
+easy_cook_rice_raw,11-863,"Rice, white, long grain, easy cook, raw",easy_cook_rice,dried,yes,,
+pudding_rice_raw,11-865,"Rice, white, pudding, raw",pudding_rice,dried,yes,,
+wild_rice_raw,11-872,"Rice, wild, raw",wild_rice,dried,yes,,
+fresh_pasta_raw,11-726,"Pasta, egg, fresh, raw",fresh_pasta,raw,yes,,
+egg_pasta_dried,11-715,"Pasta, egg, white, dried, raw",egg_pasta,dried,yes,,
+white_bread,11-1145,"Bread, white, average",white_bread,plain,yes,,
+wholemeal_bread,11-981,"Bread, wholemeal, average",wholemeal_bread,plain,yes,,
+brown_bread,11-971,"Bread, brown, average",brown_bread,plain,yes,,
+seeded_bread,11-947,"Bread, seeded",seeded_bread,plain,yes,,
+ciabatta,11-969,"Bread, ciabatta",ciabatta,plain,yes,,
+pitta_bread,11-974,"Bread, pitta, white",pitta_bread,plain,yes,,white
+baguette,11-978,"Bread, white, French stick",baguette,plain,yes,,
+white_bread_roll,11-1006,"Bread rolls, white, soft",white_bread_roll,plain,yes,,soft
+naan,11-973,"Bread, naan, retail",naan,plain,yes,,
+chapati,11-459,"Chapatis, made without fat",chapati,plain,yes,,made without fat
+black_eyed_beans_dried,13-062,"Beans, blackeye, whole, dried, raw",black_eyed_beans,dried,,,blackeye beans: not black (turtle) beans
+black_eyed_beans_boiled,13-063,"Beans, blackeye, whole, dried, boiled in unsalted water",black_eyed_beans,cooked,,,
+pinto_beans_dried,13-106,"Beans, pinto, dried, raw",pinto_beans,dried,,,
+pinto_beans_boiled,13-107,"Beans, pinto, dried, boiled in unsalted water",pinto_beans,cooked,,,
+mung_beans_dried,13-096,"Beans, mung, whole, dried, raw",mung_beans,dried,yes,,
+aduki_beans_dried,13-041,"Beans, aduki, whole, dried, raw",aduki_beans,dried,yes,,
+soya_beans_dried,13-115,"Beans, soya, dried, raw",soya_beans,dried,yes,,
+broad_beans_raw,13-064,"Beans, broad, whole, raw",broad_beans,raw,yes,,
+runner_beans_raw,13-112,"Beans, runner, raw",runner_beans,raw,yes,,
+baked_beans,13-532,"Baked beans, canned in tomato sauce",baked_beans,canned,yes,,whole contents: nothing is drained
+houmous,13-556,Houmous,houmous,plain,yes,,
+tempeh,13-118,Tempeh,tempeh,plain,yes,,
+beansprouts,13-426,"Beansprouts, mung, raw",beansprouts,raw,yes,,
+mangetout_raw,13-122,"Peas, mange-tout, raw",mangetout,raw,yes,,
+sugar_snap_peas_raw,13-143,"Peas, sugar-snap, raw",sugar_snap_peas,raw,yes,,
+mushy_peas,13-563,"Peas, mushy, canned, re-heated",mushy_peas,canned,yes,,whole contents
+quorn_pieces,13-574,"Quorn, pieces, as purchased",quorn_pieces,plain,yes,,
+asparagus_raw,13-157,"Asparagus, raw",asparagus,raw,yes,,
+beetroot_raw,13-164,"Beetroot, raw",beetroot,raw,yes,,
+pickled_beetroot,13-166,"Beetroot, pickled, drained",pickled_beetroot,plain,yes,,drained
+brussels_sprouts_raw,13-177,"Brussels sprouts, raw",brussels_sprouts,raw,yes,,
+chinese_leaf_raw,13-187,"Cabbage, Chinese, raw",chinese_leaf,raw,yes,,
+green_cabbage_raw,13-510,"Cabbage, green, raw",green_cabbage,raw,yes,,
+red_cabbage_raw,13-190,"Cabbage, red, raw",red_cabbage,raw,yes,,
+white_cabbage_raw,13-509,"Cabbage, white, raw",white_cabbage,raw,yes,,
+celeriac_raw,13-219,"Celeriac, raw",celeriac,raw,yes,,
+chard_raw,13-223,"Chard, Swiss, raw",chard,raw,yes,,
+fennel_raw,13-241,"Fennel, Florence, raw",fennel,raw,yes,,the bulb
+gherkins,13-246,"Gherkins, pickled, drained",gherkins,plain,yes,,"pickled, drained"
+okra_raw,13-300,"Okra, raw",okra,raw,yes,,
+oyster_mushroom_raw,13-293,"Mushrooms, oyster, raw",oyster_mushroom,raw,yes,,
+pumpkin_raw,13-326,"Pumpkin, flesh only, raw",pumpkin,raw,yes,,
+radish_raw,13-656,"Radish, red, flesh and skin, raw",radish,raw,yes,,
+mooli_raw,13-331,"Radish, white/mooli, raw",mooli,raw,yes,,
+shallot_raw,13-342,"Shallots, raw",shallot,raw,yes,,
+spring_greens_raw,13-348,"Spring greens, raw",spring_greens,raw,yes,,
+swede_raw,13-359,"Swede, flesh only, raw",swede,raw,yes,,
+sweetcorn_kernels_raw,13-622,"Sweetcorn, kernels, raw",sweetcorn_kernels,raw,,,
+turnip_raw,13-389,"Turnip, flesh only, raw",turnip,raw,yes,,
+marrow_raw,13-274,"Marrow, raw",marrow,raw,yes,,
+plantain_raw,13-323,"Plantain, green flesh, raw",plantain,raw,yes,,
+pickled_onions,13-309,"Onions, pickled, drained",pickled_onions,plain,yes,,drained
+green_olives,14-340,"Olives, green, in brine, drained, flesh and skin",green_olives,plain,yes,,"in brine, drained, without stones"
+dried_apricots,14-031,"Apricots, dried",dried_apricots,plain,yes,,
+ready_to_eat_apricots,14-392,"Apricots, ready-to-eat, semi-dried",ready_to_eat_apricots,plain,yes,,
+apricot_raw,14-025,"Apricots, raw, flesh and skin",apricot,raw,yes,,
+blackberries,14-388,"Blackberries, raw",blackberries,raw,yes,,
+cherries,14-382,"Cherries, flesh and skin, raw",cherries,raw,yes,,flesh and skin
+glace_cherries,14-335,"Cherries, glace",glace_cherries,plain,yes,,
+currants,14-074,Currants,currants,plain,yes,,
+dried_dates,14-394,"Dates, dried, flesh and skin",dates,plain,yes,,
+mixed_dried_fruit,14-087,Dried mixed fruit,mixed_dried_fruit,plain,yes,,
+dried_figs,14-092,"Figs, whole fruit, dried",dried_figs,plain,yes,,
+fig_raw,14-091,"Figs, whole green fruit, raw",fig,raw,yes,,
+grapefruit,14-384,"Grapefruit, flesh only, raw",grapefruit,raw,yes,,flesh only
+grapes,14-350,"Grapes, average",grapes,raw,yes,,
+kiwi,14-371,"Kiwi fruit, flesh only, raw",kiwi,raw,yes,,flesh only
+nectarine,14-380,"Nectarines, flesh and skin, raw",nectarine,raw,yes,,
+peach,14-299,"Peaches, raw, flesh and skin",peach,raw,yes,,
+pear,14-321,"Pears, raw, flesh and skin",pear,raw,yes,,
+pineapple,14-376,"Pineapple, flesh only, raw",pineapple,raw,yes,,flesh only
+pineapple_canned_in_juice,14-211,"Pineapple, canned in juice, whole contents",pineapple,canned,,,whole contents
+plum,14-372,"Plums, dessert, flesh and skin, raw",plum,raw,yes,,
+pomegranate,14-226,"Pomegranate, flesh and pips",pomegranate,raw,yes,,flesh and pips
+prunes,14-391,"Prunes, ready-to-eat, semi-dried",prunes,plain,yes,,ready-to-eat
+rhubarb,14-252,"Rhubarb, stems only, raw",rhubarb,raw,yes,,
+mixed_peel,14-338,"Peel, mixed",mixed_peel,plain,yes,,
+passion_fruit,14-178,"Passion fruit, flesh and pips",passion_fruit,raw,yes,,
+easy_peeler,14-326,"Citrus fruit, soft/easy peelers, flesh only",easy_peeler,raw,yes,,flesh only
+desiccated_coconut,14-873,"Coconut, desiccated",desiccated_coconut,plain,yes,,
+orange_juice,14-329,"Orange juice, chilled",orange_juice,plain,yes,,chilled
+apple_juice,14-331,"Apple juice, clear, ambient and chilled",apple_juice,plain,yes,,
+pineapple_juice,14-286,"Pineapple juice, unsweetened",pineapple_juice,plain,yes,,
+brazil_nuts,14-871,"Brazil nuts, kernel only",brazil_nuts,plain,yes,,
+hazelnuts,14-874,"Hazelnuts, kernel only",hazelnuts,plain,yes,,
+mixed_nuts,14-880,"Nuts, mixed",mixed_nuts,plain,yes,,
+pecans,14-837,"Pecan nuts, kernel only",pecans,plain,yes,,
+pine_nuts,14-839,"Pine nuts, kernel only",pine_nuts,plain,yes,,
+pumpkin_seeds,14-842,Pumpkin seeds,pumpkin_seeds,plain,yes,,
+sesame_seeds,14-844,Sesame seeds,sesame_seeds,plain,yes,,
+sunflower_seeds,14-845,Sunflower seeds,sunflower_seeds,plain,yes,,
+walnuts,14-879,"Walnuts, kernel only",walnuts,plain,yes,,
+pistachios,14-840,"Pistachio nuts, kernel only, roasted and salted",pistachios,plain,yes,,roasted and salted: CoFID has no raw ones
+spreadable_butter,17-655,"Butter, spreadable (75-80% fat)",spreadable_butter,plain,yes,,
+corn_oil,17-033,"Oil, corn",corn_oil,plain,yes,,
+grapeseed_oil,17-036,"Oil, grapeseed",grapeseed_oil,plain,yes,,
+groundnut_oil,17-040,"Oil, peanut (groundnut)",groundnut_oil,plain,yes,,
+walnut_oil,17-047,"Oil, walnut",walnut_oil,plain,yes,,
+lard,17-010,Lard,lard,plain,yes,,
+suet,17-011,"Suet, shredded",suet,plain,yes,,shredded
+vegetable_suet,17-759,"Suet, vegetable, reduced fat",vegetable_suet,plain,yes,,reduced fat is the only vegetable suet in CoFID
+beef_dripping,17-487,"Dripping, beef",beef_dripping,plain,yes,,
+baking_margarine,12-500,"Baking fat and margarine (75-90% fat), hard block",baking_margarine,plain,yes,,hard block
+golden_syrup,17-065,"Syrup, golden",golden_syrup,plain,yes,,
+black_treacle,17-826,"Treacle, black",black_treacle,plain,yes,,
+molasses,17-059,Molasses,molasses,plain,yes,,
+lemon_curd,17-762,Lemon curd,lemon_curd,plain,yes,,
+mincemeat,17-765,Mincemeat,mincemeat,plain,yes,,
+chocolate_spread,17-659,Chocolate spread,chocolate_spread,plain,yes,,
+mango_chutney,17-343,"Chutney, mango, sweet",mango_chutney,plain,yes,,
+dark_chocolate,17-491,"Chocolate, plain",dark_chocolate,plain,yes,,CoFID calls it plain chocolate
+milk_chocolate,17-648,"Chocolate, milk",milk_chocolate,plain,yes,,
+white_chocolate,17-091,"Chocolate, white",white_chocolate,plain,yes,,
+chilli_sauce,17-719,Chilli sauce,chilli_sauce,plain,yes,,a hot one: not sweet chilli sauce
+curry_paste,17-720,Curry paste,curry_paste,plain,yes,,CoFID has one curry paste
+green_pesto,17-622,"Pesto, green",green_pesto,plain,yes,,
+red_pesto,17-623,"Pesto, red",red_pesto,plain,yes,,
+barbecue_sauce,17-705,Barbecue sauce,barbecue_sauce,plain,yes,,
+brown_sauce,17-706,Brown fruity sauce,brown_sauce,plain,yes,,
+horseradish_sauce,17-314,Horseradish sauce,horseradish_sauce,plain,yes,,
+mint_sauce,17-707,Mint sauce,mint_sauce,plain,yes,,
+tartare_sauce,17-722,Tartare sauce,tartare_sauce,plain,yes,,
+salad_cream,17-703,Salad cream,salad_cream,plain,yes,,
+reduced_fat_mayonnaise,17-679,"Mayonnaise, reduced fat",reduced_fat_mayonnaise,plain,yes,,
+french_dressing,17-701,"Dressing, French",french_dressing,plain,yes,,
+piccalilli,17-702,Piccalilli,piccalilli,plain,yes,,
+gravy_granules,17-724,Gravy instant granules,gravy_granules,plain,yes,,
+stock_pot,17-680,Stock gel,stock_pot,plain,yes,seasoning,CoFID's stock gel: a concentrated stock pot
+yeast_extract,17-517,Yeast extract,yeast_extract,plain,yes,,
+dried_yeast,17-379,"Yeast, dried",dried_yeast,plain,yes,seasoning,
+gelatine,17-360,Gelatine,gelatine,plain,yes,,
+mustard_powder,17-362,Mustard powder,mustard_powder,plain,yes,seasoning,
+cream_of_tartar,17-358,Cream of tartar,cream_of_tartar,plain,yes,seasoning,
+fresh_sage,13-853,"Sage, fresh",fresh_sage,plain,yes,seasoning,
+fresh_tarragon,13-857,"Tarragon, fresh",fresh_tarragon,plain,yes,seasoning,
+fresh_oregano,13-891,"Oregano, fresh",fresh_oregano,plain,yes,seasoning,
+curry_leaves,13-821,"Curry leaves, fresh",curry_leaves,plain,yes,seasoning,
+dried_mint,13-837,"Mint, dried",dried_mint,plain,yes,seasoning,
+chinese_five_spice,13-813,Chinese 5 spice,chinese_five_spice,plain,yes,seasoning,
+tamarind_pulp,13-856,"Tamarind pulp, flesh only",tamarind_pulp,plain,yes,seasoning,

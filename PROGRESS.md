@@ -1784,6 +1784,87 @@ log's own screens is touched.
     is called complete.
   - Check: `HealthShareReviewTest` (34). `docs/reports/stage-4c.md`, "The review of 6e62c6d". Still not run on a phone.
 
+## Stage 4E: a wider food table, and one of two (`claude/sharp-keller-uk5hkw`, from 546885f)
+
+Done for one recipe and the kind of recipe it is: a four-portion pulled chicken and black bean chilli of which four of
+seventeen lines were counted, with the chicken, the beans and the passata all asked about. More of what recipes say is
+now a food with a source, a measured seasoning is counted, and a line that gives a choice is chosen, never added up and
+never guessed. Design: `docs/design/nutrition.md`, "Stage 4E". Sources: `nutrition/SOURCES.md`. What was run and what it
+did to the counts: `docs/reports/stage-4e.md`. No schema change, no migration, nothing of the meal log, Health Connect,
+the watch or the list. Not started: 4D.
+
+- [x] [4E-1] The table, the calculator, the review, and what they were tested with.
+  - **The table** (`nutrition/`, `tools/nutrition/`): 450 CoFID foods chosen for what recipes say (211 before), 933
+    names; 53 foods of USDA FoodData Central where CoFID has no such food or no energy figure for it (passata, black
+    beans, soured cream, fish sauce, most dried herbs and spices), each by dataset, id and description
+    (`foods_fdc.csv`); 205 FoodData Central portion weights, a spice's by what the spoon was of (`form`); 13 weights
+    measured in UK shops, each a quoted line of a government sampling report (`weights_uk.csv`); and the other 2,407
+    rows of CoFID, to be found by name and chosen by hand, never what a line is read as. Every id of the old table is
+    still the food it was.
+  - **Read by its own source's rules** (`Food.source`): FoodData Central's carbohydrate is by difference with the fibre
+    taken out, no CoFID factor; its energy and fibre are its own; a figure it does not give is missing, not nought.
+  - **One of two** (`LineOptions.kt`, `LineEdit.option`, `Gap.ALTERNATIVE` with its sides): each side with its own
+    amount; unchosen, neither is in the sum; chosen in one tap, it is that side alone. A food or weight said before
+    there was a choice stands. Not a choice: how it was cut, a range, "or to taste", "or another like it", two sides
+    that come to the same thing.
+  - **Tins, spoons, pieces**: a weight with "drained" after it is not drained again; a can with no sourced proportion
+    asks for the label's drained weight; a spoon of a spice is weighed as the source weighed it or not at all; a stock
+    cube is a seasoning; an American bird's weight is for an American recipe only.
+  - **The review** (`Nutrition.kt`, `NutritionText.kt`): "Which one?" with the sides, and nothing else until one is
+    tapped; "Drained weight, g · From the tin's label"; a food that is not CoFID's says "(USDA)", and a line's page
+    whose figures and which row; a UK weight says what was measured and by whom.
+  - Found on the way: the second reading (`verify_reference.py`) had been skipping the first two rows of CoFID's
+    sheet 1.2; FoodData Central prints figures to eight places, which the table's reader took for unreadable
+    (`Exact.parseCell`); two names that keyed the same (caught by a new check in the build).
+  - Check: `NutritionWiderTableTest` (11), `HealthUnchangedByTheTableTest` (3), `NutritionHeldOutTest` (1),
+    `NutritionReferenceTest`, `NutritionCalculatorTest`, `NutritionCoverageTest` (re-pinned) (`:core`);
+    `NutritionChilliJourneyTest` (2: the recipe through the app's own shell, and at 320 dp with text at 200%),
+    `NutritionTextTest` (+1) (`:app`). The reference against its sources, cell for cell:
+    `docs/reports/stage-4e-reference.md`, `stage-4e-reference-search.md`. Screenshots:
+    `docs/screenshots/recipe-nutrition-chilli-*.png`, `recipe-nutrition-choice-*.png`, `recipe-nutrition-drained-*.png`.
+  - Counts, unaided (lines counted / left out and listed / asked): the fifteen recipes of Stage 4A's audit 78 / 41 / 57
+    of 186 before, 100 / 28 / 48 now; eighteen held-out UK batch-cooking recipes, frozen before any of this was
+    written, 87 / 45 / 71 of 203 before, 105 / 39 / 59 now (104 / 39 / 60 after [4E-2]). The chilli's ten visible
+    lines: 4 counted before, 6 now, and the four still asked each take one answer.
+  - Limits: KNOWN_ISSUES 87 to 89. Not run on a phone.
+- [x] [4E-2] The held-out recipes read, after the freeze, and one wrong reading put right.
+  - Read only once `[4E-1]` was committed with its counts pinned. No food or name was added for any line of them.
+  - **A side is completed, never replaced.** "500g pearl onions or small shallots, peeled" was counted as 500 g of
+    shallots: "pearl onions", which the table does not know, had been given the other side's words until it read as a
+    food. A side borrows from the other only where its own words are still what is named (`OptionReader.keeps`). The
+    line is asked again, with both sides. One fewer line counted: 104 / 39 / 60.
+  - No line counted before Stage 4E is asked or left out after it: the two runs compared line by line.
+  - What is still asked, by kind, and the cheap gains not taken so that the set stays held out:
+    `docs/reports/stage-4e.md`, "What is still asked".
+  - Check: `NutritionWiderTableTest.oneOfTwoIsChosenNeverAddedAndNeverGuessed` (the pearl onions),
+    `NutritionHeldOutTest` (re-pinned). The gate on this tree.
+- [x] [4E-3] The review of `a055065`: one finding, and five more like it; UK eggs; a tin remembered. No schema change.
+  - **What is said of a chosen side is of that side** (`NutritionCalculator.line`, rewritten; `LineEditor`): a label per
+    100 g went by the first side's grams. A choice the line no longer has now takes nothing with it to another side
+    (`LineNutrition.choiceGone`); an optional line stays optional once a side is chosen; choosing settles no other
+    doubt; a label kept with no side is asked where its weight would be the first side's. "500ml chicken or vegetable
+    stock" offers chicken stock, as the line was read, and not 500 ml of chicken.
+  - **UK medium and large eggs** (59.2 g and 66.3 g, 0.87 eaten; Department of Health, 2012). "2 eggs" is still asked. The
+    second reading now checks each against its size's band.
+  - **A tin's drained weight, remembered if ticked** (`UsualEntry.tin`): for that food and size of tin, offered on another
+    recipe and never used by itself. The same table and backup as the rest.
+  - Six names and two rules (celery sticks, plum tomatoes in a tin, fresh egg lasagne sheets, lardons, mixed peppers, a
+    cinnamon stick, chicken tikka masala paste). The eighteen recipes are no longer held out; their last held-out
+    report is kept as it was.
+  - "Coffee, Irish" out of the rows to search (per 100 ml). "US figures: a UK product may differ" on a line's page.
+  - Check: `NutritionChoiceTest` (9), `NutritionTinTest` (6) (`:core`); `NutritionStoreTest` (+1: a side with its label, and
+    a tin, through a backup) (`:data`); `NutritionChoiceJourneyTest` (4, one at 320 dp with text at 200%) (`:app`). The
+    remembered-weight tests use eggs of no stated or a small size where they need something that is asked.
+  - Counts: the fifteen 102 / 28 / 46; the eighteen 108 / 40 / 55. Limits: KNOWN_ISSUES 91. Not run on a phone.
+- [x] [4E-4] A pack's figures are never multiplied by a drained tin. One fix, no schema change.
+  - A label per 100 g on "400g can black beans drained but not rinsed" went by 400 g. `writtenGrams` no longer gives a tin's
+    weight where the line says "drained", the food's figures are for it drained, or the table doesn't know the food;
+    `LineNutrition.tinDrained` has the page ask for "Drained weight, g". A drained weight in the recipe is used as it is; a
+    tin of chopped tomatoes keeps its own. No ratio is applied to a label.
+  - "400g black beans, 240g drained" took the 400 g for the drained weight (since [4E-1]): only the amount it is said of.
+  - Check: `NutritionTinLabelTest` (6) (`:core`); `NutritionStoreTest` (+1, through a backup), `MealLogStoreTest` (+1, a
+    logged meal is left as it was) (`:data`); `NutritionChoiceJourneyTest` (+2) (`:app`). Counts as in [4E-3].
+
 ## Stage 4F: cooked batches (`claude/optimistic-volta-k6y5q2`, from 546885f)
 
 Asked for by the owner: a recipe that serves four could be logged as eaten for ever. Design and rules:
@@ -1804,7 +1885,7 @@ protocol, the Health Connect contract or any dependency or permission changes.
     way) (`:data`); `CookedBatchJourneyTest` (13, through the app's own shell; one at 320 dp wide with text at 200%)
     (`:app`). Nine deliberate breakages, each caught. Screenshots: `docs/screenshots/*batch*.png`,
     `log-meal-none-left-light.png`.
-  - Not run on a phone, and limits: KNOWN_ISSUES 92.
+  - Not run on a phone, and limits: KNOWN_ISSUES 93.
 - [x] [4F-2] The review of `bc1bee0`: one finding, in moving portions from a batch to the freezer and its Undo. Reproduced
   by six failing tests first. No new feature, no change to a screen.
   - **A move is a line of its own.** Portions of two batches, or of a batch and put in on their own, joined one line when
@@ -1816,3 +1897,9 @@ protocol, the Health Connect contract or any dependency or permission changes.
   - **"Frozen lately"** counts only what went in on its own since the batch, whatever the figures or the clock.
   - Check: `CookedBatchStoreTest` (34), `MigrationTest`, `CookedBatchJourneyTest` (14). `FreezerTest` passes as it was.
     `docs/reports/stage-4f.md`, "The review of bc1bee0".
+- [x] [4F-3] 4E (#121 at `e7cccb0`) merged in, for one release. Nothing of either is changed: `PROGRESS.md` and
+  `docs/KNOWN_ISSUES.md` were the only conflicts (both kept; 4F's known issue is 93, 4E's is 92).
+  - Check: `ChilliBatchJourneyTest` (1, through the app's own shell): a recipe answered by a side, a label, a tin's drained
+    weight and a weight of your own, eaten from its batch and the freezer until there is none, each portion in Health
+    Connect as the batch was cooked, and a backup with both. An install and a backup written by the code of `546885f`
+    (v24) were opened by this one, once, by hand: every meal, freezer line, ledger row and note as it was.

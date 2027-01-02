@@ -95,4 +95,4 @@ belongs to a batch, its message ends "2½ of 4 left", and a restore of a deleted
 
 - Not run on a phone. Everything here is the JVM: Robolectric, the app's own shell, a real SQLite.
 - No GitHub Actions run, on purpose. The watch app is untouched; its strict compile was skipped.
-- Limits by design: KNOWN_ISSUES 92.
+- Limits by design: KNOWN_ISSUES 93.

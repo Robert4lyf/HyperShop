@@ -53,6 +53,7 @@ class Exact private constructor(
 
         /** What [parseDecimal] reads: up to nine digits, then up to four after a point. No sign, no exponent, no comma. */
         private val DECIMAL = Regex("""\d{1,9}(?:\.\d{1,4})?""")
+        private val CELL = Regex("""\d{1,9}(?:\.\d{1,12})?""")
 
         private fun of(
             num: BigInteger,
@@ -81,6 +82,17 @@ class Exact private constructor(
         fun parseDecimal(text: String): Exact? {
             val t = text.trim()
             if (!DECIMAL.matches(t)) return null
+            val d = BigDecimal(t)
+            return of(d.unscaledValue(), BigInteger.TEN.pow(d.scale()))
+        }
+
+        /**
+         * A table's cell, exactly, however many places it is printed to: FoodData Central prints "34.76031875". For a
+         * source's own figures only; what a person types goes through [parseDecimal], which takes no such number.
+         */
+        fun parseCell(text: String): Exact? {
+            val t = text.trim()
+            if (!CELL.matches(t)) return null
             val d = BigDecimal(t)
             return of(d.unscaledValue(), BigInteger.TEN.pow(d.scale()))
         }
